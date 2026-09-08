@@ -18,6 +18,9 @@ export type PickedCategory = {
   emoji?: string | null;
 };
 
+// A touch screen, where focusing a field costs a keyboard and a reflow.
+const coarsePointer = typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
+
 function pickFromBankCategory(r: BankCategory): PickedCategory {
   return {
     bankCategoryID: r.id,
@@ -52,6 +55,30 @@ export function CategoryPicker({
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<BankCategory | null>(null);
+  // ⚠️ Everything below is about one iOS behaviour (reports 2026-09-08/09):
+  // a tap that opens the add form was closing the whole popover instead.
+  // The synthesized mouse events arrive after touchend, carrying the blur
+  // that dismisses the keyboard; the page reflows in between, so mousedown
+  // and click hit-test at a point that is no longer over the button — the
+  // outside-tap handler fires for a tap that was inside, and the click can
+  // land on the trigger above and toggle the popover shut. Three guards:
+  // the form's state flips on pointerup (before any of that), a ref says
+  // «a form is open» to both closers, and the search field does not raise
+  // a keyboard on touch, so there is nothing to dismiss in the first place.
+  const formOpen = useRef(false);
+  useEffect(() => {
+    formOpen.current = adding || editing != null;
+  }, [adding, editing]);
+  const openAdd = () => {
+    formOpen.current = true;
+    setEditing(null);
+    setAdding(true);
+  };
+  const openEdit = (r: BankCategory) => {
+    formOpen.current = true;
+    setAdding(false);
+    setEditing(r);
+  };
   const ref = useRef<HTMLDivElement>(null);
   const bankCats = useBankCategories(bankID);
   const categories = useCategories();
@@ -80,6 +107,8 @@ export function CategoryPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
+      // A form with typed input is never dismissed by a stray tap.
+      if (formOpen.current) return;
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -125,7 +154,12 @@ export function CategoryPicker({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // A click here while the form is open is the mis-targeted tail of
+          // the tap that opened it, never an intent to close.
+          if (formOpen.current) return;
+          setOpen(!open);
+        }}
         className="flex w-full items-center gap-2 rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-left text-sm font-medium text-tx focus:border-acc focus:outline-none"
       >
         {value ? (
@@ -172,7 +206,7 @@ export function CategoryPicker({
           ) : (
             <>
               <Input
-                autoFocus
+                autoFocus={!coarsePointer}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Поиск…"
@@ -218,10 +252,8 @@ export function CategoryPicker({
                             <button
                               type="button"
                               aria-label={`Изменить «${r.title}»`}
-                              onClick={() => {
-                                setAdding(false);
-                                setEditing(r);
-                              }}
+                              onPointerUp={() => openEdit(r)}
+                              onClick={() => openEdit(r)}
                               className={`rounded-md px-2 py-2 text-[13px] ${selected ? "text-white/80 hover:text-white" : "text-tx4 hover:text-tx2"}`}
                             >
                               ✎
@@ -271,7 +303,8 @@ export function CategoryPicker({
               </div>
               <button
                 type="button"
-                onClick={() => setAdding(true)}
+                onPointerUp={openAdd}
+                onClick={openAdd}
                 className="mt-2 flex w-full items-center gap-2 rounded-[10px] border border-dashed border-dash px-2 py-2 text-left text-[12.5px] font-semibold text-tx3 hover:bg-srf2"
               >
                 <span className="text-tx4">＋</span>
