@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1031,18 +1032,39 @@ type OverviewPartnerRow struct {
 	Status  string
 }
 
+// OverviewSingle is one CB-01.e row: a category no canonical groups,
+// merged per bank across держатели. Ranked holds the selected rows (the
+// first is the row's headline), AvailableRows the ones still pickable —
+// which become the headline, dashed, when nothing here is selected.
+type OverviewSingle struct {
+	Title         string
+	Emoji         string
+	BankName      string
+	Ranked        []LookupEntry
+	AvailableRows []AvailableEntry
+}
+
+// headline is the entry the row shows and sorts by: the best selected row,
+// else the best one that can still be picked.
+func (s OverviewSingle) headline() LookupEntry {
+	if len(s.Ranked) > 0 {
+		return s.Ranked[0]
+	}
+	if len(s.AvailableRows) > 0 {
+		return s.AvailableRows[0].Entry
+	}
+	return LookupEntry{}
+}
+
 type OverviewResult struct {
 	Categories []OverviewCategoryGroup
 	Base       *OverviewBase
 	Clients    []OverviewClient
 	// SingleBank is the bank's-own-rows section at the end of the feed:
-	// selected canonical-less rows — a bank's own service categories that
-	// cannot group across banks. Ranked for a stable order; the feed shows
-	// them as a labelled section at its end, not a fold.
-	SingleBank []LookupEntry
-	// SingleBankAvailable is the same section's dashed half: canonical-less
-	// rows sitting unselected in an active period, still pickable.
-	SingleBankAvailable []AvailableEntry
+	// canonical-less categories — a bank's own services and the user's own
+	// catalog rows, which nothing groups across banks. The feed shows them
+	// as a labelled section at its end, not a fold.
+	SingleBank []OverviewSingle
 	// Partners are the alive партнёрки active on the date, ranked by the
 	// same key as category rows (currency group → percent desc) so the SPA
 	// can interleave without ever putting points above rubles (invariant 5).
@@ -1342,26 +1364,82 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	// service categories («Альфа-Тревел», «ЖКУ») that no canonical groups.
 	// Unmapped rows used to be invisible here; the redesign shows them as a
 	// collapsed tail instead of dropping them from the feed.
-	var singles []LookupEntry
-	var singlesAvail []AvailableEntry
+	// Grouped per bank by the category the rows came from. Two держателя of
+	// one bank who both hold «Яндекс Заправки» are one row with the others
+	// inside it, the way every other feed row behaves.
+	//
+	// The key is the title, not bank_category_id: the FK is null for banks
+	// with no catalog, for rows the recognizer prefilled, for menus entered
+	// before the picker existed, and for rows whose catalog entry was later
+	// deleted (ON DELETE SET NULL) — all of which would stay ungrouped. The
+	// catalog row's CURRENT title is preferred over the offer's snapshot, so
+	// renaming a custom category moves its whole group instead of splitting
+	// the months entered under the old name. Within one bank a title is as
+	// precise as the id anyway: the catalog refuses two visible rows with
+	// the same one.
+	//
+	// ⚠️ Grouping is also what makes the ranking below legal.
+	// RankActiveSelections stacks супер rows onto a client's own pick keyed
+	// by client alone, so its precondition is one category per call — the
+	// flat list this replaced could stack a барабан onto an unrelated
+	// canonical-less pick of the same client and invent a sum.
+	singles := make(map[string]*OverviewSingle)
+	var singleOrder []string
 	for _, o := range offers {
 		if o.CanonicalCategoryID != nil {
 			continue
 		}
+		title := o.RawTitle
+		if o.BankCategoryTitle != nil {
+			title = *o.BankCategoryTitle
+		}
+		key := strconv.FormatInt(int64(o.BankID), 10) + "\x00" + NormalizeTitle(title)
+		g := singles[key]
+		if g == nil {
+			g = &OverviewSingle{Title: title, BankName: o.BankName}
+			singles[key] = g
+			singleOrder = append(singleOrder, key)
+		}
+		e := entryOf(o)
+		if g.Emoji == "" {
+			g.Emoji = e.Emoji
+		}
 		if o.Selected {
-			singles = append(singles, entryOf(o))
+			g.Ranked = append(g.Ranked, e)
 			continue
 		}
-		// Unpicked canonical-less rows used to fall through both loops: the
-		// «можно выбрать» path above keys by canonical, so a row without one
-		// was in no feed list at all until it was selected — a category the
-		// user had just created was invisible everywhere but the bank menu.
+		// An unpicked canonical-less row used to fall through both paths: the
+		// «можно выбрать» map above keys by canonical, so a row without one
+		// was in no feed list at all until it was selected — a category just
+		// created was invisible everywhere but the bank menu.
 		if a, ok := pickable(o); ok {
-			singlesAvail = append(singlesAvail, a)
+			g.AvailableRows = append(g.AvailableRows, a)
 		}
 	}
-	res.SingleBank = RankActiveSelections(onDate, singles).Ranked
-	res.SingleBankAvailable = RankAvailable(singlesAvail)
+	for _, key := range singleOrder {
+		g := singles[key]
+		g.Ranked = RankActiveSelections(onDate, g.Ranked).Ranked
+		g.AvailableRows = RankAvailable(g.AvailableRows)
+		// A group whose selections all fall outside the viewed date keeps no
+		// rows and is not a row.
+		if len(g.Ranked) == 0 && len(g.AvailableRows) == 0 {
+			continue
+		}
+		res.SingleBank = append(res.SingleBank, *g)
+	}
+	// Same order as the category list: rubles before points, then percent.
+	sort.SliceStable(res.SingleBank, func(i, j int) bool {
+		a, b := res.SingleBank[i].headline(), res.SingleBank[j].headline()
+		ca := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[a.CurrencyKind]
+		cb := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[b.CurrencyKind]
+		if ca != cb {
+			return ca < cb
+		}
+		if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
+			return c < 0
+		}
+		return res.SingleBank[i].Title < res.SingleBank[j].Title
+	})
 
 	// Партнёрки (v2): alive offers active on the date become their own
 	// merchant-named feed rows, ranked by the category-row key. They ignore

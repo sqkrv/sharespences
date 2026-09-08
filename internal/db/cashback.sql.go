@@ -1080,6 +1080,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,
@@ -1126,6 +1130,7 @@ type ListOffersForClientsRow struct {
 	BankID                int32
 	BankName              string
 	BankCategoryEmoji     *string
+	BankCategoryTitle     *string
 	CanonicalEmoji        *string
 	CapValue              *decimal.Decimal
 	TierCapScope          NullCashbackCapScope
@@ -1171,6 +1176,7 @@ func (q *Queries) ListOffersForClients(ctx context.Context, clientIds []int64) (
 			&i.BankID,
 			&i.BankName,
 			&i.BankCategoryEmoji,
+			&i.BankCategoryTitle,
 			&i.CanonicalEmoji,
 			&i.CapValue,
 			&i.TierCapScope,
@@ -1515,6 +1521,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,
@@ -1566,6 +1576,7 @@ type ListUserOffersRow struct {
 	BankID                int32
 	BankName              string
 	BankCategoryEmoji     *string
+	BankCategoryTitle     *string
 	CanonicalEmoji        *string
 	CapValue              *decimal.Decimal
 	TierCapScope          NullCashbackCapScope
@@ -1609,6 +1620,7 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 			&i.BankID,
 			&i.BankName,
 			&i.BankCategoryEmoji,
+			&i.BankCategoryTitle,
 			&i.CanonicalEmoji,
 			&i.CapValue,
 			&i.TierCapScope,

@@ -110,6 +110,22 @@ function ExpandedCategory({
     ...available.map((e) => ({ key: `a-${e.offer_id}`, avail: true as const, unpicked: false, e })),
     ...friendAvailable.map((e, i) => ({ key: `f-${e.bank_client_id}-${i}`, avail: false as const, unpicked: true, e })),
   ];
+  return <EntryRows rows={rows} openEntry={openEntry} />;
+}
+
+// The expansion's rows, from data the caller already has. CB-01.f fetches a
+// lookup for a canonical category; CB-01.e cannot — a category with no
+// canonical has no slug to look up — so its members travel with the feed and
+// render here, one component so the two expansions cannot drift apart.
+type EntryRow = { key: string; avail: boolean; unpicked: boolean; e: Schemas["AvailableEntryDTO"] | Schemas["LookupEntryDTO"] };
+
+function EntryRows({
+  rows,
+  openEntry,
+}: {
+  rows: EntryRow[];
+  openEntry: (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => void;
+}) {
   // The legend speaks for whatever is on screen, not only for the ranked
   // rows: a points row that arrives as «свободный слот» needs it too.
   const currencies = new Set(rows.map((r) => r.e.currency_kind));
@@ -255,6 +271,64 @@ function FeedRow({
       }
     >
       {expanded && <ExpandedCategory slug={g.slug} date={date} friendsOn={friendsOn} openEntry={openEntry} />}
+    </ListRow>
+  );
+}
+
+// One CB-01.e row: a category no canonical groups, merged per bank across
+// держатели. It behaves like a CB-01.c row — tap expands to the per-holder
+// picture — except its members arrive with the feed instead of a lookup,
+// because there is no canonical slug to look up.
+function SingleRow({
+  g,
+  openEntry,
+}: {
+  g: Schemas["OverviewSingleDTO"];
+  openEntry: (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const ranked = g.ranked ?? [];
+  const availableRows = g.available_rows ?? [];
+  // An available row is a lookup entry plus its verdict, so either can be
+  // the headline.
+  const head = ranked[0] ?? availableRows[0];
+  if (!head) return null;
+  const dashed = ranked.length === 0;
+  const rows = [
+    ...ranked.map((e, i) => ({ key: `r-${i}`, avail: false as const, unpicked: false, e })),
+    ...availableRows.map((a) => ({ key: `a-${a.offer_id}`, avail: true as const, unpicked: false, e: a })),
+  ];
+  return (
+    <ListRow
+      emoji={g.emoji || FALLBACK_EMOJI}
+      variant={dashed ? "dashed" : "solid"}
+      onClick={() => setExpanded(!expanded)}
+      title={
+        <>
+          {g.title}
+          {mechanicChip(head) && <span className="ml-1.5 align-[1px]">{mechanicChip(head)}</span>}
+          {dashed && (
+            <span className="ml-1.5 align-[1px]">
+              <Chip tone="friend">{verdictNote(availableRows[0]) || "свободен слот"}</Chip>
+            </span>
+          )}
+        </>
+      }
+      right={
+        <span className="flex flex-none flex-col items-end gap-0.5">
+          <span className="flex items-center gap-2">
+            <BankBadge name={g.bank_name} size={18} />
+            <Pct percent={head.percent} currency={head.currency_kind} className="text-base" />
+          </span>
+          {head.holder_label ? (
+            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{head.holder_label}</span>
+          ) : (
+            <CaptionSlot />
+          )}
+        </span>
+      }
+    >
+      {expanded && <EntryRows rows={rows} openEntry={openEntry} />}
     </ListRow>
   );
 }
@@ -419,13 +493,6 @@ export default function Overview() {
   const data = overview.data;
   const categories = data.categories ?? [];
   const singles = data.single_bank ?? [];
-  // Canonical-less rows that are in a menu but not picked. They reach the
-  // same section dashed: nothing groups them across banks, so without this
-  // they had no row anywhere in the feed until they were selected.
-  const singleRows = [
-    ...singles.map((e, i) => ({ key: `s-${e.bank_client_id ?? 0}-${i}`, avail: false as const, e })),
-    ...(data.single_bank_available ?? []).map((a) => ({ key: `sa-${a.offer_id}`, avail: true as const, e: a })),
-  ].sort((a, b) => currencyRank(a.e.currency_kind) - currencyRank(b.e.currency_kind) || pctNum(b.e.percent) - pctNum(a.e.percent));
   const roster = clientsQ.data ?? [];
 
   // Clients whose viewed month has no entered menu — the 5b card. Quarter
@@ -615,7 +682,7 @@ export default function Overview() {
             </Card>
           )}
 
-          {(feed.length > 0 || singleRows.length > 0) && (
+          {(feed.length > 0 || singles.length > 0) && (
             <div className="mx-0.5 flex items-baseline justify-between" data-sid="CB-01.b">
               <span className="text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
                 {monthEmpty ? "Доступно сейчас" : `${categories.length} ${plural(categories.length, "категория", "категории", "категорий")}`}
@@ -640,7 +707,7 @@ export default function Overview() {
             </div>
           )}
 
-          {feed.length === 0 && singleRows.length === 0 && unfilled.length === 0 && (
+          {feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
             <Card className="p-4 text-center text-sm font-medium text-tx3">
               Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
             </Card>
@@ -657,7 +724,7 @@ export default function Overview() {
               ),
             )}
 
-            {singleRows.length > 0 && (
+            {singles.length > 0 && (
               // The bank's own rows: menu rows with no canonical category, so
               // nothing across banks compares with them. They used to sit in a
               // collapsed fold that inlined every title into one truncated
@@ -668,40 +735,13 @@ export default function Overview() {
               // rather than a chip repeating it on each row. They stay a group
               // rather than sorting into the list above, because that list is
               // «which card pays most for X» across banks, and these answer a
-              // different question.
+              // different question. Each row is one category merged across
+              // держатели of its bank — the server groups by title, since a
+              // row with no canonical has no id to group by everywhere.
               <div className="space-y-1.5 pt-1" data-sid="CB-01.e">
                 <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Свои категории банков</p>
-                {singleRows.map(({ key, avail, e }) => (
-                  <ListRow
-                    key={key}
-                    emoji={e.emoji || FALLBACK_EMOJI}
-                    variant={avail ? "dashed" : "solid"}
-                    onClick={() => openEntry(e)}
-                    title={
-                      <>
-                        {e.raw_title}
-                        {mechanicChip(e) && <span className="ml-1.5 align-[1px]">{mechanicChip(e)}</span>}
-                        {avail && (
-                          <span className="ml-1.5 align-[1px]">
-                            <Chip tone="friend">{verdictNote(e as Schemas["AvailableEntryDTO"]) || "свободен слот"}</Chip>
-                          </span>
-                        )}
-                      </>
-                    }
-                    right={
-                      <span className="flex flex-none flex-col items-end gap-0.5">
-                        <span className="flex items-center gap-2">
-                          <BankBadge name={e.bank_name} size={18} />
-                          <Pct percent={e.percent} currency={e.currency_kind} className="text-base" />
-                        </span>
-                        {e.holder_label ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{e.holder_label}</span>
-          ) : (
-            <CaptionSlot />
-          )}
-                      </span>
-                    }
-                  />
+                {singles.map((g, i) => (
+                  <SingleRow key={`${g.bank_name}-${g.title}-${i}`} g={g} openEntry={openEntry} />
                 ))}
               </div>
             )}

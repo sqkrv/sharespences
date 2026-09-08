@@ -325,6 +325,19 @@ func writtenBankCategoryDTO(ctx context.Context, s *Service, bc db.BankCategory)
 	return out
 }
 
+// OverviewSingleDTO is one CB-01.e row: a category with no canonical, so
+// nothing across banks compares with it — the bank's own services and the
+// caller's own catalog rows. Merged per bank across держатели, which is why
+// the members travel with the row: there is no lookup endpoint to expand a
+// category that has no canonical slug.
+type OverviewSingleDTO struct {
+	Title         string              `json:"title"`
+	Emoji         string              `json:"emoji,omitempty"`
+	BankName      string              `json:"bank_name"`
+	Ranked        []LookupEntryDTO    `json:"ranked,omitempty" doc:"selected rows for this category, ranked — the first is the row's headline"`
+	AvailableRows []AvailableEntryDTO `json:"available_rows,omitempty" doc:"rows still pickable here; the headline (dashed) when nothing is selected, the rest inside the expansion"`
+}
+
 // AvailableEntryDTO is one S3b «Можно выбрать» row: an offered-but-unselected
 // menu offer with a fact-based verdict (spec S3b, 2026-07-16). The verdict
 // decides which list carries it: `available` holds the pickable three, the
@@ -1254,14 +1267,13 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Date string `query:"date" doc:"YYYY-MM-DD; defaults to today"`
 	}) (*struct {
 		Body struct {
-			Date                string                `json:"date"`
-			Categories          []OverviewCategoryDTO `json:"categories"`
-			Base                *OverviewBaseDTO      `json:"base,omitempty"`
-			SingleBank          []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
-			SingleBankAvailable []AvailableEntryDTO   `json:"single_bank_available,omitempty" doc:"the same section's dashed rows: canonical-less menu rows still pickable this period"`
-			Partners            []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
-			Clients             []OverviewClientDTO   `json:"clients"`
-			SelectionOpensDay   *int32                `json:"selection_opens_day,omitempty"`
+			Date              string                `json:"date"`
+			Categories        []OverviewCategoryDTO `json:"categories"`
+			Base              *OverviewBaseDTO      `json:"base,omitempty"`
+			SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+			Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
+			Clients           []OverviewClientDTO   `json:"clients"`
+			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
 		}
 	}, error) {
 		onDate := time.Now()
@@ -1277,14 +1289,13 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		out := &struct {
 			Body struct {
-				Date                string                `json:"date"`
-				Categories          []OverviewCategoryDTO `json:"categories"`
-				Base                *OverviewBaseDTO      `json:"base,omitempty"`
-				SingleBank          []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
-				SingleBankAvailable []AvailableEntryDTO   `json:"single_bank_available,omitempty" doc:"the same section's dashed rows: canonical-less menu rows still pickable this period"`
-				Partners            []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
-				Clients             []OverviewClientDTO   `json:"clients"`
-				SelectionOpensDay   *int32                `json:"selection_opens_day,omitempty"`
+				Date              string                `json:"date"`
+				Categories        []OverviewCategoryDTO `json:"categories"`
+				Base              *OverviewBaseDTO      `json:"base,omitempty"`
+				SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+				Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
+				Clients           []OverviewClientDTO   `json:"clients"`
+				SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
 			}
 		}{}
 		out.Body.Date = onDate.Format("2006-01-02")
@@ -1306,11 +1317,15 @@ func RegisterHTTP(api huma.API, s *Service) {
 				BankStack:       bankStackDTO(g.BankStack),
 			}
 		}
-		for _, e := range res.SingleBank {
-			out.Body.SingleBank = append(out.Body.SingleBank, lookupEntryDTO(e))
-		}
-		for _, a := range res.SingleBankAvailable {
-			out.Body.SingleBankAvailable = append(out.Body.SingleBankAvailable, availableEntryDTO(a))
+		for _, g := range res.SingleBank {
+			row := OverviewSingleDTO{Title: g.Title, Emoji: g.Emoji, BankName: g.BankName}
+			for _, e := range g.Ranked {
+				row.Ranked = append(row.Ranked, lookupEntryDTO(e))
+			}
+			for _, a := range g.AvailableRows {
+				row.AvailableRows = append(row.AvailableRows, availableEntryDTO(a))
+			}
+			out.Body.SingleBank = append(out.Body.SingleBank, row)
 		}
 		for _, p := range res.Partners {
 			out.Body.Partners = append(out.Body.Partners, PartnerFeedDTO{

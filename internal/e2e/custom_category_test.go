@@ -207,15 +207,19 @@ func TestCustomCategoryE2E(t *testing.T) {
 		"offer_period_id": period.ID, "raw_title": "Кофейни", "percent": "6", "bank_category_id": row.ID,
 	}, &offer, http.StatusCreated)
 
+	type singleJSON struct {
+		Title  string `json:"title"`
+		Ranked []struct {
+			Percent     *string `json:"percent"`
+			HolderLabel string  `json:"holder_label"`
+		} `json:"ranked"`
+		AvailableRows []struct {
+			OfferID int64  `json:"offer_id"`
+			Verdict string `json:"verdict"`
+		} `json:"available_rows"`
+	}
 	type overviewJSON struct {
-		SingleBank []struct {
-			RawTitle string `json:"raw_title"`
-		} `json:"single_bank"`
-		SingleBankAvailable []struct {
-			RawTitle string `json:"raw_title"`
-			OfferID  int64  `json:"offer_id"`
-			Verdict  string `json:"verdict"`
-		} `json:"single_bank_available"`
+		SingleBank []singleJSON `json:"single_bank"`
 	}
 	// `omitempty` means an absent list leaves the previous decode's value in
 	// place, so every read below gets a fresh struct.
@@ -224,23 +228,63 @@ func TestCustomCategoryE2E(t *testing.T) {
 	// Before this, an unpicked row with no canonical was in no feed list at
 	// all: the «можно выбрать» path keys by canonical category, so a row
 	// without one fell through it and through single_bank alike.
-	if len(ov.SingleBankAvailable) != 1 || ov.SingleBankAvailable[0].RawTitle != "Кофейни" ||
-		ov.SingleBankAvailable[0].OfferID != offer.ID || ov.SingleBankAvailable[0].Verdict != "free" {
-		t.Fatalf("single_bank_available = %+v, want the unpicked Кофейни row", ov.SingleBankAvailable)
-	}
-	if len(ov.SingleBank) != 0 {
-		t.Fatalf("single_bank = %+v, want nothing selected yet", ov.SingleBank)
+	if len(ov.SingleBank) != 1 || ov.SingleBank[0].Title != "Кофейни" || len(ov.SingleBank[0].Ranked) != 0 ||
+		len(ov.SingleBank[0].AvailableRows) != 1 || ov.SingleBank[0].AvailableRows[0].OfferID != offer.ID ||
+		ov.SingleBank[0].AvailableRows[0].Verdict != "free" {
+		t.Fatalf("single_bank = %+v, want the unpicked Кофейни row and nothing selected", ov.SingleBank)
 	}
 	owner.must("POST", "/api/v1/cashback/selections", map[string]any{
 		"category_offer_id": offer.ID, "selected_at": "2026-07-05T12:00:00Z",
 	}, nil, http.StatusCreated)
 	var picked overviewJSON
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &picked, http.StatusOK)
-	if len(picked.SingleBank) != 1 || picked.SingleBank[0].RawTitle != "Кофейни" {
-		t.Fatalf("single_bank after picking = %+v, want Кофейни", picked.SingleBank)
+	if len(picked.SingleBank) != 1 || picked.SingleBank[0].Title != "Кофейни" ||
+		len(picked.SingleBank[0].Ranked) != 1 || len(picked.SingleBank[0].AvailableRows) != 0 {
+		t.Fatalf("single_bank after picking = %+v, want one selected Кофейни row", picked.SingleBank)
 	}
-	if len(picked.SingleBankAvailable) != 0 {
-		t.Fatalf("single_bank_available after picking = %+v, want empty", picked.SingleBankAvailable)
+
+	// --- one category, two держателя: one row, both inside it ---
+	var second struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/bank-clients", map[string]any{
+		"bank_id": alfaID, "label": "Мама",
+	}, &second, http.StatusCreated)
+	var secondPeriod struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/cashback/offer-periods", map[string]any{
+		"bank_client_id": second.ID, "period_start": "2026-07-01", "period_end": "2026-07-31",
+	}, &secondPeriod, http.StatusCreated)
+	var secondOffer struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
+		"offer_period_id": secondPeriod.ID, "raw_title": "Кофейни", "percent": "9", "bank_category_id": row.ID,
+	}, &secondOffer, http.StatusCreated)
+	owner.must("POST", "/api/v1/cashback/selections", map[string]any{
+		"category_offer_id": secondOffer.ID, "selected_at": "2026-07-05T12:00:00Z",
+	}, nil, http.StatusCreated)
+	var grouped overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &grouped, http.StatusOK)
+	if len(grouped.SingleBank) != 1 || len(grouped.SingleBank[0].Ranked) != 2 {
+		t.Fatalf("single_bank = %+v, want one row holding both держателя", grouped.SingleBank)
+	}
+	// The headline is the better rate, and the members carry their own
+	// держатель — the row answers «чем платить» before it is expanded.
+	if got := grouped.SingleBank[0].Ranked[0]; got.Percent == nil || *got.Percent != "9" || got.HolderLabel != "Мама" {
+		t.Fatalf("headline = %+v, want Мама at 9%%", got)
+	}
+
+	// Renaming the catalog row moves the whole group: the offers keep their
+	// own older raw_title, and grouping follows the row they cite.
+	owner.must("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Кофе с собой",
+	}, nil, http.StatusOK)
+	var renamed overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &renamed, http.StatusOK)
+	if len(renamed.SingleBank) != 1 || renamed.SingleBank[0].Title != "Кофе с собой" || len(renamed.SingleBank[0].Ranked) != 2 {
+		t.Fatalf("after rename single_bank = %+v, want one «Кофе с собой» row with both rows", renamed.SingleBank)
 	}
 
 	// --- deleting a row a recorded menu cites ---
@@ -255,7 +299,7 @@ func TestCustomCategoryE2E(t *testing.T) {
 	// ON DELETE SET NULL, so history reads the same after the row is gone.
 	var afterDelete overviewJSON
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &afterDelete, http.StatusOK)
-	if len(afterDelete.SingleBank) != 1 || afterDelete.SingleBank[0].RawTitle != "Кофейни" {
+	if len(afterDelete.SingleBank) != 1 || afterDelete.SingleBank[0].Title != "Кофейни" {
 		t.Fatalf("single_bank after deleting the catalog row = %+v, want the offer intact", afterDelete.SingleBank)
 	}
 	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusNotFound {

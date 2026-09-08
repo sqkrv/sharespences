@@ -675,8 +675,11 @@ func TestCashbackE2E(t *testing.T) {
 			} `json:"best"`
 		} `json:"base"`
 		SingleBank []struct {
-			RawTitle string `json:"raw_title"`
+			Title    string `json:"title"`
 			BankName string `json:"bank_name"`
+			Ranked   []struct {
+				Percent *string `json:"percent"`
+			} `json:"ranked"`
 		} `json:"single_bank"`
 		SelectionOpensDay *int32 `json:"selection_opens_day"`
 	}
@@ -742,7 +745,8 @@ func TestCashbackE2E(t *testing.T) {
 	// instead of being dropped from the feed (redesign 2026-08-06): Транспорт
 	// (Альфа-Банк, 7%) plus Ozon's Фастфуд and Кафе и Рестораны (5% each);
 	// the ranking puts the 7% row first.
-	if len(overview.SingleBank) != 3 || overview.SingleBank[0].RawTitle != "Транспорт" || overview.SingleBank[0].BankName != "Альфа-Банк" {
+	if len(overview.SingleBank) != 3 || overview.SingleBank[0].Title != "Транспорт" || overview.SingleBank[0].BankName != "Альфа-Банк" ||
+		len(overview.SingleBank[0].Ranked) != 1 {
 		t.Fatalf("overview single_bank = %+v, want 3 unmapped selected rows led by Транспорт (Альфа-Банк, 7%%)", overview.SingleBank)
 	}
 	if len(overview.Clients) != 3 {

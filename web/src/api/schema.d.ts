@@ -1673,10 +1673,8 @@ export interface components {
             partners?: components["schemas"]["PartnerFeedDTO"][] | null;
             /** Format: int32 */
             selection_opens_day?: number;
-            /** @description the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them */
-            single_bank?: components["schemas"]["LookupEntryDTO"][] | null;
-            /** @description the same section's dashed rows: canonical-less menu rows still pickable this period */
-            single_bank_available?: components["schemas"]["AvailableEntryDTO"][] | null;
+            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
+            single_bank?: components["schemas"]["OverviewSingleDTO"][] | null;
         };
         "Cashback-partner-offer-attachRequest": {
             /**
@@ -2372,6 +2370,15 @@ export interface components {
             /** @enum {string} */
             status: "active" | "scheduled" | "expired" | "ended";
             valid_to?: string;
+        };
+        OverviewSingleDTO: {
+            /** @description rows still pickable here; the headline (dashed) when nothing is selected, the rest inside the expansion */
+            available_rows?: components["schemas"]["AvailableEntryDTO"][] | null;
+            bank_name: string;
+            emoji?: string;
+            /** @description selected rows for this category, ranked — the first is the row's headline */
+            ranked?: components["schemas"]["LookupEntryDTO"][] | null;
+            title: string;
         };
         PartnerFeedDTO: {
             /**
