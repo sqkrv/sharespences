@@ -253,6 +253,7 @@ export function CategoryPicker({
                               type="button"
                               aria-label={`Изменить «${r.title}»`}
                               onPointerUp={() => openEdit(r)}
+                              onTouchEnd={(e) => e.preventDefault()}
                               onClick={() => openEdit(r)}
                               className={`rounded-md px-2 py-2 text-[13px] ${selected ? "text-white/80 hover:text-white" : "text-tx4 hover:text-tx2"}`}
                             >
@@ -304,6 +305,10 @@ export function CategoryPicker({
               <button
                 type="button"
                 onPointerUp={openAdd}
+                // Cancels the synthesized mouse tail outright: pointerup has
+                // already opened the form, and the mousedown/click that
+                // would follow are the events landing in the wrong place.
+                onTouchEnd={(e) => e.preventDefault()}
                 onClick={openAdd}
                 className="mt-2 flex w-full items-center gap-2 rounded-[10px] border border-dashed border-dash px-2 py-2 text-left text-[12.5px] font-semibold text-tx3 hover:bg-srf2"
               >
