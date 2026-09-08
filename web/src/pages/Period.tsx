@@ -89,7 +89,7 @@ function AddOfferForm({
           body: {
             offer_period_id: periodID,
             raw_title: picked.title,
-            ...(picked.bankCategoryID != null ? { bank_category_id: picked.bankCategoryID } : {}),
+            bank_category_id: picked.bankCategoryID!,
             ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
             ...(percent ? { percent } : {}),
             ...(cap ? { cap_value: cap } : {}),
@@ -168,7 +168,7 @@ function AddOfferForm({
               : "спец = Пятница / колесо / флеш-акция — с условием (день, сервис)"}
           </p>
         )}
-        <Btn type="submit" disabled={create.isPending || !picked}>
+        <Btn type="submit" disabled={create.isPending || picked?.bankCategoryID == null}>
           Добавить
         </Btn>
         <ErrMsg error={create.error} />
@@ -227,7 +227,7 @@ function EditOfferForm({
           params: { path: { id: offer.id } },
           body: {
             raw_title: picked.title,
-            ...(picked.bankCategoryID != null ? { bank_category_id: picked.bankCategoryID } : {}),
+            bank_category_id: picked.bankCategoryID!,
             ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
             ...(percent ? { percent } : {}),
             ...(cap ? { cap_value: cap } : {}),
@@ -294,7 +294,7 @@ function EditOfferForm({
         </Field>
       </div>
       <div className="flex gap-2">
-        <Btn type="submit" disabled={save.isPending}>
+        <Btn type="submit" disabled={save.isPending || picked.bankCategoryID == null}>
           Сохранить
         </Btn>
         <Btn type="button" variant="ghost" onClick={onDone}>
@@ -673,7 +673,7 @@ export default function Period() {
           // like a regular row, so it warns like one (2026-07-30 — three
           // unmapped барабаны went missing from «Категории» in silence);
           // спец never ranks, so it never nags.
-          const unmapped = offer.kind !== "special" && offer.canonical_category_id == null && offer.bank_category_id == null;
+          const unmapped = offer.kind !== "special" && offer.canonical_category_id == null;
           const blocked = !selected && !isBonus && slotsFull;
           const canonTitle = (categories.data ?? []).find((c) => c.id === offer.canonical_category_id)?.title_ru;
           if (isBonus) {

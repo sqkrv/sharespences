@@ -52,6 +52,34 @@ func newClient(t *testing.T, base string) *client {
 	return &client{t: t, base: base, http: &http.Client{Jar: jar}}
 }
 
+// bankCatalogRow answers with the bank's catalog row for a title, creating a
+// private one when neither the seed nor an earlier call has it — what the
+// picker does, and what every menu row needs since 00039.
+func bankCatalogRow(t *testing.T, c *client, bankID int32, title string) int64 {
+	t.Helper()
+	if bankID == 0 {
+		t.Fatalf("no bank recorded for the period carrying %q", title)
+	}
+	var rows []struct {
+		ID    int64  `json:"id"`
+		Title string `json:"title"`
+	}
+	c.must("GET", fmt.Sprintf("/api/v1/cashback/banks/%d/categories", bankID), nil, &rows, http.StatusOK)
+	want := strings.ToLower(strings.TrimSpace(title))
+	for _, r := range rows {
+		if strings.ToLower(strings.TrimSpace(r.Title)) == want {
+			return r.ID
+		}
+	}
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	c.must("POST", "/api/v1/cashback/bank-categories", map[string]any{
+		"bank_id": bankID, "title": title,
+	}, &created, http.StatusCreated)
+	return created.ID
+}
+
 // do sends JSON and decodes JSON, returning the status code.
 func (c *client) do(method, path string, body any, out any) int {
 	c.t.Helper()
@@ -465,8 +493,20 @@ func TestCashbackE2E(t *testing.T) {
 		t.Fatalf("Супермаркеты (Альфа-Банк) → %d, Продукты (Озон) → %d: want same canonical", altID, supermarketsID)
 	}
 
+	// Every menu row cites a catalog row since 00039, so the helper resolves
+	// one the way the picker does: the bank's row for that title, or a
+	// private row created on the spot.
+	bankOfPeriod := map[int64]int32{
+		alfaPeriod.ID: alfa.BankID,
+		ozonPeriod.ID: ozon.BankID,
+	}
 	addOffer := func(periodID int64, raw, percent string, canonical *int64) offerJSON {
-		body := map[string]any{"offer_period_id": periodID, "raw_title": raw, "percent": percent}
+		body := map[string]any{
+			"offer_period_id":  periodID,
+			"raw_title":        raw,
+			"percent":          percent,
+			"bank_category_id": bankCatalogRow(t, owner, bankOfPeriod[periodID], raw),
+		}
 		if canonical != nil {
 			body["canonical_category_id"] = *canonical
 		}
@@ -547,8 +587,12 @@ func TestCashbackE2E(t *testing.T) {
 
 	// S2-style incremental addition: a row entered later into an existing
 	// period, selected with its own (later) date.
-	transport := addOffer(alfaPeriod.ID, "Транспорт", "7", nil)
-	if got := sel(transport.ID, "2026-07-20T09:00:00Z"); got != http.StatusCreated {
+	// «Альфа-Тревел» rather than a mapped title: since 00039 every row cites
+	// a catalog row and inherits its canonical, so a row that is to stay out
+	// of the cross-bank list has to cite a canonical-less catalog row — the
+	// bank's own service categories are exactly those.
+	travel := addOffer(alfaPeriod.ID, "Альфа-Тревел", "7", nil)
+	if got := sel(travel.ID, "2026-07-20T09:00:00Z"); got != http.StatusCreated {
 		t.Fatalf("incremental late selection: %d", got)
 	}
 
@@ -613,7 +657,10 @@ func TestCashbackE2E(t *testing.T) {
 		}
 	}
 	owner.must("PUT", fmt.Sprintf("/api/v1/cashback/category-offers/%d", augustOffer.ID),
-		map[string]any{"raw_title": "Цветы", "percent": "5", "canonical_category_id": flowersID, "kind": "regular"},
+		map[string]any{
+			"raw_title": "Цветы", "percent": "5", "canonical_category_id": flowersID, "kind": "regular",
+			"bank_category_id": bankCatalogRow(t, owner, alfa.BankID, "Цветы"),
+		},
 		nil, http.StatusOK)
 	if got := sel(augustOffer.ID, july10); got != http.StatusCreated {
 		t.Fatalf("selecting the corrected Цветы row: %d, want 201", got)
@@ -690,8 +737,13 @@ func TestCashbackE2E(t *testing.T) {
 	// selected — and with Альфа-Банк 4/4 it can no longer be picked (no bank
 	// lets a pick be removed mid-period), so it is not served at all
 	// (2026-08-07; earlier redesign cut showed it dashed with slots_full).
-	if len(overview.Categories) != 4 {
-		t.Fatalf("overview categories = %d, want 4 selected (unpickable Рестораны dropped)", len(overview.Categories))
+	// Five since 00039: the selected Озон row that used to carry no canonical
+	// now inherits its catalog row's, so it joins the cross-bank list instead
+	// of the bank's-own tail. «Рестораны» (Альфа-Банк) was entered but never
+	// selected, and with the client 4/4 it can no longer be picked, so it is
+	// still not served here.
+	if len(overview.Categories) != 5 {
+		t.Fatalf("overview categories = %d, want 5 selected (unpickable Рестораны dropped)", len(overview.Categories))
 	}
 	// The lookup does NOT drop it (2026-08-28): the same row the feed hides
 	// is served under `blocked`, because «у Альфы эта категория есть» is the
@@ -731,8 +783,8 @@ func TestCashbackE2E(t *testing.T) {
 			superRow = g
 		}
 	}
-	if withBest != 4 || withAvail != 0 {
-		t.Fatalf("overview categories: %d with best, %d with available — want 4 and 0", withBest, withAvail)
+	if withBest != 5 || withAvail != 0 {
+		t.Fatalf("overview categories: %d with best, %d with available — want 5 and 0", withBest, withAvail)
 	}
 	// Both offers are 5%, so the winner is decided by the name tie-break —
 	// and Latin «O» sorts before Cyrillic «А» (Russian collation agrees),
@@ -745,9 +797,15 @@ func TestCashbackE2E(t *testing.T) {
 	// instead of being dropped from the feed (redesign 2026-08-06): Транспорт
 	// (Альфа-Банк, 7%) plus Ozon's Фастфуд and Кафе и Рестораны (5% each);
 	// the ranking puts the 7% row first.
-	if len(overview.SingleBank) != 3 || overview.SingleBank[0].Title != "Транспорт" || overview.SingleBank[0].BankName != "Альфа-Банк" ||
-		len(overview.SingleBank[0].Ranked) != 1 {
-		t.Fatalf("overview single_bank = %+v, want 3 unmapped selected rows led by Транспорт (Альфа-Банк, 7%%)", overview.SingleBank)
+	// Two rows in the bank's-own tail, both there for the right reason:
+	// «Альфа-Тревел» is a service category the taxonomy has no canonical
+	// for, and Озон's «Кафе и Рестораны» is a title its seeded catalog does
+	// not carry — the helper created it as a private row, and a row nobody
+	// has mapped stays out of the cross-bank list. 7% before 5%, both ₽.
+	if len(overview.SingleBank) != 2 || overview.SingleBank[0].Title != "Альфа-Тревел" ||
+		overview.SingleBank[0].BankName != "Альфа-Банк" || len(overview.SingleBank[0].Ranked) != 1 ||
+		overview.SingleBank[1].BankName != "Ozon Банк" {
+		t.Fatalf("overview single_bank = %+v, want Альфа-Тревел then the Озон row", overview.SingleBank)
 	}
 	if len(overview.Clients) != 3 {
 		t.Fatalf("overview clients = %d, want 3", len(overview.Clients))
@@ -855,12 +913,13 @@ func TestCashbackE2E(t *testing.T) {
 	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": alfaPeriod.ID, "raw_title": "За все покупки", "percent": "1",
 		"canonical_category_id": allPurchasesID, "kind": "regular",
+		"bank_category_id": bankCatalogRow(t, owner, alfa.BankID, "За все покупки"),
 	}, &baseOffer, http.StatusCreated)
 	if got := sel(baseOffer.ID, july10); got != http.StatusConflict {
 		t.Fatalf("«За все покупки» at full slots: %d, want 409 — it takes a slot like any category", got)
 	}
 	// Free a slot (drop the unmapped Транспорт row with its selection)…
-	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/category-offers/%d", transport.ID), nil, nil, http.StatusNoContent)
+	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/category-offers/%d", travel.ID), nil, nil, http.StatusNoContent)
 	// …now it selects fine.
 	if got := sel(baseOffer.ID, july10); got != http.StatusCreated {
 		t.Fatalf("«За все покупки» after freeing a slot: %d, want 201", got)
@@ -876,11 +935,11 @@ func TestCashbackE2E(t *testing.T) {
 	if overview.Base == nil || overview.Base.Best.BankName != "Альфа-Банк" || *overview.Base.Best.Percent != "1" {
 		t.Fatalf("overview base = %+v, want Альфа-Банк 1%%", overview.Base)
 	}
-	// 4 selected rows; the still-unselected Рестораны stays hidden (slots
-	// full again → unpickable); «За все покупки» must route to base, never
-	// here.
-	if len(overview.Categories) != 4 {
-		t.Fatalf("base row must not appear among categories, got %d, want 4", len(overview.Categories))
+	// The same 5 selected rows as above; the still-unselected Рестораны stays
+	// hidden (slots full again → unpickable); «За все покупки» must route to
+	// base, never here.
+	if len(overview.Categories) != 5 {
+		t.Fatalf("base row must not appear among categories, got %d, want 5", len(overview.Categories))
 	}
 	for _, g := range overview.Categories {
 		if g.Slug == "all-purchases" {
@@ -903,6 +962,7 @@ func TestCashbackE2E(t *testing.T) {
 	owner.must("POST", "/api/v1/cashback/offer-periods", map[string]any{
 		"bank_client_id": alfaClient.ID, "period_start": "2026-08-01", "period_end": "2026-08-31",
 	}, &scratch, http.StatusCreated)
+	bankOfPeriod[scratch.ID] = alfa.BankID
 	scratchOffer := addOffer(scratch.ID, "Книги", "3", nil)
 	if got := sel(scratchOffer.ID, "2026-08-10T10:00:00Z"); got != http.StatusCreated {
 		t.Fatalf("scratch selection: %d", got)
@@ -1100,6 +1160,7 @@ func TestCashbackE2E(t *testing.T) {
 	other.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": otherPeriod.ID, "raw_title": "Барбершопы",
 		"canonical_category_id": *cafe.CanonicalCategoryID, "percent": "5",
+		"bank_category_id": bankCatalogRow(t, other, alfa.BankID, "Барбершопы"),
 	}, nil, http.StatusCreated)
 	var authorSuggestion suggestionJSON
 	other.must("GET", "/api/v1/cashback/alias-suggestion?offer_period_id="+
@@ -1138,16 +1199,17 @@ func TestCashbackE2E(t *testing.T) {
 		t.Fatalf("offer with another bank's catalog row: %d, want 422", got)
 	}
 
-	// Deleting a catalog row never touches user history: the FK nulls out,
-	// the raw_title snapshot survives (on delete set null).
-	if _, err := pool.Exec(ctx, "delete from bank_category where id = $1", custom.ID); err != nil {
-		t.Fatalf("delete catalog row: %v", err)
+	// A catalog row a recorded menu cites cannot be deleted: since 00039 the
+	// FK is ON DELETE RESTRICT, so history keeps pointing at the row it was
+	// entered with. The API refuses in Russian before Postgres has to.
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", custom.ID), nil, nil); got != http.StatusConflict {
+		t.Fatalf("deleting a cited catalog row: %d, want 409", got)
 	}
 	var periodAfter struct {
 		Offers []struct {
 			ID             int64  `json:"id"`
 			RawTitle       string `json:"raw_title"`
-			BankCategoryID *int64 `json:"bank_category_id"`
+			BankCategoryID int64  `json:"bank_category_id"`
 		} `json:"offers"`
 	}
 	owner.must("GET", fmt.Sprintf("/api/v1/cashback/offer-periods/%d", alfaPeriod.ID), nil, &periodAfter, http.StatusOK)
@@ -1155,13 +1217,13 @@ func TestCashbackE2E(t *testing.T) {
 	for _, o := range periodAfter.Offers {
 		if o.ID == pickedOffer.ID {
 			found = true
-			if o.BankCategoryID != nil || o.RawTitle != "Кофейни" {
-				t.Fatalf("offer after catalog delete = %+v, want null FK + intact raw_title", o)
+			if o.BankCategoryID != custom.ID || o.RawTitle != "Кофейни" {
+				t.Fatalf("offer after the refused delete = %+v, want it still citing the row", o)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("picked offer vanished after catalog-row delete")
+		t.Fatal("picked offer vanished")
 	}
 
 	// NFC + homoglyph normalization: the REAL Альфа spelling with a Latin
@@ -1699,6 +1761,7 @@ func TestCashbackE2E(t *testing.T) {
 	owner.must("POST", "/api/v1/cashback/offer-periods", map[string]any{
 		"bank_client_id": partnerClient.ID, "period_start": "2026-09-01", "period_end": "2026-09-30",
 	}, &capPeriod, http.StatusCreated)
+	bankOfPeriod[capPeriod.ID] = vtbID
 	cinemaID := suggest(capPeriod.ID, "Театры и кино")
 	var capOffer struct {
 		ID       int64   `json:"id"`
@@ -1708,6 +1771,7 @@ func TestCashbackE2E(t *testing.T) {
 	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": capPeriod.ID, "raw_title": "Театры и кино",
 		"canonical_category_id": cinemaID, "percent": "1,5", "cap_value": "5000",
+		"bank_category_id": bankCatalogRow(t, owner, vtbID, "Театры и кино"),
 	}, &capOffer, http.StatusCreated)
 	if capOffer.Percent == nil || *capOffer.Percent != "1.5" {
 		t.Fatalf("comma percent = %v, want 1.5", capOffer.Percent)
@@ -1850,6 +1914,7 @@ func TestCashbackE2E(t *testing.T) {
 		"bank_client_id": recogClient.ID, "period_start": "2026-10-01", "period_end": "2026-10-31",
 		"attachment_ids": []string{menuAtt, wheelAtt},
 	}, &recogPeriod, http.StatusCreated)
+	bankOfPeriod[recogPeriod.ID] = alfa.BankID
 	owner.must("PUT", fmt.Sprintf("/api/v1/cashback/offer-periods/%d/max-categories", recogPeriod.ID),
 		map[string]any{"value": *draft.SlotCount}, nil, http.StatusOK)
 	var committedCafe, committedSuper offerJSON
@@ -1857,9 +1922,13 @@ func TestCashbackE2E(t *testing.T) {
 		"offer_period_id": recogPeriod.ID, "raw_title": recogCafe.RawTitle,
 		"bank_category_id": *recogCafe.BankCategoryID, "percent": *recogCafe.Percent,
 	}, &committedCafe, http.StatusCreated)
+	// The барабан row matched no catalog row, and since 00039 a menu row
+	// cannot be recorded without one: the review screen's «добавить в
+	// каталог» step is what the commit replays here.
 	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": recogPeriod.ID, "raw_title": recogSuper.RawTitle,
 		"percent": *recogSuper.Percent, "kind": "super",
+		"bank_category_id": bankCatalogRow(t, owner, alfa.BankID, recogSuper.RawTitle),
 	}, &committedSuper, http.StatusCreated)
 	if got := sel(committedCafe.ID, "2026-10-05T10:00:00Z"); got != http.StatusCreated {
 		t.Fatalf("select cafe offer: %d", got)

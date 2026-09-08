@@ -98,6 +98,11 @@ where id = sqlc.arg(id)
   and created_by = sqlc.arg(user_id)::uuid
 returning *;
 
+-- name: CountOffersUsingBankCategory :one
+select count(*)
+from category_offer
+where bank_category_id = $1;
+
 -- name: DeleteOwnBankCategory :execrows
 delete
 from bank_category

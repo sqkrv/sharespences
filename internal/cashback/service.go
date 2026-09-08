@@ -26,6 +26,13 @@ var ErrNotFound = errors.New("не найдено")
 // ErrBankCategoryExists — the bank already has a catalog row with this title.
 var ErrBankCategoryExists = errors.New("категория с таким названием уже есть у этого банка")
 
+// ErrBankCategoryRequired — a menu row without a catalog row (00039).
+var ErrBankCategoryRequired = errors.New("выбери категорию из каталога банка — свою можно добавить прямо в списке")
+
+// ErrBankCategoryInUse — the catalog row is cited by recorded menus, and the
+// FK is ON DELETE RESTRICT since 00039. Renaming is the way to fix a title.
+var ErrBankCategoryInUse = errors.New("категория записана в меню — переименуй её или сначала убери эти строки")
+
 // ErrBankCategoryWrongBank — the referenced catalog row belongs to another
 // bank than the offer period's.
 var ErrBankCategoryWrongBank = errors.New("категория из каталога другого банка")
@@ -496,11 +503,19 @@ func (s *Service) UpdateBankCategory(ctx context.Context, userID uuid.UUID, id i
 	return bc, nil
 }
 
-// DeleteBankCategory removes one of the caller's own custom catalog rows.
-// Recorded menus survive it: category_offer.bank_category_id is ON DELETE
-// SET NULL and every offer keeps its own raw_title, so history reads the
-// same afterwards — only the picker loses the row.
+// DeleteBankCategory removes one of the caller's own custom catalog rows,
+// and only while no recorded menu cites it.
 func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id int64) error {
+	// Since 00039 the FK is ON DELETE RESTRICT: recorded menus keep pointing
+	// at the row they were entered with. Counting first is only so the
+	// refusal is a Russian sentence instead of a 23503.
+	used, err := s.Q.CountOffersUsingBankCategory(ctx, id)
+	if err != nil {
+		return err
+	}
+	if used > 0 {
+		return ErrBankCategoryInUse
+	}
 	n, err := s.Q.DeleteOwnBankCategory(ctx, db.DeleteOwnBankCategoryParams{ID: id, UserID: userID})
 	if err != nil {
 		return err
@@ -535,8 +550,12 @@ func firstNonNil[T any](explicit, fallback *T) *T {
 // catalog is supposed to hold the mapping (report 2026-07-30). Rows that are
 // canonical-less by design (Альфа-Тревел, канальные) return nil and stay so.
 func (s *Service) resolveBankCategory(ctx context.Context, userID uuid.UUID, bankCategoryID *int64, bankID int32) (*int64, error) {
+	// Every recorded row cites a catalog row (00039). A free-typed title was
+	// a second vocabulary for the same thing, and one the MCC boards cannot
+	// answer for: they resolve through bank_category_mcc or a canonical, and
+	// a typed row has neither. The picker's «Добавить свою» is the way in.
 	if bankCategoryID == nil {
-		return nil, nil
+		return nil, ErrBankCategoryRequired
 	}
 	bc, err := s.Q.GetBankCategory(ctx, db.GetBankCategoryParams{ID: *bankCategoryID, UserID: userID})
 	if err != nil {
@@ -566,7 +585,7 @@ func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 		Percent:             percent,
 		Kind:                db.CashbackOfferKind(kind),
 		Notes:               notes,
-		BankCategoryID:      bankCategoryID,
+		BankCategoryID:      *bankCategoryID,
 		CapValue:            capValue,
 	})
 	if err != nil {
@@ -660,7 +679,7 @@ func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 		Percent:             percent,
 		Kind:                db.CashbackOfferKind(kind),
 		Notes:               notes,
-		BankCategoryID:      bankCategoryID,
+		BankCategoryID:      *bankCategoryID,
 		CapValue:            capValue,
 	})
 	if err != nil {
@@ -1915,7 +1934,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	var avail, blocked []AvailableEntry
 	covered := make(map[int64]bool) // client ids answering above the base fold
 	for _, o := range offers {
-		if !countsForCode(o.BankID, o.BankCategoryID, o.CanonicalCategoryID) {
+		if !countsForCode(o.BankID, &o.BankCategoryID, o.CanonicalCategoryID) {
 			continue
 		}
 		if !rowRange(o.PeriodStart, o.PeriodEnd).Contains(onDate) {
@@ -1979,7 +1998,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 			}
 		}
 		for _, r := range rows {
-			if !countsForCode(r.BankID, r.BankCategoryID, r.CanonicalCategoryID) {
+			if !countsForCode(r.BankID, &r.BankCategoryID, r.CanonicalCategoryID) {
 				continue
 			}
 			// Same conjunction the feed path uses (friends.go): the window

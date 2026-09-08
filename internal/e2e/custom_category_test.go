@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -287,22 +288,22 @@ func TestCustomCategoryE2E(t *testing.T) {
 		t.Fatalf("after rename single_bank = %+v, want one «Кофе с собой» row with both rows", renamed.SingleBank)
 	}
 
-	// --- deleting a row a recorded menu cites ---
-	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil, http.StatusNoContent)
+	// --- deleting: refused while a menu cites the row, allowed otherwise ---
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusConflict {
+		t.Fatalf("deleting a row two menus cite: %d, want 409", got)
+	}
 	owner.must("GET", catalogPath, nil, &catalog, http.StatusOK)
-	for _, r := range catalog {
-		if r.ID == row.ID {
-			t.Fatalf("deleted row still in the catalog: %+v", r)
-		}
+	if !slices.ContainsFunc(catalog, func(r catalogRow) bool { return r.ID == row.ID }) {
+		t.Fatal("a refused delete removed the row anyway")
 	}
-	// The offer keeps its own title snapshot: bank_category_id is
-	// ON DELETE SET NULL, so history reads the same after the row is gone.
-	var afterDelete overviewJSON
-	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &afterDelete, http.StatusOK)
-	if len(afterDelete.SingleBank) != 1 || afterDelete.SingleBank[0].Title != "Кофейни" {
-		t.Fatalf("single_bank after deleting the catalog row = %+v, want the offer intact", afterDelete.SingleBank)
+	// The rows a menu cites are the ones history depends on; an unused row
+	// is still the caller's to remove.
+	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", blank.ID), nil, nil, http.StatusNoContent)
+	owner.must("GET", catalogPath, nil, &catalog, http.StatusOK)
+	if slices.ContainsFunc(catalog, func(r catalogRow) bool { return r.ID == blank.ID }) {
+		t.Fatal("deleted row still in the catalog")
 	}
-	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusNotFound {
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", blank.ID), nil, nil); got != http.StatusNotFound {
 		t.Fatalf("deleting the same row twice: %d, want 404", got)
 	}
 }

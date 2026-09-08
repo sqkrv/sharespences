@@ -45,6 +45,19 @@ func (q *Queries) AttachToPartnerOffer(ctx context.Context, arg AttachToPartnerO
 	return err
 }
 
+const countOffersUsingBankCategory = `-- name: CountOffersUsingBankCategory :one
+select count(*)
+from category_offer
+where bank_category_id = $1
+`
+
+func (q *Queries) CountOffersUsingBankCategory(ctx context.Context, bankCategoryID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countOffersUsingBankCategory, bankCategoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRegularSelectionsInPeriod = `-- name: CountRegularSelectionsInPeriod :one
 select count(*)
 from selection s
@@ -167,7 +180,7 @@ type CreateCategoryOfferParams struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 }
 
@@ -637,7 +650,7 @@ type GetOfferWithContextForUserRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	Notes                 *string
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	CapValue              *decimal.Decimal
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1120,7 +1133,7 @@ type ListOffersForClientsRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1215,7 +1228,7 @@ type ListOffersForPeriodRow struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 	SelectionID         *int64
 	SelectedAt          *time.Time
@@ -1566,7 +1579,7 @@ type ListUserOffersRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1718,7 +1731,7 @@ type UpdateCategoryOfferForUserParams struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 }
 

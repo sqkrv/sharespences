@@ -1,0 +1,94 @@
+-- Every recorded menu row cites a catalog row (2026-09-09).
+--
+-- Until now a row could be typed freely, so one bank category had two ways
+-- to exist: a bank_category row, or whatever string sat in category_offer's
+-- box. The consequences were quiet — a free-typed row with no canonical is
+-- invisible to the MCC boards (they resolve through bank_category_mcc or a
+-- canonical, and such a row has neither), and CB-01.e had to group by title
+-- because a row with no catalog id has no id to group by.
+--
+-- Backfill order matters: link to what the catalog already knows first, so
+-- the pass below only invents rows for titles nobody has recorded as a
+-- category. Normalization here is lower + ё→е + collapsed whitespace, a
+-- weaker fold than NormalizeTitle (which also folds Latin homoglyphs to
+-- Cyrillic): a title carrying a homoglyph therefore becomes its own custom
+-- row instead of matching the seeded one. That is the safe direction — an
+-- extra private row the owner can delete, never a wrong link.
+--
+-- The FK becomes ON DELETE RESTRICT: with the column NOT NULL, SET NULL
+-- could not fire anyway, and the service answers the refusal in Russian
+-- before Postgres has to.
+
+-- +goose Up
+-- +goose StatementBegin
+create or replace function pg_temp.offer_norm(t text) returns text as $$
+select regexp_replace(btrim(lower(translate(t, 'Ё', 'ё'))), '\s+', ' ', 'g');
+$$ language sql immutable;
+-- +goose StatementEnd
+
+-- 1. Link the rows the catalog already covers. A seeded row and the owner's
+--    own custom row may both carry the title (the unique key spans the
+--    owner); prefer the owner's — it is the one their picker shows first.
+update category_offer co
+set bank_category_id = m.id
+from (select distinct on (op.id, co2.id) co2.id as offer_id, bc.id
+      from category_offer co2
+               join offer_period op on op.id = co2.offer_period_id
+               join bank_client cl on cl.id = op.bank_client_id
+               join bank_category bc on bc.bank_id = cl.bank_id
+          and (bc.created_by is null or bc.created_by = cl.user_id)
+          and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(co2.raw_title)
+      where co2.bank_category_id is null
+      order by op.id, co2.id, bc.created_by nulls last) m
+where co.id = m.offer_id;
+
+-- 2. Invent a private row for every title left, one per (owner, bank,
+--    normalized title). The offer's own canonical carries over, so a
+--    mapping recorded on the row is not lost in the move.
+insert into bank_category (bank_id, title, canonical_category_id, kind, is_custom, created_by)
+select distinct on (cl.user_id, cl.bank_id, pg_temp.offer_norm(co.raw_title))
+    cl.bank_id,
+    co.raw_title,
+    co.canonical_category_id,
+    'regular',
+    true,
+    cl.user_id
+from category_offer co
+         join offer_period op on op.id = co.offer_period_id
+         join bank_client cl on cl.id = op.bank_client_id
+where co.bank_category_id is null
+order by cl.user_id, cl.bank_id, pg_temp.offer_norm(co.raw_title), co.id;
+
+-- 3. Link them.
+update category_offer co
+set bank_category_id = bc.id
+from offer_period op,
+     bank_client cl,
+     bank_category bc
+where co.bank_category_id is null
+  and op.id = co.offer_period_id
+  and cl.id = op.bank_client_id
+  and bc.bank_id = cl.bank_id
+  and bc.created_by = cl.user_id
+  and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(co.raw_title);
+
+alter table category_offer
+    alter column bank_category_id set not null;
+
+alter table category_offer
+    drop constraint category_offer_bank_category_id_fkey;
+alter table category_offer
+    add constraint category_offer_bank_category_id_fkey
+        foreign key (bank_category_id) references bank_category (id) on delete restrict;
+
+-- +goose Down
+-- Lossy, like 00007 and 00016: the links this made cannot be told apart
+-- from the ones a user picked, and the invented catalog rows stay. Only the
+-- constraints come back.
+alter table category_offer
+    drop constraint category_offer_bank_category_id_fkey;
+alter table category_offer
+    add constraint category_offer_bank_category_id_fkey
+        foreign key (bank_category_id) references bank_category (id) on delete set null;
+alter table category_offer
+    alter column bank_category_id drop not null;

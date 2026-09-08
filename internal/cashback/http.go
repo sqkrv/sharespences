@@ -76,11 +76,11 @@ func httpErr(err error) error {
 		errors.Is(err, ErrAlreadySelected),
 		errors.Is(err, ErrPeriodOverlap):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, ErrBankCategoryExists):
+	case errors.Is(err, ErrBankCategoryExists), errors.Is(err, ErrBankCategoryInUse):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrOutsidePeriod), errors.Is(err, ErrInvalidPeriod),
 		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages),
-		errors.Is(err, ErrInvalidEmoji):
+		errors.Is(err, ErrInvalidEmoji), errors.Is(err, ErrBankCategoryRequired):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, ErrRecognitionBusy):
 		return huma.Error409Conflict(err.Error())
@@ -166,7 +166,7 @@ func offerPeriodDTO(p db.OfferPeriod) OfferPeriodDTO {
 type categoryOfferBody struct {
 	RawTitle            string  `json:"raw_title" minLength:"1"`
 	CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-	BankCategoryID      *int64  `json:"bank_category_id,omitempty"`
+	BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
 	Percent             *string `json:"percent,omitempty"`
 	Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 	Notes               *string `json:"notes,omitempty"`
@@ -178,7 +178,7 @@ type CategoryOfferDTO struct {
 	OfferPeriodID       int64      `json:"offer_period_id"`
 	RawTitle            string     `json:"raw_title"`
 	CanonicalCategoryID *int64     `json:"canonical_category_id,omitempty"`
-	BankCategoryID      *int64     `json:"bank_category_id,omitempty"`
+	BankCategoryID      int64      `json:"bank_category_id"`
 	Percent             *string    `json:"percent,omitempty"`
 	Kind                string     `json:"kind"`
 	Notes               *string    `json:"notes,omitempty"`
@@ -1023,7 +1023,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			OfferPeriodID       int64   `json:"offer_period_id"`
 			RawTitle            string  `json:"raw_title" minLength:"1"`
 			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-			BankCategoryID      *int64  `json:"bank_category_id,omitempty"`
+			BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
 			Percent             *string `json:"percent,omitempty"`
 			Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 			Notes               *string `json:"notes,omitempty"`
@@ -1042,7 +1042,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
@@ -1073,7 +1073,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}

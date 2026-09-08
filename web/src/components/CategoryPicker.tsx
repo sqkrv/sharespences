@@ -42,6 +42,7 @@ export function CategoryPicker({
   bankColor,
   periodID,
   value,
+  suggestTitle,
   onChange,
 }: {
   bankID: number;
@@ -49,6 +50,10 @@ export function CategoryPicker({
   bankColor?: string | null;
   periodID?: number; // enables the alias pre-suggestion in the custom form
   value: PickedCategory | null;
+  // A title read off a screenshot that matched no catalog row. The trigger
+  // shows it as «не в каталоге» and opening prefills the search with it, so
+  // «Добавить «X»» is one tap — every menu row cites a catalog row (00039).
+  suggestTitle?: string;
   onChange: (v: PickedCategory) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -86,6 +91,20 @@ export function CategoryPicker({
   // Deleting a row that is currently picked keeps the pick, minus the FK:
   // the draft's title stands on its own (that is what fallback mode records
   // anyway), so the entry form does not end up citing a row that is gone.
+  // Fallback mode: the bank has no catalog at all, so the canonical list
+  // stands in for one. Picking from it creates the bank's row.
+  const adopt = useMutation({
+    mutationFn: async (c: { id: number; title_ru: string; emoji?: string | null }) =>
+      unwrap(
+        await api.POST("/api/v1/cashback/bank-categories", {
+          body: { bank_id: bankID, title: c.title_ru, kind: "regular", canonical_category_id: c.id },
+        }),
+      ),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["bank-categories", bankID] });
+      pick(pickFromBankCategory(r));
+    },
+  });
   const remove = useMutation({
     mutationFn: async (r: BankCategory) =>
       unwrap(await api.DELETE("/api/v1/cashback/bank-categories/{id}", { params: { path: { id: r.id } } })),
@@ -158,6 +177,7 @@ export function CategoryPicker({
           // A click here while the form is open is the mis-targeted tail of
           // the tap that opened it, never an intent to close.
           if (formOpen.current) return;
+          if (!open && !value && suggestTitle?.trim()) setQuery(suggestTitle.trim());
           setOpen(!open);
         }}
         className="flex w-full items-center gap-2 rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-left text-sm font-medium text-tx focus:border-acc focus:outline-none"
@@ -170,6 +190,14 @@ export function CategoryPicker({
               {value.canonicalTitle && value.canonicalTitle !== value.title && (
                 <span className="text-[10px] font-medium text-tx4"> → {value.canonicalTitle}</span>
               )}
+            </span>
+          </>
+        ) : suggestTitle?.trim() ? (
+          <>
+            <span className="flex-none">{FALLBACK_EMOJI}</span>
+            <span className="min-w-0 flex-1 truncate text-tx3">
+              {suggestTitle}
+              <span className="ml-1.5 text-[10px] font-bold text-warn">не в каталоге</span>
             </span>
           </>
         ) : (
@@ -288,7 +316,12 @@ export function CategoryPicker({
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => pick({ title: c.title_ru, canonicalID: c.id, canonicalTitle: c.title_ru, emoji: c.emoji ?? null })}
+                        // A bank the base has no catalog for still needs one:
+                        // picking here starts it, with the canonical's own
+                        // title, rather than recording a row that cites
+                        // nothing (00039).
+                        disabled={adopt.isPending}
+                        onClick={() => adopt.mutate(c)}
                         className={`flex w-full items-center gap-2 rounded-[10px] px-2 py-2 text-left ${
                           selected ? "grad-acc font-bold text-white" : "font-semibold text-tx2 hover:bg-srf2"
                         }`}
