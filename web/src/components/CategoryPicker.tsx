@@ -70,18 +70,25 @@ export function CategoryPicker({
     },
   });
 
+  // ⚠️ pointerdown, NOT mousedown (iOS report 2026-09-08: tapping «Добавить
+  // свою категорию» closed the popover instead of opening the form). On a
+  // touch device the mouse events are synthesized after touchend, and the
+  // blur they carry dismisses the keyboard the search field opened — the
+  // layout reflows, and the synthesized mousedown hit-tests at coordinates
+  // that are no longer over the button, so «outside» fired on a tap that
+  // was inside. pointerdown lands first, at the element actually touched.
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
