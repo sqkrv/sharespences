@@ -1,0 +1,264 @@
+// TestCustomCategoryE2E covers the caller's own catalog rows end to end:
+// the icon rule (one emoji, nothing else), editing and deleting a row of
+// one's own — and only one's own — and the feed's treatment of a row that
+// no canonical groups, both before and after it is picked.
+package e2e_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/sqkrv/sharespences/internal/db"
+	"github.com/sqkrv/sharespences/internal/migrations"
+	"github.com/sqkrv/sharespences/internal/seed"
+	"github.com/sqkrv/sharespences/internal/server"
+)
+
+func TestCustomCategoryE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e needs Docker")
+	}
+	ctx := context.Background()
+
+	pg, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("sharespences"),
+		postgres.WithUsername("sharespences"),
+		postgres.WithPassword("sharespences"),
+		postgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		t.Skipf("cannot start PostGIS container (Docker unavailable?): %v", err)
+	}
+	defer func() { _ = testcontainers.TerminateContainer(pg) }()
+
+	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.NewPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := migrations.Up(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Run(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	defer srv.Close()
+
+	owner := newClient(t, srv.URL)
+	other := newClient(t, srv.URL)
+	owner.must("POST", "/api/v1/auth/register", map[string]any{
+		"username": "vladelec", "display_name": "Владелец", "email": "vladelec@example.com", "password": "secret-123",
+	}, nil, http.StatusCreated)
+	other.must("POST", "/api/v1/auth/register", map[string]any{
+		"username": "sosed", "display_name": "Сосед", "email": "sosed@example.com", "password": "secret-123",
+	}, nil, http.StatusCreated)
+
+	var banks []struct {
+		ID   int32  `json:"id"`
+		Name string `json:"name"`
+	}
+	owner.must("GET", "/api/v1/banks", nil, &banks, http.StatusOK)
+	var alfaID int32
+	for _, b := range banks {
+		if b.Name == "Альфа-Банк" {
+			alfaID = b.ID
+		}
+	}
+	if alfaID == 0 {
+		t.Fatal("seed has no Альфа-Банк")
+	}
+
+	type catalogRow struct {
+		ID                  int64   `json:"id"`
+		Title               string  `json:"title"`
+		Emoji               *string `json:"emoji"`
+		CanonicalCategoryID *int64  `json:"canonical_category_id"`
+		CanonicalTitleRu    *string `json:"canonical_title_ru"`
+		IsCustom            bool    `json:"is_custom"`
+	}
+	catalogPath := fmt.Sprintf("/api/v1/cashback/banks/%d/categories", alfaID)
+
+	// --- the icon is one emoji, and the field was taking anything ---
+	for _, bad := range []string{"123", "abc", "Кофе", "☕☕", "☕x", "+"} {
+		if got := owner.do("POST", "/api/v1/cashback/bank-categories", map[string]any{
+			"bank_id": alfaID, "title": "Проба " + bad, "emoji": bad,
+		}, nil); got != http.StatusUnprocessableEntity {
+			t.Fatalf("custom row with emoji %q: %d, want 422", bad, got)
+		}
+	}
+	var row catalogRow
+	owner.must("POST", "/api/v1/cashback/bank-categories", map[string]any{
+		"bank_id": alfaID, "title": "Кофейни у офиса", "emoji": "☕",
+	}, &row, http.StatusCreated)
+	if !row.IsCustom || row.Emoji == nil || *row.Emoji != "☕" || row.CanonicalCategoryID != nil {
+		t.Fatalf("created row = %+v, want a custom canonical-less ☕ row", row)
+	}
+	// A blank icon is not an error — an empty field and an omitted one mean
+	// the same thing to whoever typed it.
+	var blank catalogRow
+	owner.must("POST", "/api/v1/cashback/bank-categories", map[string]any{
+		"bank_id": alfaID, "title": "Без иконки", "emoji": "  ",
+	}, &blank, http.StatusCreated)
+	if blank.Emoji != nil {
+		t.Fatalf("blank emoji stored as %v, want null", blank.Emoji)
+	}
+
+	// --- editing one's own row ---
+	var cats []struct {
+		ID    int64  `json:"id"`
+		Slug  string `json:"slug"`
+		Title string `json:"title_ru"`
+	}
+	owner.must("GET", "/api/v1/cashback/canonical-categories", nil, &cats, http.StatusOK)
+	var restaurantsID int64
+	for _, c := range cats {
+		if c.Slug == "restaurants" {
+			restaurantsID = c.ID
+		}
+	}
+	var edited catalogRow
+	owner.must("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Кофейни", "emoji": "🥐", "canonical_category_id": restaurantsID,
+	}, &edited, http.StatusOK)
+	if edited.ID != row.ID || edited.Title != "Кофейни" || edited.Emoji == nil || *edited.Emoji != "🥐" ||
+		edited.CanonicalCategoryID == nil || *edited.CanonicalCategoryID != restaurantsID || edited.CanonicalTitleRu == nil {
+		t.Fatalf("edited row = %+v, want the renamed 🥐 row mapped to restaurants", edited)
+	}
+	// Omitting the optional fields clears them — the form sends all of them.
+	var cleared catalogRow
+	owner.must("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Кофейни",
+	}, &cleared, http.StatusOK)
+	if cleared.Emoji != nil || cleared.CanonicalCategoryID != nil {
+		t.Fatalf("cleared row = %+v, want no icon and no mapping", cleared)
+	}
+	if got := owner.do("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Кофейни", "emoji": "123",
+	}, nil); got != http.StatusUnprocessableEntity {
+		t.Fatalf("edit to a non-emoji icon: %d, want 422", got)
+	}
+	// Renaming onto a title already in the visible catalog is the create
+	// path's 409; renaming to what it already has is not a collision.
+	if got := owner.do("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Без иконки",
+	}, nil); got != http.StatusConflict {
+		t.Fatalf("rename onto an existing title: %d, want 409", got)
+	}
+	owner.must("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Кофейни",
+	}, nil, http.StatusOK)
+
+	// --- the seed's rows and other people's rows are not editable ---
+	var catalog []catalogRow
+	owner.must("GET", catalogPath, nil, &catalog, http.StatusOK)
+	var seeded int64
+	for _, r := range catalog {
+		if !r.IsCustom {
+			seeded = r.ID
+			break
+		}
+	}
+	if seeded == 0 {
+		t.Fatal("Альфа-Банк catalog has no seeded row")
+	}
+	if got := owner.do("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", seeded), map[string]any{
+		"title": "Своё название",
+	}, nil); got != http.StatusNotFound {
+		t.Fatalf("editing a seeded catalog row: %d, want 404", got)
+	}
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", seeded), nil, nil); got != http.StatusNotFound {
+		t.Fatalf("deleting a seeded catalog row: %d, want 404", got)
+	}
+	if got := other.do("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), map[string]any{
+		"title": "Чужое",
+	}, nil); got != http.StatusNotFound {
+		t.Fatalf("editing another account's row: %d, want 404", got)
+	}
+	if got := other.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusNotFound {
+		t.Fatalf("deleting another account's row: %d, want 404", got)
+	}
+
+	// --- the feed: a canonical-less row before and after it is picked ---
+	var client struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/bank-clients", map[string]any{"bank_id": alfaID}, &client, http.StatusCreated)
+	var period struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/cashback/offer-periods", map[string]any{
+		"bank_client_id": client.ID, "period_start": "2026-07-01", "period_end": "2026-07-31",
+	}, &period, http.StatusCreated)
+	var offer struct {
+		ID int64 `json:"id"`
+	}
+	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
+		"offer_period_id": period.ID, "raw_title": "Кофейни", "percent": "6", "bank_category_id": row.ID,
+	}, &offer, http.StatusCreated)
+
+	type overviewJSON struct {
+		SingleBank []struct {
+			RawTitle string `json:"raw_title"`
+		} `json:"single_bank"`
+		SingleBankAvailable []struct {
+			RawTitle string `json:"raw_title"`
+			OfferID  int64  `json:"offer_id"`
+			Verdict  string `json:"verdict"`
+		} `json:"single_bank_available"`
+	}
+	// `omitempty` means an absent list leaves the previous decode's value in
+	// place, so every read below gets a fresh struct.
+	var ov overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &ov, http.StatusOK)
+	// Before this, an unpicked row with no canonical was in no feed list at
+	// all: the «можно выбрать» path keys by canonical category, so a row
+	// without one fell through it and through single_bank alike.
+	if len(ov.SingleBankAvailable) != 1 || ov.SingleBankAvailable[0].RawTitle != "Кофейни" ||
+		ov.SingleBankAvailable[0].OfferID != offer.ID || ov.SingleBankAvailable[0].Verdict != "free" {
+		t.Fatalf("single_bank_available = %+v, want the unpicked Кофейни row", ov.SingleBankAvailable)
+	}
+	if len(ov.SingleBank) != 0 {
+		t.Fatalf("single_bank = %+v, want nothing selected yet", ov.SingleBank)
+	}
+	owner.must("POST", "/api/v1/cashback/selections", map[string]any{
+		"category_offer_id": offer.ID, "selected_at": "2026-07-05T12:00:00Z",
+	}, nil, http.StatusCreated)
+	var picked overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &picked, http.StatusOK)
+	if len(picked.SingleBank) != 1 || picked.SingleBank[0].RawTitle != "Кофейни" {
+		t.Fatalf("single_bank after picking = %+v, want Кофейни", picked.SingleBank)
+	}
+	if len(picked.SingleBankAvailable) != 0 {
+		t.Fatalf("single_bank_available after picking = %+v, want empty", picked.SingleBankAvailable)
+	}
+
+	// --- deleting a row a recorded menu cites ---
+	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil, http.StatusNoContent)
+	owner.must("GET", catalogPath, nil, &catalog, http.StatusOK)
+	for _, r := range catalog {
+		if r.ID == row.ID {
+			t.Fatalf("deleted row still in the catalog: %+v", r)
+		}
+	}
+	// The offer keeps its own title snapshot: bank_category_id is
+	// ON DELETE SET NULL, so history reads the same after the row is gone.
+	var afterDelete overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &afterDelete, http.StatusOK)
+	if len(afterDelete.SingleBank) != 1 || afterDelete.SingleBank[0].RawTitle != "Кофейни" {
+		t.Fatalf("single_bank after deleting the catalog row = %+v, want the offer intact", afterDelete.SingleBank)
+	}
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusNotFound {
+		t.Fatalf("deleting the same row twice: %d, want 404", got)
+	}
+}

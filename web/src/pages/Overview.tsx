@@ -419,6 +419,13 @@ export default function Overview() {
   const data = overview.data;
   const categories = data.categories ?? [];
   const singles = data.single_bank ?? [];
+  // Canonical-less rows that are in a menu but not picked. They reach the
+  // same section dashed: nothing groups them across banks, so without this
+  // they had no row anywhere in the feed until they were selected.
+  const singleRows = [
+    ...singles.map((e, i) => ({ key: `s-${e.bank_client_id ?? 0}-${i}`, avail: false as const, e })),
+    ...(data.single_bank_available ?? []).map((a) => ({ key: `sa-${a.offer_id}`, avail: true as const, e: a })),
+  ].sort((a, b) => currencyRank(a.e.currency_kind) - currencyRank(b.e.currency_kind) || pctNum(b.e.percent) - pctNum(a.e.percent));
   const roster = clientsQ.data ?? [];
 
   // Clients whose viewed month has no entered menu — the 5b card. Quarter
@@ -608,7 +615,7 @@ export default function Overview() {
             </Card>
           )}
 
-          {(feed.length > 0 || singles.length > 0) && (
+          {(feed.length > 0 || singleRows.length > 0) && (
             <div className="mx-0.5 flex items-baseline justify-between" data-sid="CB-01.b">
               <span className="text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
                 {monthEmpty ? "Доступно сейчас" : `${categories.length} ${plural(categories.length, "категория", "категории", "категорий")}`}
@@ -633,7 +640,7 @@ export default function Overview() {
             </div>
           )}
 
-          {feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
+          {feed.length === 0 && singleRows.length === 0 && unfilled.length === 0 && (
             <Card className="p-4 text-center text-sm font-medium text-tx3">
               Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
             </Card>
@@ -650,7 +657,7 @@ export default function Overview() {
               ),
             )}
 
-            {singles.length > 0 && (
+            {singleRows.length > 0 && (
               // The bank's own rows: menu rows with no canonical category, so
               // nothing across banks compares with them. They used to sit in a
               // collapsed fold that inlined every title into one truncated
@@ -664,16 +671,21 @@ export default function Overview() {
               // different question.
               <div className="space-y-1.5 pt-1" data-sid="CB-01.e">
                 <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Свои категории банков</p>
-                {singles.map((e, i) => (
+                {singleRows.map(({ key, avail, e }) => (
                   <ListRow
-                    key={`s-${e.bank_client_id ?? 0}-${i}`}
+                    key={key}
                     emoji={e.emoji || FALLBACK_EMOJI}
-                    variant="solid"
+                    variant={avail ? "dashed" : "solid"}
                     onClick={() => openEntry(e)}
                     title={
                       <>
                         {e.raw_title}
                         {mechanicChip(e) && <span className="ml-1.5 align-[1px]">{mechanicChip(e)}</span>}
+                        {avail && (
+                          <span className="ml-1.5 align-[1px]">
+                            <Chip tone="friend">{verdictNote(e as Schemas["AvailableEntryDTO"]) || "свободен слот"}</Chip>
+                          </span>
+                        )}
                       </>
                     }
                     right={

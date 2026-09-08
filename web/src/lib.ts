@@ -237,6 +237,36 @@ export const POS_TYPE_RU: Record<string, string> = {
 // (custom rows, un-curated additions); the icon column still aligns.
 export const FALLBACK_EMOJI = "🏷️";
 
+// The icon of a custom catalog row is one emoji. The server enforces it
+// (cashback.NormalizeEmoji) — this is the field mask, so «123» cannot be
+// typed in the first place rather than being refused on submit.
+const EMOJI_FLAG = /^\p{Regional_Indicator}\p{Regional_Indicator}$/u;
+const EMOJI_KEYCAP = /^[0-9#*]\uFE0F?\u20E3$/u;
+const EMOJI_PICTO = /\p{Extended_Pictographic}/u;
+const EMOJI_TEXT = /[\p{L}\p{N}]/u;
+
+export function isEmoji(cluster: string): boolean {
+  if (EMOJI_FLAG.test(cluster) || EMOJI_KEYCAP.test(cluster)) return true;
+  // Letters and digits are excluded explicitly: a keycap is the only place
+  // one of them is part of an emoji, and it matched above.
+  return EMOJI_PICTO.test(cluster) && !EMOJI_TEXT.test(cluster);
+}
+
+// maskEmoji returns what the field should show for `next`, keeping `prev`
+// when the input is not an emoji. Typing a second emoji replaces the first,
+// which is what a one-character field should do. Grapheme segmentation is
+// what makes 👩🏽‍🚀 and 🇷🇺 one input rather than five.
+export function maskEmoji(next: string, prev: string): string {
+  const t = next.trim();
+  if (t === "") return "";
+  const clusters =
+    typeof Intl.Segmenter === "function"
+      ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)].map((s) => s.segment)
+      : [t];
+  const last = clusters[clusters.length - 1] ?? "";
+  return isEmoji(last) ? last : prev;
+}
+
 // S3b verdict copy — fact-based states, never guesses (spec S3b). Shared by
 // the feed's dashed rows, the lookup's «Можно выбрать» section and the
 // lookup boards' «В меню, но не выбрано» block. The commonest verdict —

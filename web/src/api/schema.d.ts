@@ -212,6 +212,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cashback/bank-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one of your own custom catalog rows */
+        delete: operations["cashback-bank-category-delete"];
+        options?: never;
+        head?: never;
+        /** Edit one of your own custom catalog rows */
+        patch: operations["cashback-bank-category-update"];
+        trace?: never;
+    };
     "/api/v1/cashback/banks/{bank_id}/categories": {
         parameters: {
             query?: never;
@@ -1474,6 +1492,22 @@ export interface components {
             kind: "regular" | "super" | "special";
             title: string;
         };
+        "Cashback-bank-category-updateRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Cashback-bank-category-updateRequest.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description absent clears the mapping — the whole form is sent every time
+             */
+            canonical_category_id?: number;
+            /** @description one emoji; absent or blank clears the icon */
+            emoji?: string;
+            title: string;
+        };
         "Cashback-category-offer-createRequest": {
             /**
              * Format: uri
@@ -1641,6 +1675,8 @@ export interface components {
             selection_opens_day?: number;
             /** @description the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them */
             single_bank?: components["schemas"]["LookupEntryDTO"][] | null;
+            /** @description the same section's dashed rows: canonical-less menu rows still pickable this period */
+            single_bank_available?: components["schemas"]["AvailableEntryDTO"][] | null;
         };
         "Cashback-partner-offer-attachRequest": {
             /**
@@ -3391,6 +3427,70 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCategoryDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Cashback-bank-category-updateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

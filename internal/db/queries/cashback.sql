@@ -67,11 +67,43 @@ where bank_id = sqlc.arg(bank_id)
   and title = sqlc.arg(title)
   and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
 
+-- Same visibility rule as the count above, minus the row being renamed —
+-- an edit that keeps the title must not collide with itself.
+-- name: CountVisibleBankCategoriesWithTitleExcept :one
+select count(*)
+from bank_category
+where bank_id = sqlc.arg(bank_id)
+  and title = sqlc.arg(title)
+  and id <> sqlc.arg(except_id)
+  and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
+
 -- name: CreateBankCategory :one
 insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by)
 values (sqlc.arg(bank_id), sqlc.arg(title), sqlc.arg(canonical_category_id), sqlc.arg(kind),
         sqlc.arg(emoji), true, sqlc.arg(created_by)::uuid)
 returning *;
+
+-- Editing and deleting reach only the caller's OWN custom rows: `is_custom`
+-- keeps the seed out (it would be reverted on the next deploy anyway) and
+-- `created_by` keeps one account out of another's catalog. A deleted row
+-- leaves recorded offers intact — category_offer.bank_category_id is
+-- ON DELETE SET NULL and the offer keeps its raw_title snapshot.
+-- name: UpdateOwnBankCategory :one
+update bank_category
+set title                 = sqlc.arg(title),
+    canonical_category_id = sqlc.arg(canonical_category_id),
+    emoji                 = sqlc.arg(emoji)
+where id = sqlc.arg(id)
+  and is_custom
+  and created_by = sqlc.arg(user_id)::uuid
+returning *;
+
+-- name: DeleteOwnBankCategory :execrows
+delete
+from bank_category
+where id = sqlc.arg(id)
+  and is_custom
+  and created_by = sqlc.arg(user_id)::uuid;
 
 -- One row per raw title: the caller's own mapping shadows the seeded one
 -- (`nulls last` sorts a non-null owner first).

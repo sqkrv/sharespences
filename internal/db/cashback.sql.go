@@ -84,6 +84,36 @@ func (q *Queries) CountVisibleBankCategoriesWithTitle(ctx context.Context, arg C
 	return count, err
 }
 
+const countVisibleBankCategoriesWithTitleExcept = `-- name: CountVisibleBankCategoriesWithTitleExcept :one
+select count(*)
+from bank_category
+where bank_id = $1
+  and title = $2
+  and id <> $3
+  and (created_by is null or created_by = $4::uuid)
+`
+
+type CountVisibleBankCategoriesWithTitleExceptParams struct {
+	BankID   int32
+	Title    string
+	ExceptID int64
+	UserID   uuid.UUID
+}
+
+// Same visibility rule as the count above, minus the row being renamed —
+// an edit that keeps the title must not collide with itself.
+func (q *Queries) CountVisibleBankCategoriesWithTitleExcept(ctx context.Context, arg CountVisibleBankCategoriesWithTitleExceptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisibleBankCategoriesWithTitleExcept,
+		arg.BankID,
+		arg.Title,
+		arg.ExceptID,
+		arg.UserID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createBankCategory = `-- name: CreateBankCategory :one
 insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by)
 values ($1, $2, $3, $4,
@@ -336,6 +366,27 @@ where offer_period_id = $1
 func (q *Queries) DeleteOfferPeriodAttachments(ctx context.Context, offerPeriodID int64) error {
 	_, err := q.db.Exec(ctx, deleteOfferPeriodAttachments, offerPeriodID)
 	return err
+}
+
+const deleteOwnBankCategory = `-- name: DeleteOwnBankCategory :execrows
+delete
+from bank_category
+where id = $1
+  and is_custom
+  and created_by = $2::uuid
+`
+
+type DeleteOwnBankCategoryParams struct {
+	ID     int64
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteOwnBankCategory(ctx context.Context, arg DeleteOwnBankCategoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOwnBankCategory, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePartnerOfferAttachments = `-- name: DeletePartnerOfferAttachments :exec
@@ -1682,6 +1733,53 @@ func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCate
 		&i.Notes,
 		&i.BankCategoryID,
 		&i.CapValue,
+	)
+	return i, err
+}
+
+const updateOwnBankCategory = `-- name: UpdateOwnBankCategory :one
+update bank_category
+set title                 = $1,
+    canonical_category_id = $2,
+    emoji                 = $3
+where id = $4
+  and is_custom
+  and created_by = $5::uuid
+returning id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by
+`
+
+type UpdateOwnBankCategoryParams struct {
+	Title               string
+	CanonicalCategoryID *int64
+	Emoji               *string
+	ID                  int64
+	UserID              uuid.UUID
+}
+
+// Editing and deleting reach only the caller's OWN custom rows: `is_custom`
+// keeps the seed out (it would be reverted on the next deploy anyway) and
+// `created_by` keeps one account out of another's catalog. A deleted row
+// leaves recorded offers intact — category_offer.bank_category_id is
+// ON DELETE SET NULL and the offer keeps its raw_title snapshot.
+func (q *Queries) UpdateOwnBankCategory(ctx context.Context, arg UpdateOwnBankCategoryParams) (BankCategory, error) {
+	row := q.db.QueryRow(ctx, updateOwnBankCategory,
+		arg.Title,
+		arg.CanonicalCategoryID,
+		arg.Emoji,
+		arg.ID,
+		arg.UserID,
+	)
+	var i BankCategory
+	err := row.Scan(
+		&i.ID,
+		&i.BankID,
+		&i.Title,
+		&i.CanonicalCategoryID,
+		&i.Kind,
+		&i.Emoji,
+		&i.IsCustom,
+		&i.Active,
+		&i.CreatedBy,
 	)
 	return i, err
 }

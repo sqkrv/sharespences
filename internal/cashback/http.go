@@ -79,7 +79,8 @@ func httpErr(err error) error {
 	case errors.Is(err, ErrBankCategoryExists):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrOutsidePeriod), errors.Is(err, ErrInvalidPeriod),
-		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages):
+		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages),
+		errors.Is(err, ErrInvalidEmoji):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, ErrRecognitionBusy):
 		return huma.Error409Conflict(err.Error())
@@ -294,6 +295,34 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		FriendName: e.FriendName, FriendUsername: e.FriendUsername,
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
 	}
+}
+
+// writtenBankCategoryDTO renders a row the caller just created or edited,
+// resolving the canonical's title/slug/emoji the way the list endpoint does
+// so the SPA can use the fresh row without refetching the catalog.
+func writtenBankCategoryDTO(ctx context.Context, s *Service, bc db.BankCategory) BankCategoryDTO {
+	out := BankCategoryDTO{
+		ID: bc.ID, BankID: bc.BankID, Title: bc.Title,
+		CanonicalCategoryID: bc.CanonicalCategoryID,
+		Kind:                string(bc.Kind), Emoji: bc.Emoji, IsCustom: bc.IsCustom,
+	}
+	if bc.CanonicalCategoryID == nil {
+		return out
+	}
+	cats, err := s.Q.ListCanonicalCategories(ctx)
+	if err != nil {
+		return out
+	}
+	for _, c := range cats {
+		if c.ID == *bc.CanonicalCategoryID {
+			out.CanonicalSlug, out.CanonicalTitleRu = &c.Slug, &c.TitleRu
+			if out.Emoji == nil {
+				out.Emoji = c.Emoji
+			}
+			break
+		}
+	}
+	return out
 }
 
 // AvailableEntryDTO is one S3b «Можно выбрать» row: an offered-but-unselected
@@ -770,27 +799,38 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpErr(err)
 		}
-		out := BankCategoryDTO{
-			ID: bc.ID, BankID: bc.BankID, Title: bc.Title,
-			CanonicalCategoryID: bc.CanonicalCategoryID,
-			Kind:                string(bc.Kind), Emoji: bc.Emoji, IsCustom: bc.IsCustom,
+		return &struct{ Body BankCategoryDTO }{writtenBankCategoryDTO(ctx, s, bc)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-update", Method: http.MethodPatch,
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "Edit one of your own custom catalog rows", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		ID   int64 `path:"id"`
+		Body struct {
+			Title               string  `json:"title" minLength:"1"`
+			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty" doc:"absent clears the mapping — the whole form is sent every time"`
+			Emoji               *string `json:"emoji,omitempty" doc:"one emoji; absent or blank clears the icon"`
 		}
-		// Resolve the canonical's title/slug/emoji like the list does, so
-		// the SPA can use the fresh row without refetching.
-		if bc.CanonicalCategoryID != nil {
-			if cats, err := s.Q.ListCanonicalCategories(ctx); err == nil {
-				for _, c := range cats {
-					if c.ID == *bc.CanonicalCategoryID {
-						out.CanonicalSlug, out.CanonicalTitleRu = &c.Slug, &c.TitleRu
-						if out.Emoji == nil {
-							out.Emoji = c.Emoji
-						}
-						break
-					}
-				}
-			}
+	}) (*struct{ Body BankCategoryDTO }, error) {
+		bc, err := s.UpdateBankCategory(ctx, auth.UserID(ctx), in.ID, in.Body.Title, in.Body.CanonicalCategoryID, in.Body.Emoji)
+		if err != nil {
+			return nil, httpErr(err)
 		}
-		return &struct{ Body BankCategoryDTO }{out}, nil
+		return &struct{ Body BankCategoryDTO }{writtenBankCategoryDTO(ctx, s, bc)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-delete", Method: http.MethodDelete,
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "Delete one of your own custom catalog rows", Tags: []string{"cashback"},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *struct {
+		ID int64 `path:"id"`
+	}) (*struct{}, error) {
+		if err := s.DeleteBankCategory(ctx, auth.UserID(ctx), in.ID); err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{}{}, nil
 	})
 
 	// --- offer periods ---
@@ -1214,13 +1254,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Date string `query:"date" doc:"YYYY-MM-DD; defaults to today"`
 	}) (*struct {
 		Body struct {
-			Date              string                `json:"date"`
-			Categories        []OverviewCategoryDTO `json:"categories"`
-			Base              *OverviewBaseDTO      `json:"base,omitempty"`
-			SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
-			Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
-			Clients           []OverviewClientDTO   `json:"clients"`
-			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
+			Date                string                `json:"date"`
+			Categories          []OverviewCategoryDTO `json:"categories"`
+			Base                *OverviewBaseDTO      `json:"base,omitempty"`
+			SingleBank          []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
+			SingleBankAvailable []AvailableEntryDTO   `json:"single_bank_available,omitempty" doc:"the same section's dashed rows: canonical-less menu rows still pickable this period"`
+			Partners            []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
+			Clients             []OverviewClientDTO   `json:"clients"`
+			SelectionOpensDay   *int32                `json:"selection_opens_day,omitempty"`
 		}
 	}, error) {
 		onDate := time.Now()
@@ -1236,13 +1277,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		out := &struct {
 			Body struct {
-				Date              string                `json:"date"`
-				Categories        []OverviewCategoryDTO `json:"categories"`
-				Base              *OverviewBaseDTO      `json:"base,omitempty"`
-				SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
-				Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
-				Clients           []OverviewClientDTO   `json:"clients"`
-				SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
+				Date                string                `json:"date"`
+				Categories          []OverviewCategoryDTO `json:"categories"`
+				Base                *OverviewBaseDTO      `json:"base,omitempty"`
+				SingleBank          []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
+				SingleBankAvailable []AvailableEntryDTO   `json:"single_bank_available,omitempty" doc:"the same section's dashed rows: canonical-less menu rows still pickable this period"`
+				Partners            []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
+				Clients             []OverviewClientDTO   `json:"clients"`
+				SelectionOpensDay   *int32                `json:"selection_opens_day,omitempty"`
 			}
 		}{}
 		out.Body.Date = onDate.Format("2006-01-02")
@@ -1266,6 +1308,9 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		for _, e := range res.SingleBank {
 			out.Body.SingleBank = append(out.Body.SingleBank, lookupEntryDTO(e))
+		}
+		for _, a := range res.SingleBankAvailable {
+			out.Body.SingleBankAvailable = append(out.Body.SingleBankAvailable, availableEntryDTO(a))
 		}
 		for _, p := range res.Partners {
 			out.Body.Partners = append(out.Body.Partners, PartnerFeedDTO{

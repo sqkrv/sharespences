@@ -410,12 +410,16 @@ func (s *Service) CreateBankCategory(ctx context.Context, userID uuid.UUID, bank
 	if n > 0 {
 		return db.BankCategory{}, ErrBankCategoryExists
 	}
+	icon, err := normalizedEmoji(emoji)
+	if err != nil {
+		return db.BankCategory{}, err
+	}
 	bc, err := s.Q.CreateBankCategory(ctx, db.CreateBankCategoryParams{
 		BankID:              bankID,
 		Title:               title,
 		CanonicalCategoryID: canonicalID,
 		Kind:                db.CashbackOfferKind(kind),
-		Emoji:               emoji,
+		Emoji:               icon,
 		CreatedBy:           userID,
 	})
 	if err != nil {
@@ -425,6 +429,85 @@ func (s *Service) CreateBankCategory(ctx context.Context, userID uuid.UUID, bank
 		return db.BankCategory{}, err
 	}
 	return bc, nil
+}
+
+// normalizedEmoji maps the wire value to what the column stores: absent or
+// blank is «no icon», anything else has to be one emoji (NormalizeEmoji).
+// Blank is not an error because an empty input field and an omitted one
+// mean the same thing to whoever typed it.
+func normalizedEmoji(v *string) (*string, error) {
+	if v == nil || strings.TrimSpace(*v) == "" {
+		return nil, nil
+	}
+	e, err := NormalizeEmoji(*v)
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// UpdateBankCategory edits one of the caller's own custom catalog rows.
+// The seed's rows are not editable — an edit would be reverted on the next
+// deploy — and neither is another account's, which is invisible here anyway.
+// Kind stays out: catalog rows are always regular (see CreateBankCategory).
+func (s *Service) UpdateBankCategory(ctx context.Context, userID uuid.UUID, id int64, title string, canonicalID *int64, emoji *string) (db.BankCategory, error) {
+	icon, err := normalizedEmoji(emoji)
+	if err != nil {
+		return db.BankCategory{}, err
+	}
+	// The row is fetched first for its bank_id, which the title check needs;
+	// the update's own WHERE is what actually enforces ownership.
+	cur, err := s.Q.GetBankCategory(ctx, db.GetBankCategoryParams{ID: id, UserID: userID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.BankCategory{}, ErrNotFound
+		}
+		return db.BankCategory{}, err
+	}
+	n, err := s.Q.CountVisibleBankCategoriesWithTitleExcept(ctx, db.CountVisibleBankCategoriesWithTitleExceptParams{
+		BankID:   cur.BankID,
+		Title:    title,
+		ExceptID: id,
+		UserID:   userID,
+	})
+	if err != nil {
+		return db.BankCategory{}, err
+	}
+	if n > 0 {
+		return db.BankCategory{}, ErrBankCategoryExists
+	}
+	bc, err := s.Q.UpdateOwnBankCategory(ctx, db.UpdateOwnBankCategoryParams{
+		ID:                  id,
+		Title:               title,
+		CanonicalCategoryID: canonicalID,
+		Emoji:               icon,
+		UserID:              userID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.BankCategory{}, ErrNotFound
+		}
+		if isPgCode(err, "23505") {
+			return db.BankCategory{}, ErrBankCategoryExists
+		}
+		return db.BankCategory{}, err
+	}
+	return bc, nil
+}
+
+// DeleteBankCategory removes one of the caller's own custom catalog rows.
+// Recorded menus survive it: category_offer.bank_category_id is ON DELETE
+// SET NULL and every offer keeps its own raw_title, so history reads the
+// same afterwards — only the picker loses the row.
+func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id int64) error {
+	n, err := s.Q.DeleteOwnBankCategory(ctx, db.DeleteOwnBankCategoryParams{ID: id, UserID: userID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // firstNonNil is the explicit-wins rule for optional mappings: what the
@@ -957,6 +1040,9 @@ type OverviewResult struct {
 	// cannot group across banks. Ranked for a stable order; the feed shows
 	// them as a labelled section at its end, not a fold.
 	SingleBank []LookupEntry
+	// SingleBankAvailable is the same section's dashed half: canonical-less
+	// rows sitting unselected in an active period, still pickable.
+	SingleBankAvailable []AvailableEntry
 	// Partners are the alive партнёрки active on the date, ranked by the
 	// same key as category rows (currency group → percent desc) so the SPA
 	// can interleave without ever putting points above rubles (invariant 5).
@@ -1071,17 +1157,13 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			regCount[o.OfferPeriodID]++
 		}
 	}
-	availByCat := make(map[int64][]AvailableEntry)
-	for _, o := range offers {
-		if o.Selected || o.CanonicalCategoryID == nil {
-			continue
-		}
-		if allPurposesID != nil && *o.CanonicalCategoryID == *allPurposesID {
-			continue
-		}
+	// One unselected menu row's «можно выбрать» verdict. Shared by the two
+	// callers below because the rule is one rule: whether the row can still
+	// be picked has nothing to do with whether a canonical groups it.
+	pickable := func(o db.ListUserOffersRow) (AvailableEntry, bool) {
 		kind := OfferKind(o.Kind)
 		if kind == OfferSpecial || !rowRange(o.PeriodStart, o.PeriodEnd).Contains(onDate) {
-			continue
+			return AvailableEntry{}, false
 		}
 		max := o.MaxCategoriesOverride
 		if max == nil {
@@ -1095,14 +1177,26 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			RegularSelectedCount: regCount[o.OfferPeriodID],
 		})
 		if !verdict.Pickable() {
-			continue
+			return AvailableEntry{}, false
 		}
-		availByCat[*o.CanonicalCategoryID] = append(availByCat[*o.CanonicalCategoryID], AvailableEntry{
+		return AvailableEntry{
 			Entry:      entryOf(o),
 			OfferID:    o.CategoryOfferID,
 			Verdict:    verdict,
 			Activation: ActivationKind(o.Activation),
-		})
+		}, true
+	}
+	availByCat := make(map[int64][]AvailableEntry)
+	for _, o := range offers {
+		if o.Selected || o.CanonicalCategoryID == nil {
+			continue
+		}
+		if allPurposesID != nil && *o.CanonicalCategoryID == *allPurposesID {
+			continue
+		}
+		if a, ok := pickable(o); ok {
+			availByCat[*o.CanonicalCategoryID] = append(availByCat[*o.CanonicalCategoryID], a)
+		}
 	}
 	friendAvailByCat, err := s.friendAvailableByCategory(ctx, userID, onDate)
 	if err != nil {
@@ -1249,12 +1343,25 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	// Unmapped rows used to be invisible here; the redesign shows them as a
 	// collapsed tail instead of dropping them from the feed.
 	var singles []LookupEntry
+	var singlesAvail []AvailableEntry
 	for _, o := range offers {
-		if o.Selected && o.CanonicalCategoryID == nil {
+		if o.CanonicalCategoryID != nil {
+			continue
+		}
+		if o.Selected {
 			singles = append(singles, entryOf(o))
+			continue
+		}
+		// Unpicked canonical-less rows used to fall through both loops: the
+		// «можно выбрать» path above keys by canonical, so a row without one
+		// was in no feed list at all until it was selected — a category the
+		// user had just created was invisible everywhere but the bank menu.
+		if a, ok := pickable(o); ok {
+			singlesAvail = append(singlesAvail, a)
 		}
 	}
 	res.SingleBank = RankActiveSelections(onDate, singles).Ranked
+	res.SingleBankAvailable = RankAvailable(singlesAvail)
 
 	// Партнёрки (v2): alive offers active on the date become their own
 	// merchant-named feed rows, ranked by the category-row key. They ignore

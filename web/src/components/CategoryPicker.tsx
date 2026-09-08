@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, type BankCategory } from "../api/client";
 import { useBankCategories, useCategories } from "../hooks";
 import { BankBadge, Badge, Btn, ErrMsg, Field, Input, Select } from "./ui";
-import { FALLBACK_EMOJI, normalizeTitle } from "../lib";
+import { FALLBACK_EMOJI, maskEmoji, normalizeTitle } from "../lib";
 
 // What a pick means for the entry form: the snapshot title, the canonical
 // mapping and the kind hint. bankCategoryID is absent in fallback mode
@@ -51,9 +51,24 @@ export function CategoryPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<BankCategory | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const bankCats = useBankCategories(bankID);
   const categories = useCategories();
+  const qc = useQueryClient();
+  // Deleting a row that is currently picked keeps the pick, minus the FK:
+  // the draft's title stands on its own (that is what fallback mode records
+  // anyway), so the entry form does not end up citing a row that is gone.
+  const remove = useMutation({
+    mutationFn: async (r: BankCategory) =>
+      unwrap(await api.DELETE("/api/v1/cashback/bank-categories/{id}", { params: { path: { id: r.id } } })),
+    onSuccess: (_d, r) => {
+      qc.invalidateQueries({ queryKey: ["bank-categories", bankID] });
+      if (value?.bankCategoryID === r.id) {
+        onChange({ title: value.title, canonicalID: value.canonicalID, canonicalTitle: value.canonicalTitle, emoji: value.emoji });
+      }
+    },
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -132,13 +147,20 @@ export function CategoryPicker({
             </span>
           </div>
 
-          {adding ? (
-            <AddCustomForm
+          {adding || editing ? (
+            <CustomRowForm
               bankID={bankID}
               periodID={periodID}
               initialTitle={query}
-              onCancel={() => setAdding(false)}
-              onCreated={(r) => pick(pickFromBankCategory(r))}
+              editing={editing}
+              onCancel={() => {
+                setAdding(false);
+                setEditing(null);
+              }}
+              onSaved={(r) => {
+                setEditing(null);
+                pick(pickFromBankCategory(r));
+              }}
             />
           ) : (
             <>
@@ -158,26 +180,65 @@ export function CategoryPicker({
                     // are deliberate — ordinary categories without a
                     // cross-bank identity, no warning (2026-07-21).
                     return (
-                      <button
+                      // A row of one's own gets its two actions beside the
+                      // pick, not inside it — a button cannot nest buttons,
+                      // and only these rows are the caller's to change.
+                      <div
                         key={r.id}
-                        type="button"
-                        onClick={() => pick(pickFromBankCategory(r))}
-                        className={`flex w-full items-center gap-2 rounded-[10px] px-2 py-2 text-left ${
-                          selected ? "grad-acc font-bold text-white" : "font-semibold text-tx2 hover:bg-srf2"
-                        }`}
+                        className={`flex items-center rounded-[10px] ${selected ? "grad-acc text-white" : "hover:bg-srf2"}`}
                       >
-                        <span className="flex-none text-[15px]">{r.emoji ?? FALLBACK_EMOJI}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px]">{r.title}</span>
-                          {r.canonical_title_ru && r.canonical_title_ru !== r.title && (
-                            <span className={`block truncate text-[10px] font-medium ${selected ? "text-white/75" : "text-tx4"}`}>
-                              → {r.canonical_title_ru}
-                            </span>
-                          )}
-                        </span>
-                        {r.kind !== "regular" && <Badge tone="amber">{r.kind === "super" ? "барабан" : "спец"}</Badge>}
-                        {r.is_custom && <Badge tone="slate">своя</Badge>}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => pick(pickFromBankCategory(r))}
+                          className={`flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left ${
+                            selected ? "font-bold text-white" : "font-semibold text-tx2"
+                          }`}
+                        >
+                          <span className="flex-none text-[15px]">{r.emoji ?? FALLBACK_EMOJI}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px]">{r.title}</span>
+                            {r.canonical_title_ru && r.canonical_title_ru !== r.title && (
+                              <span className={`block truncate text-[10px] font-medium ${selected ? "text-white/75" : "text-tx4"}`}>
+                                → {r.canonical_title_ru}
+                              </span>
+                            )}
+                          </span>
+                          {r.kind !== "regular" && <Badge tone="amber">{r.kind === "super" ? "барабан" : "спец"}</Badge>}
+                          {r.is_custom && <Badge tone="slate">своя</Badge>}
+                        </button>
+                        {r.is_custom && (
+                          <span className="flex flex-none items-center gap-1 pr-1">
+                            <button
+                              type="button"
+                              aria-label={`Изменить «${r.title}»`}
+                              onClick={() => {
+                                setAdding(false);
+                                setEditing(r);
+                              }}
+                              className={`rounded-md px-2 py-2 text-[13px] ${selected ? "text-white/80 hover:text-white" : "text-tx4 hover:text-tx2"}`}
+                            >
+                              ✎
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Удалить «${r.title}»`}
+                              disabled={remove.isPending}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    `Удалить «${r.title}» из каталога ${bankName}? Занесённые меню сохранят название — исчезнет только строка в списке.`,
+                                  )
+                                )
+                                  return;
+                                remove.mutate(r);
+                              }}
+                              className={`rounded-md px-2 py-2 text-[13px] ${selected ? "text-white/80 hover:text-white" : "text-tx4 hover:text-warn"}`}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        )}
+                      </div>
                     );
                   })}
                 {fallbackMode &&
@@ -224,26 +285,31 @@ export function CategoryPicker({
 // canonical mapping is optional — an unmapped row keeps the «не попадёт в
 // „Какой картой?"» warning downstream. The canonical list itself is
 // seed-managed and read-only: a category the taxonomy lacks is recorded
-// without one.
-function AddCustomForm({
+// without one. With `editing` set the same form edits that row instead —
+// one form, because the fields and their rules are identical.
+function CustomRowForm({
   bankID,
   periodID,
   initialTitle,
+  editing,
   onCancel,
-  onCreated,
+  onSaved,
 }: {
   bankID: number;
   periodID?: number;
   initialTitle: string;
+  editing: BankCategory | null;
   onCancel: () => void;
-  onCreated: (r: BankCategory) => void;
+  onSaved: (r: BankCategory) => void;
 }) {
   const qc = useQueryClient();
   const categories = useCategories();
-  const [title, setTitle] = useState(initialTitle.trim());
-  const [emoji, setEmoji] = useState("");
-  const [canonicalID, setCanonicalID] = useState("");
-  const [canonicalTouched, setCanonicalTouched] = useState(false);
+  const [title, setTitle] = useState(editing?.title ?? initialTitle.trim());
+  const [emoji, setEmoji] = useState(editing?.emoji ?? "");
+  const [canonicalID, setCanonicalID] = useState(editing?.canonical_category_id ? String(editing.canonical_category_id) : "");
+  // An edit never asks the alias table what it thinks the title means: the
+  // mapping on screen is the one the row already has.
+  const [canonicalTouched, setCanonicalTouched] = useState(editing != null);
 
   // Debounced alias pre-suggestion (S1) — a typed title the alias table
   // already knows pre-fills the canonical select.
@@ -264,27 +330,27 @@ function AddCustomForm({
     return () => clearTimeout(t);
   }, [title, periodID, canonicalTouched]);
 
-  const create = useMutation({
+  const save = useMutation({
     mutationFn: async () => {
       const catID = canonicalID ? Number(canonicalID) : undefined;
+      const fields = {
+        title: title.trim(),
+        ...(catID != null ? { canonical_category_id: catID } : {}),
+        ...(emoji.trim() ? { emoji: emoji.trim() } : {}),
+      };
+      if (editing) {
+        return unwrap(
+          await api.PATCH("/api/v1/cashback/bank-categories/{id}", { params: { path: { id: editing.id } }, body: fields }),
+        );
+      }
       // Catalog rows are always kind=regular — canonical-less ones are
       // ordinary categories without a cross-bank identity, not «спец»
       // (2026-07-21; special is for granted bonus mechanics).
-      return unwrap(
-        await api.POST("/api/v1/cashback/bank-categories", {
-          body: {
-            bank_id: bankID,
-            title: title.trim(),
-            kind: "regular",
-            ...(catID != null ? { canonical_category_id: catID } : {}),
-            ...(emoji.trim() ? { emoji: emoji.trim() } : {}),
-          },
-        }),
-      );
+      return unwrap(await api.POST("/api/v1/cashback/bank-categories", { body: { bank_id: bankID, kind: "regular", ...fields } }));
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["bank-categories", bankID] });
-      onCreated(r);
+      onSaved(r);
     },
   });
 
@@ -295,7 +361,15 @@ function AddCustomForm({
       </Field>
       <div className="grid grid-cols-[64px_1fr] gap-2.5">
         <Field label="Emoji">
-          <Input value={emoji} onChange={(e) => setEmoji(e.target.value)} placeholder="☕" className="!py-2 text-center" />
+          {/* One emoji or nothing: anything else never enters the field, so
+              the server's rule is never met as a rejected submit. */}
+          <Input
+            value={emoji}
+            onChange={(e) => setEmoji((prev) => maskEmoji(e.target.value, prev))}
+            placeholder="☕"
+            inputMode="text"
+            className="!py-2 text-center"
+          />
         </Field>
         <Field label="Каноническая категория">
           <Select
@@ -316,14 +390,14 @@ function AddCustomForm({
         </Field>
       </div>
       <div className="flex gap-2">
-        <Btn type="button" className="!px-3 !py-1.5 text-xs" disabled={create.isPending || !title.trim()} onClick={() => create.mutate()}>
-          Добавить
+        <Btn type="button" className="!px-3 !py-1.5 text-xs" disabled={save.isPending || !title.trim()} onClick={() => save.mutate()}>
+          {editing ? "Сохранить" : "Добавить"}
         </Btn>
         <Btn type="button" variant="ghost" className="!px-3 !py-1.5 text-xs" onClick={onCancel}>
           Назад
         </Btn>
       </div>
-      <ErrMsg error={create.error} />
+      <ErrMsg error={save.error} />
     </div>
   );
 }
