@@ -88,3 +88,53 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	)
 	return i, err
 }
+
+const updateUserPassword = `-- name: UpdateUserPassword :exec
+update "user"
+set password_hash = $2
+where id = $1
+`
+
+type UpdateUserPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+update "user"
+set display_name = $2,
+    email        = $3
+where id = $1
+returning id, username, display_name, email, created_at, telegram_id, password_hash, role
+`
+
+type UpdateUserProfileParams struct {
+	ID          uuid.UUID
+	DisplayName string
+	Email       string
+}
+
+// The account holder edits their own display name and sign-in email. The
+// username is deliberately not writable: friend search and the sidecar's
+// role commands both address a user by it, so a freed handle would be
+// claimable by somebody else.
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserProfile, arg.ID, arg.DisplayName, arg.Email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.CreatedAt,
+		&i.TelegramID,
+		&i.PasswordHash,
+		&i.Role,
+	)
+	return i, err
+}

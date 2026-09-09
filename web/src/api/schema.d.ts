@@ -69,6 +69,24 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Edit your own name and sign-in email */
+        patch: operations["auth-me-update"];
+        trace?: never;
+    };
+    "/api/v1/auth/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change your password */
+        post: operations["auth-password-change"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1270,6 +1288,31 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+        };
+        "Auth-me-updateRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Auth-me-updateRequest.json
+             */
+            readonly $schema?: string;
+            /** @description отображаемое имя, до 64 символов */
+            display_name: string;
+            /**
+             * Format: email
+             * @description почта входа; ничем не подтверждается — писем сервис не шлёт
+             */
+            email: string;
+        };
+        "Auth-password-changeRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Auth-password-changeRequest.json
+             */
+            readonly $schema?: string;
+            current_password: string;
+            new_password: string;
         };
         "Auth-registerRequest": {
             /**
@@ -3067,6 +3110,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserDTO"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "auth-me-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Auth-me-updateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "auth-password-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Auth-password-changeRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

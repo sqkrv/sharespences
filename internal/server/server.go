@@ -353,6 +353,53 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "auth-me-update", Method: http.MethodPatch,
+		Path: "/api/v1/auth/me", Summary: "Edit your own name and sign-in email", Tags: []string{"auth"},
+	}, func(ctx context.Context, in *struct {
+		// Loose bounds for the same reason registration has them: the domain
+		// normalizes first and owns the real rule with its Russian wording.
+		// The username is not editable — friend search and the role commands
+		// address a user by it.
+		Body struct {
+			DisplayName string `json:"display_name" minLength:"1" maxLength:"256" doc:"отображаемое имя, до 64 символов"`
+			Email       string `json:"email" format:"email" doc:"почта входа; ничем не подтверждается — писем сервис не шлёт"`
+		}
+	}) (*struct{ Body UserDTO }, error) {
+		u, err := svc.UpdateProfile(ctx, auth.UserID(ctx), in.Body.DisplayName, in.Body.Email)
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrEmailTaken):
+				return nil, huma.Error409Conflict("эта почта уже занята")
+			case errors.Is(err, auth.ErrDisplayNameLen):
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			return nil, err
+		}
+		return &struct{ Body UserDTO }{userDTO(u)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "auth-password-change", Method: http.MethodPost,
+		Path: "/api/v1/auth/me/password", Summary: "Change your password", Tags: []string{"auth"},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			CurrentPassword string `json:"current_password" minLength:"1"`
+			NewPassword     string `json:"new_password" minLength:"8"`
+		}
+	}) (*struct{}, error) {
+		// Other devices stay signed in: a session carries a user id, not a
+		// credential, so nothing about it goes stale here.
+		if err := svc.ChangePassword(ctx, auth.UserID(ctx), in.Body.CurrentPassword, in.Body.NewPassword); err != nil {
+			if errors.Is(err, auth.ErrWrongPassword) {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			return nil, err
+		}
+		return &struct{}{}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "auth-me", Method: http.MethodGet,
 		Path: "/api/v1/auth/me", Summary: "Current user", Tags: []string{"auth"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body UserDTO }, error) {

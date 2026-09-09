@@ -22,6 +22,7 @@ import (
 var (
 	ErrInvalidCredentials = errors.New("неверная почта или пароль")
 	ErrEmailTaken         = errors.New("почта или имя пользователя уже заняты")
+	ErrWrongPassword      = errors.New("текущий пароль неверный")
 )
 
 const (
@@ -102,6 +103,50 @@ func (s *Service) Register(ctx context.Context, username, displayName, email, pa
 		return db.User{}, err
 	}
 	return u, nil
+}
+
+// UpdateProfile edits what an account holder may change about themselves.
+// The username is not here on purpose: friend search matches it exactly and
+// the sidecar promotes and demotes by it, so freeing a handle would let
+// somebody else answer to it. Both fields are normalized before validation,
+// the same order registration uses.
+func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, displayName, email string) (db.User, error) {
+	displayName = NormalizeDisplayName(displayName)
+	if err := ValidateDisplayName(displayName); err != nil {
+		return db.User{}, err
+	}
+	u, err := s.Q.UpdateUserProfile(ctx, db.UpdateUserProfileParams{
+		ID:          id,
+		DisplayName: displayName,
+		Email:       NormalizeEmail(email),
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return db.User{}, ErrEmailTaken
+		}
+		return db.User{}, err
+	}
+	return u, nil
+}
+
+// ChangePassword replaces the hash after proving the current password. The
+// flat-timing precaution Login needs does not apply — the caller is already
+// authenticated, so a wrong answer reveals nothing about who exists.
+// Sessions are untouched: they carry a user id, not a credential, so every
+// signed-in device stays signed in.
+func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, current, next string) error {
+	u, err := s.Q.GetUserByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if u.PasswordHash == nil || !VerifyPassword(current, *u.PasswordHash) {
+		return ErrWrongPassword
+	}
+	hash, err := HashPassword(next)
+	if err != nil {
+		return err
+	}
+	return s.Q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{ID: id, PasswordHash: &hash})
 }
 
 // dummyHash is verified against when the email is unknown, so that a miss
