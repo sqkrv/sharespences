@@ -13,6 +13,7 @@ import {
   winnerOf,
   capNote,
   fmtDate,
+  FRIENDS_KEY,
   initWithFriends,
   monthKey,
   monthNameOf,
@@ -479,7 +480,11 @@ export default function Overview() {
   const clientsQ = useClients();
   const periods = usePeriods();
   const navigate = useNavigate();
-  const friendsOn = initWithFriends();
+  // State, not a read: the toggle below is on this screen now, so the feed
+  // has to re-render when it flips. The key is the boards' own
+  // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14 —
+  // and no new localStorage key means no policy edit (§3.2).
+  const [friendsOn, setFriendsOn] = useState(initWithFriends);
   const monthName = monthNameOf(monthDate);
   const isCurrentMonth = monthKey(monthDate) === monthKey(todayISO());
 
@@ -525,6 +530,12 @@ export default function Overview() {
   const monthEmpty = roster.length > 0 && filledClientIDs.size === 0;
 
   const feed = mergeFeed(categories, data.partners ?? [], data.base ?? undefined, catsSort, friendsOn);
+  // Computed off the payload, not off the filtered feed: the server sends a
+  // friend's rows either way, so the toggle cannot hide the control that
+  // brings them back.
+  const friendsInFeed = categories.some(
+    (g) => g.friend_best || g.friend_available || (g.bank_stack ?? []).some((b) => b.friend),
+  );
 
   // A ranking row leads to its bank's menu for the viewed month (feedback
   // 2026-08-25, same rule as CB-11): marking a selection lives there. A
@@ -705,6 +716,29 @@ export default function Overview() {
                 ))}
               </span>
             </div>
+          )}
+
+          {/* Only where it changes something: a friend's row has to be in
+              this month's feed for hiding it to mean anything. The boards
+              show their copy whenever a friend shares at all, which is right
+              there — that screen is one answer, this one is a whole month. */}
+          {friendsInFeed && (
+            <button
+              type="button"
+              data-sid="CB-01.g"
+              onClick={() => {
+                localStorage.setItem(FRIENDS_KEY, friendsOn ? "off" : "on");
+                setFriendsOn(!friendsOn);
+              }}
+              className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[12px] font-semibold transition ${
+                friendsOn ? "border-acc/40 bg-acc/10 text-accl" : "border-brd2 bg-srf2 text-tx3"
+              }`}
+            >
+              Категории друзей в ленте
+              <span className={`h-5 w-9 flex-none rounded-full p-0.5 transition ${friendsOn ? "bg-acc" : "bg-inset"}`}>
+                <span className={`block h-4 w-4 rounded-full bg-white transition ${friendsOn ? "translate-x-4" : ""}`} />
+              </span>
+            </button>
           )}
 
           {feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
