@@ -5,7 +5,7 @@ import { api, unwrap } from "../api/client";
 import { useMe, useLogout } from "../auth";
 import { useTheme, type ThemeSetting } from "../theme";
 import { useInstallPrompt } from "../pwa";
-import { useVersion } from "../hooks";
+import { useIncomingRequests, useVersion } from "../hooks";
 import { Btn, Card, ErrMsg, Field, Input } from "../components/ui";
 import { Sheet } from "../components/Sheet";
 import { BUILD, isStale, useDevMode, useServerBuild } from "../dev/devmode";
@@ -156,12 +156,16 @@ function ModuleRow({
   title,
   sub,
   fresh,
+  badge = 0,
 }: {
   to: string;
   emoji: string;
   title: string;
   sub: string;
   fresh?: boolean;
+  // Waiting items — the same pill the moderation row carries, so one shape
+  // means «здесь тебя ждут» everywhere on this screen.
+  badge?: number;
 }) {
   return (
     <Link to={to} className="flex items-center gap-3 rounded-xl border border-brd bg-srf2 px-3 py-2.5">
@@ -177,6 +181,11 @@ function ModuleRow({
         </span>
         <span className="block truncate text-[10.5px] font-medium text-tx3">{sub}</span>
       </span>
+      {badge > 0 && (
+        <span className="flex h-[22px] min-w-[22px] flex-none items-center justify-center rounded-lg bg-acc px-1.5 text-[11px] font-extrabold text-white">
+          {badge}
+        </span>
+      )}
       <span className="flex-none text-[13px] font-bold text-tx4">›</span>
     </Link>
   );
@@ -194,6 +203,7 @@ export default function Services() {
   const { isStandalone, isIOS, canInstall, install } = useInstallPrompt();
   const [dev, setDev] = useDevMode();
   const version = useVersion();
+  const incoming = useIncomingRequests();
   const serverBuild = useServerBuild(dev);
 
   const options: { value: ThemeSetting; label: string }[] = [
@@ -302,7 +312,7 @@ export default function Services() {
             sub="Квоты банковских привилегий: такси, бизнес-залы, преференции"
             fresh
           />
-          <ModuleRow to="/friends/settings" emoji="👥" title="Друзья" sub="Обмен кешбэк-выборами и заявки" />
+          <ModuleRow to="/friends/settings" emoji="👥" title="Друзья" sub="Обмен кешбэк-выборами и заявки" badge={incoming} />
         </div>
       </Card>
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useClients, usePeriods } from "../hooks";
+import { useClients, useIncomingRequests, usePeriods } from "../hooks";
 import { BankBadge, Btn, Card, Chip, ErrMsg, ListRow, Pct, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import {
@@ -485,6 +485,7 @@ export default function Overview() {
   // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14 —
   // and no new localStorage key means no policy edit (§3.2).
   const [friendsOn, setFriendsOn] = useState(initWithFriends);
+  const incomingRequests = useIncomingRequests();
   const monthName = monthNameOf(monthDate);
   const isCurrentMonth = monthKey(monthDate) === monthKey(todayISO());
 
@@ -572,13 +573,23 @@ export default function Overview() {
               <path d="M3 10.5h18" />
             </svg>
           </Link>
-          <Link to="/friends" title="Кешбэк друзей" className="flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
+          <Link to="/friends" title="Кешбэк друзей" className="relative flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--t-accl)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="9" cy="8.5" r="3.2" />
               <path d="M3.5 19.5c0-3 2.5-4.8 5.5-4.8s5.5 1.8 5.5 4.8" />
               <path d="M16 5.7a3.2 3.2 0 0 1 0 5.6" />
               <path d="M17.5 14.9c1.8.6 3 2 3 4.6" />
             </svg>
+            {/* Requests wait for an answer and nothing else announces them —
+              friends get no notifications by design, so this dot is the whole
+              signal. The count itself lives on SYS-03.f and the friends screen;
+              here it only has to say «зайди». */}
+            {incomingRequests > 0 && (
+              <span
+                aria-label="есть новые заявки в друзья"
+                className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-warn ring-2 ring-bg"
+              />
+            )}
           </Link>
         </div>
       </div>
