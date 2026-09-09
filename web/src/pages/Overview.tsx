@@ -168,7 +168,7 @@ function EntryRows({
                 </span>
               )}
               {avail && verdictNote(e as Schemas["AvailableEntryDTO"]) && (
-                <span className="flex-none text-[10px] font-medium text-tx4">· {verdictNote(e as Schemas["AvailableEntryDTO"])}</span>
+                <span className="flex-none text-[10px] font-medium text-tx4">{verdictNote(e as Schemas["AvailableEntryDTO"])}</span>
               )}
               {!avail && e.friend_name && <span className="flex-none"><Chip tone="friend">друг · {e.friend_name}</Chip></span>}
               {/* Same marker their own unpicked rows carry, so one legend
@@ -186,7 +186,7 @@ function EntryRows({
               )}
               {e.currency_kind === "points" && <span className="flex-none"><Chip tone="points">{e.points_label || "баллы"}</Chip></span>}
               {!avail && !e.friend_name && e.kind !== "partner" && capNote(e) && (
-                <span className="flex-none font-medium text-tx4">· {capNote(e)}</span>
+                <span className="flex-none font-medium text-tx4">{capNote(e)}</span>
               )}
             </span>
             <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
@@ -683,10 +683,16 @@ export default function Overview() {
                     {openings.map((c) => (
                       <div key={c.bank_client_id} className="flex items-center gap-2">
                         <BankBadge name={c.bank_name} size={20} />
-                        <span className="min-w-0 flex-1 text-xs font-semibold text-tx2">
-                          {c.bank_name} · {c.holder_label ?? "Я"}
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs font-semibold text-tx2">
+                          <span className="min-w-0 truncate">
+                            {c.bank_name} · {c.holder_label ?? "Я"}
+                          </span>
+                          {/* The month is a third fact, not part of the
+                              банк · держатель pair it was hanging off. */}
                           {openingMonths.size > 1 && (
-                            <span className="font-medium text-tx4"> · {monthNameOf(c.pending_from!)}</span>
+                            <span className="flex-none rounded-md border border-brd2 px-1.5 py-[1px] text-[10.5px] font-medium text-tx4">
+                              {monthNameOf(c.pending_from!)}
+                            </span>
                           )}
                         </span>
                         <Btn

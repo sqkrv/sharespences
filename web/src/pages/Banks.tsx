@@ -303,7 +303,6 @@ function ClientCard({
 }) {
   const navigate = useNavigate();
   const title = titleMode === "bank" ? c.bank_name : (c.holder_label ?? "Я");
-  const cardNums = (c.cards ?? []).map((cc) => `··${last4(cc.last_4_digits)}`).join(" ");
 
   if (c.period_id == null) {
     return (
@@ -311,9 +310,13 @@ function ClientCard({
         <div className="flex items-center gap-2.5">
           {titleMode === "bank" && <BankBadge name={c.bank_name} />}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13.5px] font-bold text-tx3">
-              {title} <span className="font-semibold text-tx4">{cardNums}</span>
-            </p>
+            {/* The title is the bank, as on the filled card — but the
+                plastics do NOT follow it here. This card's one job is the
+                button beside it, and card numbers answer no question a
+                menu-less client is asking (17c's argument, and with the
+                primary button next to them they pushed the bank name into
+                an ellipsis and wrapped the status onto two lines). */}
+            <p className="truncate text-[13.5px] font-bold text-tx3">{title}</p>
             <p className="mt-px truncate text-[10.5px] font-medium text-tx4">{monthName} не заполнен</p>
           </div>
           {/* The card's one job is this button, so it carries the primary
