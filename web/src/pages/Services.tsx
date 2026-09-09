@@ -312,7 +312,15 @@ export default function Services() {
             sub="Квоты банковских привилегий: такси, бизнес-залы, преференции"
             fresh
           />
-          <ModuleRow to="/friends/settings" emoji="👥" title="Друзья" sub="Обмен кешбэк-выборами и заявки" badge={incoming} />
+          {/* With a badge the row is about the requests, so it opens the tab
+              that holds them rather than the default one. */}
+          <ModuleRow
+            to={incoming > 0 ? "/friends/settings?tab=requests" : "/friends/settings"}
+            emoji="👥"
+            title="Друзья"
+            sub="Обмен кешбэк-выборами и заявки"
+            badge={incoming}
+          />
         </div>
       </Card>
 

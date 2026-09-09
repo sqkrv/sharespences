@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, unwrap, type Friend, type FriendRequest } from "../api/client";
 import { useMe } from "../auth";
-import { useClients, useInvalidateFriends } from "../hooks";
+import { useClients, useInvalidateFriends, useIncomingRequests } from "../hooks";
 import { BankBadge, Btn, Card, Empty, ErrMsg, Input, SegTabs, Spinner } from "../components/ui";
 import { USERNAME_MAX, normalizeUsername } from "../lib";
 
@@ -402,7 +402,13 @@ function InviteLinkBlock() {
 }
 
 export default function FriendsSettings() {
-  const [cut, setCut] = useState<Cut>("friends");
+  // The tab is addressable: everything that points at a waiting request —
+  // CB-01.a's dot leads to CB-06, which links here — has to land on the tab
+  // that holds it, not on the one that opens by default.
+  const [params, setParams] = useSearchParams();
+  const cut: Cut = params.get("tab") === "requests" ? "requests" : "friends";
+  const setCut = (v: Cut) => setParams(v === "requests" ? { tab: "requests" } : {}, { replace: true });
+  const incoming = useIncomingRequests();
   return (
     <>
       <div className="flex items-center justify-between">
@@ -417,7 +423,7 @@ export default function FriendsSettings() {
         onChange={setCut}
         options={[
           { value: "friends", label: "Друзья" },
-          { value: "requests", label: "Заявки и приглашения" },
+          { value: "requests", label: incoming > 0 ? `Заявки · ${incoming}` : "Заявки и приглашения" },
         ]}
       />
       {cut === "friends" && <FriendsCut />}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { useIncomingRequests } from "../hooks";
 import { api, unwrap, type FriendCashback, type FriendOffer, type FriendPeriod, type FriendSharedClient } from "../api/client";
 import { BackButton, BankBadge, Card, Empty, ErrMsg, Pct, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange } from "../lib";
@@ -144,6 +145,7 @@ function FriendCard({ f }: { f: FriendCashback }) {
 }
 
 export default function Friends() {
+  const incoming = useIncomingRequests();
   const friends = useQuery({
     queryKey: ["cashback-friends"],
     queryFn: async () => unwrap(await api.GET("/api/v1/cashback/friends")),
@@ -165,6 +167,23 @@ export default function Friends() {
           </svg>
         </Link>
       </div>
+
+      {/* What CB-01.a's dot is about. The icon there leads here, so the
+          answer to «что за точка» has to be the first thing on this screen —
+          and one tap from being dealt with, on the tab that holds it. */}
+      {incoming > 0 && (
+        <Link
+          to="/friends/settings?tab=requests"
+          data-sid="CB-06.d"
+          className="flex items-center gap-2.5 rounded-xl border border-acc bg-acc/10 px-3 py-2.5"
+        >
+          <span className="flex h-2.5 w-2.5 flex-none rounded-full bg-warn" />
+          <span className="min-w-0 flex-1 text-[12.5px] font-bold text-accl">
+            {incoming === 1 ? "Заявка в друзья" : `Заявки в друзья · ${incoming}`}
+          </span>
+          <span className="flex-none text-[12px] font-bold text-accl">Ответить ›</span>
+        </Link>
+      )}
 
       {/* Invariant 8 in one line: today through the end of next month —
           no history, and never the friend's limits (invariant 4). */}
