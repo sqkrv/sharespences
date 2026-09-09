@@ -348,13 +348,30 @@ function ClientCard({
         <div className="flex items-center gap-2.5">
           {titleMode === "bank" && <BankBadge name={c.bank_name} />}
           <div className="min-w-0 flex-1">
-            <p className="text-[13.5px] font-bold">
-              {title} <span className="font-semibold text-tx4">{cardNums}</span>
-            </p>
-            <p className="mt-px truncate text-[10.5px] font-medium text-tx4">
-              {[c.tier_name, capNote(c), quarterNote(c.period_start, c.period_end), nothingPicked ? "ничего не выбрано" : ""]
-                .filter(Boolean)
-                .join(" · ") || "без тарифа"}
+            {/* ТУР 19b: the title is the bank, nothing else. Card numbers
+                were glued into it in bold, and the second line joined four
+                unrelated facts with «·» — so «ничего не выбрано», last in
+                that line, was the first thing truncate ate. Each fact is a
+                token now, and they wrap. */}
+            <p className="truncate text-[13.5px] font-bold">{title}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium text-tx4">
+              {c.tier_name ? (
+                <span className="font-semibold text-tx3">{c.tier_name}</span>
+              ) : (
+                <span>без тарифа</span>
+              )}
+              {(c.cards ?? []).map((cc) => (
+                <span key={cc.card_id} className="rounded-md bg-inset px-1.5 py-[1px] font-mono font-semibold text-tx3">
+                  ··{last4(cc.last_4_digits)}
+                </span>
+              ))}
+              {capNote(c) && <span>{capNote(c)}</span>}
+              {quarterNote(c.period_start, c.period_end) && (
+                <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold">
+                  {quarterNote(c.period_start, c.period_end)}
+                </span>
+              )}
+              {nothingPicked && <span className="font-semibold text-warn">ничего не выбрано</span>}
             </p>
           </div>
           {c.max_categories != null ? (

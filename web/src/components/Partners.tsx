@@ -43,10 +43,18 @@ export function PartnerChips({ offers, onOpen }: { offers: PartnerChipOffer[]; o
         muted ? "border-brd2 text-tx4" : "border-gold/30 bg-gold/10 text-gold"
       }`}
     >
+      {/* ТУР 19d: the tail meant two different things — a term on a live
+          offer, a status on a finished one, so neither could be relied on.
+          The term is always the term; the status is its own inset label, and
+          a percent that no longer pays is struck rather than merely dimmed. */}
       ★ {p.merchant_title}
-      {p.percent != null && ` ${p.percent}%`}
-      {!muted && p.valid_to && ` · по ${fmtDate(p.valid_to)}`}
-      {muted && ` · ${p.status === "ended" ? "завершена" : "истекла"}`}
+      {p.percent != null && <span className={muted ? "line-through" : ""}> {p.percent}%</span>}
+      {p.valid_to && ` · по ${fmtDate(p.valid_to)}`}
+      {muted && (
+        <span className="ml-1.5 rounded bg-inset px-1 py-[1px] text-[9.5px] font-bold text-tx4">
+          {p.status === "ended" ? "завершена" : "истекла"}
+        </span>
+      )}
     </button>
   );
   return (
