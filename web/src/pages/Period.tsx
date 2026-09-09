@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, monthGenOf } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -651,8 +651,20 @@ export default function Period() {
         // rather than a full fill, so the card does not argue with the
         // мята/сирень/золото legend the rows below rely on.
         <Card
-          className="relative overflow-hidden p-4"
-          style={bankColor ? { borderColor: `${bankColor}66`, boxShadow: `inset 0 0 60px -30px ${bankColor}` } : undefined}
+          className="p-4"
+          // ⚠️ 15b asks for a glow «из угла», and an inset shadow cannot do
+          // that: it lights all four edges at once, which on a ~110px card
+          // is a haze over the whole surface with the text sitting in it. A
+          // radial from the logo's corner is the drawn thing — one light
+          // source, most of the card left alone.
+          style={
+            bankColor
+              ? {
+                  borderColor: `${bankColor}44`,
+                  backgroundImage: `radial-gradient(115% 85% at 0% 0%, ${bankColor}22, transparent 62%)`,
+                }
+              : undefined
+          }
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -669,7 +681,7 @@ export default function Period() {
             <div className="flex-none text-right">
               <p className="text-[9.5px] font-bold tracking-[.1em] text-tx4 uppercase">Лимит</p>
               <p className="mt-1 text-lg font-extrabold whitespace-nowrap">
-                {tierInfo.tier.cap_value ?? "—"}
+                {tierInfo.tier.cap_value ? groupDigits(tierInfo.tier.cap_value) : "—"}
                 {currency === "rub" ? " ₽" : ""}
               </p>
               {/* «рубли» is gone: ₽ in the limit already says it. Only a

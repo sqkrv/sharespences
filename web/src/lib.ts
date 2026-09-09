@@ -99,6 +99,15 @@ export function merchantMonogram(title: string): string {
   return title.trim()[0]?.toUpperCase() ?? "?";
 }
 
+// Thousands grouped with a non-breaking narrow space, the Russian
+// convention — «30 000 ₽», never «30000 ₽». Takes the decimal string the
+// API sends and leaves any fractional part alone.
+export function groupDigits(v: string): string {
+  const [whole, frac] = v.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+  return frac ? `${grouped},${frac}` : grouped;
+}
+
 // Static cap reference, e.g. «лимит 1500₽/кат, всего 3000₽» (Озон) or
 // «лимит 7000₽» (Альфа-Смарт). Caps are configured values, not remaining.
 // A per-offer cap (ВТБ «Кешбэк до N ₽» rows) wins over the tier cap.
@@ -111,16 +120,19 @@ export function capNote(e: {
   offer_cap_value?: string;
 }): string {
   const unit = e.currency_kind === "points" ? ` ${e.points_label || "баллов"}` : "₽";
-  if (e.offer_cap_value) return `лимит ${e.offer_cap_value}${unit}`;
+  // Grouped like the CB-03 card's own limit — a cap is a four- or five-digit
+  // number, and «7000₽» beside «30 000 ₽» reads as two different apps.
+  const n = (v: string) => groupDigits(v);
+  if (e.offer_cap_value) return `лимит ${n(e.offer_cap_value)}${unit}`;
   switch (e.cap_scope) {
     case "per_category":
-      return e.cap_per_category ? `лимит ${e.cap_per_category}${unit}/кат` : "";
+      return e.cap_per_category ? `лимит ${n(e.cap_per_category)}${unit}/кат` : "";
     case "both":
       return e.cap_per_category && e.cap_value
-        ? `лимит ${e.cap_per_category}${unit}/кат, всего ${e.cap_value}${unit}`
+        ? `лимит ${n(e.cap_per_category)}${unit}/кат, всего ${n(e.cap_value)}${unit}`
         : "";
     default:
-      return e.cap_value ? `лимит ${e.cap_value}${unit}` : "";
+      return e.cap_value ? `лимит ${n(e.cap_value)}${unit}` : "";
   }
 }
 
