@@ -39,10 +39,16 @@ export default function BankNew() {
   const program = bankID != null ? (programs.data ?? []).find((p) => p.bank_id === bankID) : undefined;
   const tiers = program ? [...(tierMap.data?.values() ?? [])].filter((ti) => ti.program.id === program.id) : [];
 
+  // «каталог не знает КБ-программу» is a statement about the catalog, so it
+  // needs the catalog to have answered — an errored load made it about every
+  // bank in the list, including the ones with a seeded program.
+  const catalogKnown = programs.data != null;
+  const noProgram = catalogKnown ? "каталог не знает КБ-программу" : "";
+
   // «месяц · до 5 категорий · Баллы Плюс» — the program summary line, built
   // from seeded facts only (never invented for catalog-less banks).
   const programSummary = (p: typeof program) => {
-    if (!p) return "каталог не знает КБ-программу";
+    if (!p) return noProgram;
     const slots = tiers.map((t) => t.tier.max_categories ?? 0).filter(Boolean);
     return [
       PERIOD_WORD[p.period_type] ?? p.period_type,
@@ -82,6 +88,10 @@ export default function BankNew() {
 
       {banks.isPending ? (
         <Spinner />
+      ) : banks.data == null ? (
+        // The catalog IS this screen: without it «Такого банка в каталоге нет»
+        // would answer every search, so the failure is reported instead.
+        <ErrMsg error={banks.error} />
       ) : (
         <Card className="p-4" data-sid="CB-10.a">
           <form
@@ -123,7 +133,7 @@ export default function BankNew() {
                               PERIOD_WORD[p.period_type] ?? p.period_type,
                               p.currency_kind === "points" ? p.points_label || "баллы" : "рубли",
                             ].join(" · ")
-                          : "каталог не знает КБ-программу"}
+                          : noProgram}
                       </span>
                     </span>
                   </button>
@@ -152,7 +162,7 @@ export default function BankNew() {
                 </span>
               </Field>
             )}
-            {bankID != null && !program && (
+            {bankID != null && !program && catalogKnown && (
               <p className="rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-[11px] leading-snug font-medium text-tx3">
                 Каталог не знает КБ-программу этого банка — слоты и лимиты можно будет указать вручную при заполнении меню.
               </p>

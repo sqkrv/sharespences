@@ -496,6 +496,13 @@ export default function Overview() {
 
   if (overview.isPending || clientsQ.isPending) return <Spinner />;
   if (overview.isError) return <ErrMsg error={overview.error} />;
+  // The roster decides between the feed and the first-run screen, so a failed
+  // load must not read as an empty one: `clientsQ.data ?? []` used to tell a
+  // user with banks that they had none, which is the first thing an offline
+  // launch shows if this response is not in the cache. Keyed on the data, not
+  // on isError — a background refetch that fails over a cached roster leaves
+  // the roster perfectly usable, and past isPending above, absent means failed.
+  if (clientsQ.data == null) return <ErrMsg error={clientsQ.error} />;
   const data = overview.data;
   const categories = data.categories ?? [];
   const singles = data.single_bank ?? [];
@@ -508,7 +515,11 @@ export default function Overview() {
       .filter((p) => p.offer_count > 0 && p.period_start <= monthDate && monthDate <= p.period_end)
       .map((p) => p.bank_client_id),
   );
-  const unfilled = roster.filter((c) => !filledClientIDs.has(c.id));
+  // «Не заполнен» is a claim about the periods response, so it can only be
+  // made when that response arrived: an errored load leaves every client
+  // looking unfilled and the month looking empty. Unknown says nothing.
+  const periodsKnown = periods.data != null;
+  const unfilled = periodsKnown ? roster.filter((c) => !filledClientIDs.has(c.id)) : [];
   // Banks that have opened a selection whose menu is still empty. The rule is
   // the server's (PendingMenu), the same field CB-09 marks its bank rows
   // with, so both screens speak about one fact. A period for the month being
@@ -528,7 +539,7 @@ export default function Overview() {
     )
     .sort((a, b) => a.pending_from!.localeCompare(b.pending_from!) || a.bank_name.localeCompare(b.bank_name));
   const openingMonths = new Set(openings.map((c) => monthKey(c.pending_from!)));
-  const monthEmpty = roster.length > 0 && filledClientIDs.size === 0;
+  const monthEmpty = periodsKnown && roster.length > 0 && filledClientIDs.size === 0;
 
   const feed = mergeFeed(categories, data.partners ?? [], data.base ?? undefined, catsSort, friendsOn);
   // Computed off the payload, not off the filtered feed: the server sends a

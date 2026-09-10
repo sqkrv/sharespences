@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, unwrap, type Friend, type FriendRequest } from "../api/client";
+import { api, unwrap, ApiError, type Friend, type FriendRequest } from "../api/client";
 import { useMe } from "../auth";
 import { useClients, useInvalidateFriends, useIncomingRequests } from "../hooks";
 import { BankBadge, Btn, Card, Empty, ErrMsg, Input, SegTabs, Spinner } from "../components/ui";
@@ -236,7 +236,15 @@ function RequestsCut() {
           </Btn>
         </form>
         <p className="text-[10px] font-medium text-tx4">Поиск только по точному логину — по кусочку не найдёт. Регистр и «@» не важны.</p>
-        {search.isError && <Empty>Никого не нашлось</Empty>}
+        {/* «Никого не нашлось» is the server's 404, not any failure: a username
+            is never cached, so offline this query always fails, and reporting
+            that as a missing person is a false negative. */}
+        {search.isError &&
+          (search.error instanceof ApiError && search.error.status === 404 ? (
+            <Empty>Никого не нашлось</Empty>
+          ) : (
+            <ErrMsg error={search.error} />
+          ))}
         {search.data && (
           <div className="flex items-center gap-2.5 rounded-xl border border-acc/30 bg-acc/5 px-3 py-2.5">
             <div className="min-w-0 flex-1">

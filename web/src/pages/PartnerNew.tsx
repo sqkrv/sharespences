@@ -140,6 +140,10 @@ export default function PartnerNew() {
   });
 
   if (editID != null && existing.isPending) return <Spinner />;
+  // An unreadable row must not open as a blank edit form: the effect that
+  // copies `existing.data` into the fields never runs, and submitting would
+  // PUT those empty fields over a real offer.
+  if (editID != null && existing.data == null) return <ErrMsg error={existing.error} />;
 
   return (
     <>

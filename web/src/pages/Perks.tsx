@@ -379,7 +379,11 @@ export default function Perks() {
   // A perk between periods has no card of its own — the ledger is where the
   // next window is opened, so it stays reachable as a quiet tail row.
   const running = new Set(cards.map(({ perk }) => perk.perk_id));
-  const idle = (perks.data ?? []).filter((p) => !running.has(p.id));
+  // The tail row states «нет активного периода», which is only knowable from
+  // the overview: when that request failed, every perk looks idle and a live
+  // window is announced as absent. The error line below is the honest answer.
+  const overviewKnown = overview.data != null;
+  const idle = overviewKnown ? (perks.data ?? []).filter((p) => !running.has(p.id)) : [];
   // Idle perks still belong to держатели, so the header counts them too.
   const clientCount = new Set([...clients.map((c) => c.bank_client_id), ...idle.map((p) => p.bank_client_id)]).size;
   const bankCount = new Set([...clients.map((c) => c.bank_id), ...idle.map((p) => p.bank_id)]).size;
@@ -398,10 +402,13 @@ export default function Perks() {
         </button>
       </div>
 
-      {overview.isLoading && <Spinner />}
+      {/* isPending, not isLoading: isLoading is `isPending && isFetching` and
+          drops to false while a fetch is not in flight, which let the empty
+          state below render as a claim about a screen that had no data yet. */}
+      {overview.isPending && <Spinner />}
       <ErrMsg error={overview.error ?? spend.error ?? undoSpend.error} />
 
-      {!overview.isLoading && cards.length === 0 && idle.length === 0 && (
+      {!overview.isPending && overviewKnown && cards.length === 0 && idle.length === 0 && (
         <Card className="p-5 text-center" data-sid="PV-01.empty">
           <p className="text-[30px] leading-none">🎟️</p>
           <p className="mt-2.5 text-base font-extrabold">Квоты банковских привилегий</p>

@@ -883,7 +883,10 @@ export default function Perk() {
     return [...es, ...ss].sort((a, b) => b.at.localeCompare(a.at));
   }, [history.data, focus]);
 
-  if (history.isLoading) return <Spinner />;
+  // isPending, not isLoading: the latter is `isPending && isFetching`, so a
+  // query that is not currently fetching falls straight through to the
+  // «не найдено» branch below and reports a load failure as a missing perk.
+  if (history.isPending) return <Spinner />;
   if (history.error) return <ErrMsg error={history.error} />;
   const perk = history.data?.perk;
   if (!perk) return <ErrMsg error={new Error("не найдено")} />;

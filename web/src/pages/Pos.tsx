@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, unwrap, type LookupEntry, type Schemas } from "../api/client";
+import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
 import { BackButton, BankBadge, Card, Chip, ErrMsg, Pct, Spinner } from "../components/ui";
@@ -510,7 +510,14 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
   // 2026-08-27). The API scopes those rows away; the screen has to respect
   // that answer instead of drawing the name it was handed.
   const named = point.data?.name;
-  const unresolved = merchant != null && merchant !== "" && named == null;
+  // …and only when the API actually answered. `point` carries retry:false, so
+  // a request that never reached the server fails instantly, and «такой точки
+  // в базе нет» would be the screen's verdict on an outage — a false negative
+  // on the one screen a checkout lands on. A link with no id at all needs no
+  // answer: nothing was ever asked.
+  const pointAnswered =
+    posID == null || point.data != null || (point.error instanceof ApiError && point.error.status === 404);
+  const unresolved = merchant != null && merchant !== "" && named == null && pointAnswered;
   const loadingPoint = posID != null && point.isPending;
   const title = named ?? `MCC ${mcc}`;
   const partnerMatch = useQuery({
@@ -553,6 +560,10 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
           </p>
         </Card>
       )}
+
+      {/* The point could not be loaded at all — say so instead of letting the
+          block above call it missing. */}
+      {point.isError && !pointAnswered && <ErrMsg error={point.error} />}
 
       <AboutPoint mcc={mcc} point={point.data} />
 
