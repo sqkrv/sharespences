@@ -31,10 +31,19 @@ import Stub from "./pages/Stub";
 import "./index.css";
 
 // Client errors (4xx) are answers, not glitches — don't retry them.
-// networkMode offlineFirst: with the default 'online', navigator.onLine=false
-// pauses queries and no fetch ever reaches the service worker — offline read
-// (docs/specs/pwa.md) depends on this. Mutations keep the 'online' default:
-// paused-not-lost is the right behavior for writes.
+// networkMode 'always' everywhere: the service worker IS the network for this
+// app, and it answers with a cached response while the radio is off, so
+// navigator.onLine must not gate a request. The two weaker modes both break
+// on a genuinely offline device:
+//   'online'       — the default — never fires at all, so no fetch reaches the SW;
+//   'offlineFirst' — fires once, then gates the RETRY on navigator.onLine, so a
+//                    query the SW cannot answer parks at fetchStatus 'paused'
+//                    forever: isPending stays true, error stays undefined, and
+//                    the screen shows «Загрузка…» that never resolves.
+// For mutations the same gate is what turned an offline write into a silent
+// deferral — the tap did nothing, then replayed by itself on reconnect.
+// docs/specs/pwa.md scopes this app to offline READ: a write must fail where
+// the user can see it, and nothing may be queued behind their back.
 // A request that dies before reaching the server is first-hand evidence the
 // probe has not caught up with yet (it re-runs on foreground return, or every
 // 15s once already offline). Re-probing on such a failure is what makes the
@@ -45,9 +54,10 @@ const queryClient = new QueryClient({
   mutationCache: new MutationCache({ onError: (err) => recheckNetwork(err) }),
   defaultOptions: {
     queries: {
-      networkMode: "offlineFirst",
+      networkMode: "always",
       retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
     },
+    mutations: { networkMode: "always" },
   },
 });
 

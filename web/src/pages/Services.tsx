@@ -250,9 +250,14 @@ export default function Services() {
         </div>
         {/* Its own row rather than a third button that wraps into one:
             signing out is the destructive one and reads better apart. */}
-        <Btn variant="danger" className="mt-2" onClick={() => logout.mutate()}>
+        <Btn variant="danger" className="mt-2" disabled={logout.isPending} onClick={() => logout.mutate()}>
           Выйти
         </Btn>
+        {/* Signing out ends a server session and clears the cached responses —
+            neither happens without the network, and the tap used to look like
+            it had worked. The session cookie is HttpOnly, so there is no
+            local-only sign-out to fall back to: say it failed. */}
+        <ErrMsg error={logout.error} />
       </Card>
 
       {editing === "profile" && me.data && <ProfileSheet me={me.data} onClose={() => setEditing(null)} />}

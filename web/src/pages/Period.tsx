@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, unwrap, uploadAttachment, ApiError, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
+import { api, unwrap, uploadAttachment, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
 import { useBankCategories, useBanks, useCards, useCategories, useClients, useTierMap } from "../hooks";
 import { BackButton, BankBadge, Btn, Card, CheckDot, ErrMsg, errorText, Field, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
@@ -551,8 +551,10 @@ export default function Period() {
       invalidate();
     },
     onError: (err, offerID) => {
-      const msg = err instanceof ApiError ? err.message : String(err);
-      setRowErrors((e) => ({ ...e, [offerID]: msg }));
+      // errorText, like `unselect` below: String(err) printed the browser's own
+      // «TypeError: Failed to fetch» under the row whenever the request died
+      // before the server answered.
+      setRowErrors((e) => ({ ...e, [offerID]: errorText(err) }));
     },
   });
 
