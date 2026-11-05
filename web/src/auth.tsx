@@ -50,7 +50,9 @@ export function useMe() {
 // unpadded page starts underneath the clock. The Shell pads its <main> the
 // same way; these two never reached it.
 function OutsideShell({ children }: { children: ReactNode }) {
-  return <div className="mx-auto max-w-md px-4 pt-[max(env(safe-area-inset-top),1rem)]">{children}</div>;
+  // Additive for the same reason as the Shell: content on the status bar's
+  // edge sits inside the scroll-edge blur iOS draws there.
+  return <div className="mx-auto max-w-md px-4 pt-[calc(env(safe-area-inset-top)+1rem)]">{children}</div>;
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {

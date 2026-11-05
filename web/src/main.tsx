@@ -69,12 +69,17 @@ function LegacyLookup() {
 }
 
 // Phone-shaped shell per the design: content column + fixed bottom navbar.
-// Top padding honors the status bar in standalone PWA (viewport-fit=cover).
+// Top padding clears the status bar in standalone PWA (viewport-fit=cover)
+// and then keeps 1rem of air below it. ⚠️ It used to be max(inset, 1rem),
+// which parks the first row exactly on the status bar's edge — and since
+// iOS 26 the system blurs content under the status bar with a soft scroll
+// edge whose feathering reaches past that edge, so on iOS 27 the header
+// rendered smeared at rest. The inset is additive now, not a floor.
 function Shell() {
   usePrefetchOffline();
   return (
     <div className="mx-auto min-h-dvh max-w-md">
-      <main className="space-y-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-28">
+      <main className="space-y-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28">
         <Outlet />
       </main>
       <NavBar />

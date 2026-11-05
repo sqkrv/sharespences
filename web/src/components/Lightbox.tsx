@@ -289,7 +289,7 @@ export function Lightbox({
       aria-modal="true"
       aria-label="Просмотр скриншота"
     >
-      <div className="flex flex-none items-center justify-between px-3 pt-[max(env(safe-area-inset-top),10px)] pb-2">
+      <div className="flex flex-none items-center justify-between px-3 pt-[calc(env(safe-area-inset-top)+10px)] pb-2">
         <span className="flex min-w-0 items-center gap-2">
           <span className="text-[12px] font-semibold text-white/60">
             {many ? `${i + 1} из ${ids.length}` : ""}

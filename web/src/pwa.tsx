@@ -87,7 +87,7 @@ export function OfflineChip() {
   if (state === "online") return null;
   const serverDown = state === "server-unreachable";
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),8px)] z-40 flex justify-center">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-40 flex justify-center">
       <span className="flex items-center gap-1.5 rounded-full border border-gold/25 bg-bg/90 px-3 py-1 text-[10.5px] font-semibold text-gold backdrop-blur">
         {serverDown ? "сервер не отвечает" : "нет сети — данные из кэша"}
         {serverDown && (
