@@ -609,7 +609,9 @@ export default function Overview() {
           first launch, before any bank exists. A real input, not a styled
           button: iOS opens the keyboard only for a focused editable field
           inside the tap gesture, so this field takes the focus and CB-04's
-          autoFocus inherits the already-open keyboard after the hop. */}
+          autoFocus inherits the already-open keyboard after the hop — as long
+          as the hop commits inside the tap (useTransitions={false} in
+          main.tsx). */}
       <div className="flex h-11 w-full items-center gap-2.5 rounded-2xl border border-brd2 bg-srf2 px-3.5">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--t-tx4)" strokeWidth="2.4" strokeLinecap="round" className="flex-none">
           <circle cx="10.5" cy="10.5" r="7" />

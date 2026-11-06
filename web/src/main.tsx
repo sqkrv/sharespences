@@ -94,7 +94,12 @@ function Shell() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      {/* useTransitions={false}: by default every navigation commits inside
+          React.startTransition, a task after the tap. iOS 27 opens the
+          keyboard only for a focus made inside the user gesture, so
+          CB-01 → CB-04's search hand-off came up without a keyboard. No route
+          suspends, so the transition never kept anything on screen. */}
+      <BrowserRouter useTransitions={false}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
