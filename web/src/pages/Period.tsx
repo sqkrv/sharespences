@@ -642,9 +642,15 @@ export default function Period() {
         <BackButton small />
         {/* 18b: the card below leads with the bank, so the header names the
             month instead of saying the bank twice. A quarter (МКБ) has no
-            single month word — those keep the range they always had. */}
+            single month word — those keep the range they always had. The
+            card needs a tier; without one the header is the only place left
+            to name the bank. */}
         <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">
-          {p.period_start.slice(0, 7) === p.period_end.slice(0, 7) ? `Меню ${monthGenOf(p.period_start)}` : "Меню"}
+          {!tierInfo
+            ? [p.bank_name, client?.label].filter(Boolean).join(" · ")
+            : p.period_start.slice(0, 7) === p.period_end.slice(0, 7)
+              ? `Меню ${monthGenOf(p.period_start)}`
+              : "Меню"}
         </h1>
       </div>
 
@@ -747,13 +753,16 @@ export default function Period() {
           // never blocked by a full menu (super ranks in lookup, special is
           // display-only — the difference lives on the lookup/overview side).
           const isBonus = offer.kind !== "regular";
-          // Canonical-less is only a data gap when the row wasn't picked
-          // from the catalog: catalog rows without a canonical (Альфа-Тревел,
-          // канальные…) are deliberately so (2026-07-21). A барабан ranks
+          // Canonical-less is only a data gap on a custom catalog row: seeded
+          // rows without a canonical (Альфа-Тревел, канальные…) are
+          // deliberately so (2026-07-21). A барабан ranks
           // like a regular row, so it warns like one (2026-07-30 — three
           // unmapped барабаны went missing from «Категории» in silence);
           // спец never ranks, so it never nags.
-          const unmapped = offer.kind !== "special" && offer.canonical_category_id == null;
+          const unmapped =
+            offer.kind !== "special" &&
+            offer.canonical_category_id == null &&
+            (bankCats.data ?? []).some((r) => r.id === offer.bank_category_id && r.is_custom);
           const blocked = !selected && !isBonus && slotsFull;
           const canonTitle = (categories.data ?? []).find((c) => c.id === offer.canonical_category_id)?.title_ru;
           if (isBonus) {
@@ -785,7 +794,7 @@ export default function Period() {
                     {unmapped && (
                       <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
                         <span className="h-[5px] w-[5px] rounded-full bg-warn" />
-                        канона нет — попадёт в «Только в одном банке», не в подбор по категории
+                        канона нет — попадёт в «Свои категории банков», не в подбор по категории
                       </p>
                     )}
                   </div>
@@ -841,7 +850,7 @@ export default function Period() {
                   {unmapped && (
                     <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
                       <span className="h-[5px] w-[5px] rounded-full bg-warn" />
-                      канона нет — попадёт в «Только в одном банке», не в подбор по категории
+                      канона нет — попадёт в «Свои категории банков», не в подбор по категории
                     </p>
                   )}
                   {blocked && <p className="mt-0.5 text-[9.5px] font-medium text-tx4">слоты {h.slots_used}/{h.max_categories} — в этом месяце уже не выбрать</p>}

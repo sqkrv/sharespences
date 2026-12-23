@@ -771,7 +771,7 @@ export default function Overview() {
             </button>
           )}
 
-          {feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
+          {periodsKnown && feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
             <Card className="p-4 text-center text-sm font-medium text-tx3">
               Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
             </Card>

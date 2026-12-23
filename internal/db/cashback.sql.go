@@ -1783,9 +1783,9 @@ type UpdateOwnBankCategoryParams struct {
 
 // Editing and deleting reach only the caller's OWN custom rows: `is_custom`
 // keeps the seed out (it would be reverted on the next deploy anyway) and
-// `created_by` keeps one account out of another's catalog. A deleted row
-// leaves recorded offers intact — category_offer.bank_category_id is
-// ON DELETE SET NULL and the offer keeps its raw_title snapshot.
+// `created_by` keeps one account out of another's catalog. A row that a
+// recorded menu cites cannot be deleted: category_offer.bank_category_id is
+// ON DELETE RESTRICT since 00039.
 func (q *Queries) UpdateOwnBankCategory(ctx context.Context, arg UpdateOwnBankCategoryParams) (BankCategory, error) {
 	row := q.db.QueryRow(ctx, updateOwnBankCategory,
 		arg.Title,

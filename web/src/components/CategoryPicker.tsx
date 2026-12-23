@@ -6,9 +6,9 @@ import { BankBadge, Badge, Btn, ErrMsg, Field, Input, Select } from "./ui";
 import { FALLBACK_EMOJI, maskEmoji, normalizeTitle } from "../lib";
 
 // What a pick means for the entry form: the snapshot title, the canonical
-// mapping and the kind hint. bankCategoryID is absent in fallback mode
-// (bank without a catalog) — the offer is then recorded without the
-// traceability FK, exactly like before the picker existed.
+// mapping and the kind hint. bankCategoryID is absent only after the picked
+// custom row was deleted: the title stays as a suggestion, and the form
+// cannot be submitted until a row is picked again (00039).
 export type PickedCategory = {
   bankCategoryID?: number;
   title: string;
@@ -88,9 +88,6 @@ export function CategoryPicker({
   const bankCats = useBankCategories(bankID);
   const categories = useCategories();
   const qc = useQueryClient();
-  // Deleting a row that is currently picked keeps the pick, minus the FK:
-  // the draft's title stands on its own (that is what fallback mode records
-  // anyway), so the entry form does not end up citing a row that is gone.
   // Fallback mode: the bank has no catalog at all, so the canonical list
   // stands in for one. Picking from it creates the bank's row.
   const adopt = useMutation({
@@ -105,6 +102,9 @@ export function CategoryPicker({
       pick(pickFromBankCategory(r));
     },
   });
+  // Deleting a row that is currently picked keeps its title minus the FK, so
+  // the entry form does not cite a row that is gone; the trigger shows it as
+  // «не в каталоге».
   const remove = useMutation({
     mutationFn: async (r: BankCategory) =>
       unwrap(await api.DELETE("/api/v1/cashback/bank-categories/{id}", { params: { path: { id: r.id } } })),
@@ -131,7 +131,12 @@ export function CategoryPicker({
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      // The form goes with the popover: left open behind it, formOpen would
+      // make the trigger ignore every click and the picker never reopen.
+      setOpen(false);
+      setAdding(false);
+      setEditing(null);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -160,6 +165,10 @@ export function CategoryPicker({
     [categories.data, nq],
   );
 
+  // Only a value that cites a catalog row counts as picked.
+  const picked = value?.bankCategoryID != null ? value : null;
+  const missingTitle = (value?.title ?? suggestTitle ?? "").trim();
+
   const pick = (v: PickedCategory) => {
     onChange(v);
     setOpen(false);
@@ -177,26 +186,26 @@ export function CategoryPicker({
           // A click here while the form is open is the mis-targeted tail of
           // the tap that opened it, never an intent to close.
           if (formOpen.current) return;
-          if (!open && !value && suggestTitle?.trim()) setQuery(suggestTitle.trim());
+          if (!open && !picked && missingTitle) setQuery(missingTitle);
           setOpen(!open);
         }}
         className="flex w-full items-center gap-2 rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-left text-sm font-medium text-tx focus:border-acc focus:outline-none"
       >
-        {value ? (
+        {picked ? (
           <>
-            <span className="flex-none">{value.emoji ?? FALLBACK_EMOJI}</span>
+            <span className="flex-none">{picked.emoji ?? FALLBACK_EMOJI}</span>
             <span className="min-w-0 flex-1 truncate">
-              {value.title}
-              {value.canonicalTitle && value.canonicalTitle !== value.title && (
-                <span className="text-[10px] font-medium text-tx4"> → {value.canonicalTitle}</span>
+              {picked.title}
+              {picked.canonicalTitle && picked.canonicalTitle !== picked.title && (
+                <span className="text-[10px] font-medium text-tx4"> → {picked.canonicalTitle}</span>
               )}
             </span>
           </>
-        ) : suggestTitle?.trim() ? (
+        ) : missingTitle ? (
           <>
             <span className="flex-none">{FALLBACK_EMOJI}</span>
             <span className="min-w-0 flex-1 truncate text-tx3">
-              {suggestTitle}
+              {missingTitle}
               <span className="ml-1.5 text-[10px] font-bold text-warn">не в каталоге</span>
             </span>
           </>
@@ -294,7 +303,7 @@ export function CategoryPicker({
                               onClick={() => {
                                 if (
                                   !window.confirm(
-                                    `Удалить «${r.title}» из каталога ${bankName}? Занесённые меню сохранят название — исчезнет только строка в списке.`,
+                                    `Удалить «${r.title}» из каталога ${bankName}? Если она записана в меню, удалить не получится — переименуй её.`,
                                   )
                                 )
                                   return;
@@ -350,6 +359,7 @@ export function CategoryPicker({
                   ? `Добавить «${query.trim()}»`
                   : "Добавить свою категорию"}
               </button>
+              <ErrMsg error={remove.error ?? adopt.error} />
             </>
           )}
         </div>

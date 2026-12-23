@@ -296,6 +296,17 @@ func TestCustomCategoryE2E(t *testing.T) {
 	if !slices.ContainsFunc(catalog, func(r catalogRow) bool { return r.ID == row.ID }) {
 		t.Fatal("a refused delete removed the row anyway")
 	}
+	// The refusal is the owner's alone to see: for another account a cited
+	// row is as absent as an uncited one, and so is a seeded row for anybody.
+	if got := other.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusNotFound {
+		t.Fatalf("deleting another account's cited row: %d, want 404", got)
+	}
+	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
+		"offer_period_id": period.ID, "raw_title": "Из каталога", "percent": "5", "bank_category_id": seeded,
+	}, nil, http.StatusCreated)
+	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", seeded), nil, nil); got != http.StatusNotFound {
+		t.Fatalf("deleting a seeded row a menu cites: %d, want 404", got)
+	}
 	// The rows a menu cites are the ones history depends on; an unused row
 	// is still the caller's to remove.
 	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", blank.ID), nil, nil, http.StatusNoContent)

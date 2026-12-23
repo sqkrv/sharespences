@@ -55,6 +55,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       networkMode: "always",
+      // 'always' also flips this default to false, which would leave
+      // cache-served data on screen after the network returns.
+      refetchOnReconnect: true,
       retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
     },
     mutations: { networkMode: "always" },

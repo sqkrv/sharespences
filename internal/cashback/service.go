@@ -506,6 +506,15 @@ func (s *Service) UpdateBankCategory(ctx context.Context, userID uuid.UUID, id i
 // DeleteBankCategory removes one of the caller's own custom catalog rows,
 // and only while no recorded menu cites it.
 func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id int64) error {
+	// Ownership before usage: a seeded row or another account's is «не
+	// найдено» whether or not a menu cites it, never «записана в меню».
+	bc, err := s.Q.GetBankCategory(ctx, db.GetBankCategoryParams{ID: id, UserID: userID})
+	if err != nil {
+		return notFound(err)
+	}
+	if !bc.IsCustom || bc.CreatedBy == nil {
+		return ErrNotFound
+	}
 	// Since 00039 the FK is ON DELETE RESTRICT: recorded menus keep pointing
 	// at the row they were entered with. Counting first is only so the
 	// refusal is a Russian sentence instead of a 23503.
@@ -518,6 +527,10 @@ func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id i
 	}
 	n, err := s.Q.DeleteOwnBankCategory(ctx, db.DeleteOwnBankCategoryParams{ID: id, UserID: userID})
 	if err != nil {
+		// A menu row recorded between the count and the delete.
+		if isPgCode(err, "23503") {
+			return ErrBankCategoryInUse
+		}
 		return err
 	}
 	if n == 0 {
@@ -1387,11 +1400,10 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	// one bank who both hold «Яндекс Заправки» are one row with the others
 	// inside it, the way every other feed row behaves.
 	//
-	// The key is the title, not bank_category_id: the FK is null for banks
-	// with no catalog, for rows the recognizer prefilled, for menus entered
-	// before the picker existed, and for rows whose catalog entry was later
-	// deleted (ON DELETE SET NULL) — all of which would stay ungrouped. The
-	// catalog row's CURRENT title is preferred over the offer's snapshot, so
+	// The key is the title, not bank_category_id: a custom row and a seeded
+	// one that later shipped with the same title are two ids for one
+	// category. The catalog row's CURRENT title is preferred over the
+	// offer's snapshot, so
 	// renaming a custom category moves its whole group instead of splitting
 	// the months entered under the old name. Within one bank a title is as
 	// precise as the id anyway: the catalog refuses two visible rows with

@@ -72,6 +72,17 @@ where co.bank_category_id is null
   and bc.created_by = cl.user_id
   and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(co.raw_title);
 
+-- 4. Inherit the catalog's canonical, as 00015 did for the rows of its day:
+--    every read path keys on the offer's own canonical_category_id, so a row
+--    linked above but left unmapped would stay out of «Категории» and the
+--    category lookup while the same title entered today is in both.
+update category_offer co
+set canonical_category_id = bc.canonical_category_id
+from bank_category bc
+where bc.id = co.bank_category_id
+  and co.canonical_category_id is null
+  and bc.canonical_category_id is not null;
+
 alter table category_offer
     alter column bank_category_id set not null;
 
@@ -82,8 +93,8 @@ alter table category_offer
         foreign key (bank_category_id) references bank_category (id) on delete restrict;
 
 -- +goose Down
--- Lossy, like 00007 and 00016: the links this made cannot be told apart
--- from the ones a user picked, and the invented catalog rows stay. Only the
+-- Lossy, like 00007 and 00016: the links and mappings this made cannot be
+-- told apart from the ones a user picked, and the invented catalog rows stay. Only the
 -- constraints come back.
 alter table category_offer
     drop constraint category_offer_bank_category_id_fkey;
