@@ -458,6 +458,7 @@ func normalizedEmoji(v *string) (*string, error) {
 // The seed's rows are not editable — an edit would be reverted on the next
 // deploy — and neither is another account's, which is invisible here anyway.
 // Kind stays out: catalog rows are always regular (see CreateBankCategory).
+// A changed canonical reaches the menus already recorded with the row.
 func (s *Service) UpdateBankCategory(ctx context.Context, userID uuid.UUID, id int64, title string, canonicalID *int64, emoji *string) (db.BankCategory, error) {
 	icon, err := normalizedEmoji(emoji)
 	if err != nil {

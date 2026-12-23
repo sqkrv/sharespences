@@ -288,6 +288,63 @@ func TestCustomCategoryE2E(t *testing.T) {
 		t.Fatalf("after rename single_bank = %+v, want one «Кофе с собой» row with both rows", renamed.SingleBank)
 	}
 
+	// --- remapping: recorded menus follow the row, both ways ---
+	type offersJSON struct {
+		Offers []struct {
+			ID                  int64  `json:"id"`
+			CanonicalCategoryID *int64 `json:"canonical_category_id"`
+		} `json:"offers"`
+	}
+	mappingOf := func(periodID, offerID int64) *int64 {
+		t.Helper()
+		var p offersJSON
+		owner.must("GET", fmt.Sprintf("/api/v1/cashback/offer-periods/%d", periodID), nil, &p, http.StatusOK)
+		for _, o := range p.Offers {
+			if o.ID == offerID {
+				return o.CanonicalCategoryID
+			}
+		}
+		t.Fatalf("offer %d is not in period %d", offerID, periodID)
+		return nil
+	}
+	remap := func(canonicalID *int64) {
+		t.Helper()
+		body := map[string]any{"title": "Кофе с собой"}
+		if canonicalID != nil {
+			body["canonical_category_id"] = *canonicalID
+		}
+		owner.must("PATCH", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), body, nil, http.StatusOK)
+	}
+	remap(&restaurantsID)
+	for _, o := range [][2]int64{{period.ID, offer.ID}, {secondPeriod.ID, secondOffer.ID}} {
+		if got := mappingOf(o[0], o[1]); got == nil || *got != restaurantsID {
+			t.Fatalf("offer %d after the remap: canonical %v, want %d", o[1], got, restaurantsID)
+		}
+	}
+	var mapped overviewJSON
+	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &mapped, http.StatusOK)
+	if len(mapped.SingleBank) != 0 {
+		t.Fatalf("single_bank after the remap = %+v, want it empty", mapped.SingleBank)
+	}
+	// A menu row mapped by hand to something else is not the row's copy.
+	var otherCanonical int64
+	for _, r := range catalog {
+		if r.CanonicalCategoryID != nil && *r.CanonicalCategoryID != restaurantsID {
+			otherCanonical = *r.CanonicalCategoryID
+			break
+		}
+	}
+	owner.must("PUT", fmt.Sprintf("/api/v1/cashback/category-offers/%d", secondOffer.ID), map[string]any{
+		"raw_title": "Кофейни", "percent": "9", "bank_category_id": row.ID, "canonical_category_id": otherCanonical,
+	}, nil, http.StatusOK)
+	remap(nil)
+	if got := mappingOf(period.ID, offer.ID); got != nil {
+		t.Fatalf("offer after the mapping was cleared: canonical %d, want none", *got)
+	}
+	if got := mappingOf(secondPeriod.ID, secondOffer.ID); got == nil || *got != otherCanonical {
+		t.Fatalf("hand-mapped offer: canonical %v, want %d kept", got, otherCanonical)
+	}
+
 	// --- deleting: refused while a menu cites the row, allowed otherwise ---
 	if got := owner.do("DELETE", fmt.Sprintf("/api/v1/cashback/bank-categories/%d", row.ID), nil, nil); got != http.StatusConflict {
 		t.Fatalf("deleting a row two menus cite: %d, want 409", got)

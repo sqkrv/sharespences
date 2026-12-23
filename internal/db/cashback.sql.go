@@ -1763,14 +1763,26 @@ func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCate
 }
 
 const updateOwnBankCategory = `-- name: UpdateOwnBankCategory :one
-update bank_category
+with prev as (select own.id, own.canonical_category_id
+              from bank_category own
+              where own.id = $4
+                and own.is_custom
+                and own.created_by = $5::uuid),
+     followed as (
+         update category_offer co
+             set canonical_category_id = $2
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
 set title                 = $1,
     canonical_category_id = $2,
     emoji                 = $3
-where id = $4
-  and is_custom
-  and created_by = $5::uuid
-returning id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by
+where bc.id = $4
+  and bc.is_custom
+  and bc.created_by = $5::uuid
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
 `
 
 type UpdateOwnBankCategoryParams struct {
@@ -1786,6 +1798,10 @@ type UpdateOwnBankCategoryParams struct {
 // `created_by` keeps one account out of another's catalog. A row that a
 // recorded menu cites cannot be deleted: category_offer.bank_category_id is
 // ON DELETE RESTRICT since 00039.
+//
+// Recorded menus follow a remap: every read path keys on the offer's own
+// canonical, a copy of this row's. An offer mapped by hand to something else
+// keeps its mapping.
 func (q *Queries) UpdateOwnBankCategory(ctx context.Context, arg UpdateOwnBankCategoryParams) (BankCategory, error) {
 	row := q.db.QueryRow(ctx, updateOwnBankCategory,
 		arg.Title,

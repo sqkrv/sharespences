@@ -88,15 +88,31 @@ returning *;
 -- `created_by` keeps one account out of another's catalog. A row that a
 -- recorded menu cites cannot be deleted: category_offer.bank_category_id is
 -- ON DELETE RESTRICT since 00039.
+--
+-- Recorded menus follow a remap: every read path keys on the offer's own
+-- canonical, a copy of this row's. An offer mapped by hand to something else
+-- keeps its mapping.
 -- name: UpdateOwnBankCategory :one
-update bank_category
+with prev as (select own.id, own.canonical_category_id
+              from bank_category own
+              where own.id = sqlc.arg(id)
+                and own.is_custom
+                and own.created_by = sqlc.arg(user_id)::uuid),
+     followed as (
+         update category_offer co
+             set canonical_category_id = sqlc.arg(canonical_category_id)
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
 set title                 = sqlc.arg(title),
     canonical_category_id = sqlc.arg(canonical_category_id),
     emoji                 = sqlc.arg(emoji)
-where id = sqlc.arg(id)
-  and is_custom
-  and created_by = sqlc.arg(user_id)::uuid
-returning *;
+where bc.id = sqlc.arg(id)
+  and bc.is_custom
+  and bc.created_by = sqlc.arg(user_id)::uuid
+returning bc.*;
 
 -- name: CountOffersUsingBankCategory :one
 select count(*)
