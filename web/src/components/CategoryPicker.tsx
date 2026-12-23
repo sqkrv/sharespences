@@ -204,9 +204,11 @@ export function CategoryPicker({
         ) : missingTitle ? (
           <>
             <span className="flex-none">{FALLBACK_EMOJI}</span>
-            <span className="min-w-0 flex-1 truncate text-tx3">
-              {missingTitle}
-              <span className="ml-1.5 text-[10px] font-bold text-warn">не в каталоге</span>
+            {/* On its own line: in CB-02's narrow row a long title truncated
+                the one thing that says why the draft cannot be saved. */}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-tx3">{missingTitle}</span>
+              <span className="block text-[10px] font-bold text-warn">не в каталоге</span>
             </span>
           </>
         ) : (

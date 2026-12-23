@@ -537,6 +537,7 @@ function RecognizeReview({
     onSuccess: onCommitted,
   });
 
+  const titledCount = rows.filter((r) => r.title.trim()).length;
   const pickedCount = rows.filter((r) => r.picked).length;
   // A row without a catalog row cannot be recorded at all (00039), so the
   // button waits for the last one rather than failing halfway through a
@@ -829,7 +830,7 @@ function RecognizeReview({
             ? "Сохранение…"
             : partial
               ? "Продолжить сохранение"
-              : `Создать период · ${rows.filter((r) => r.title.trim()).length} категорий, ${pickedCount} выбрано`}
+              : `Создать период · ${titledCount} ${plural(titledCount, "категория", "категории", "категорий")}, ${pickedCount} выбрано`}
         </Btn>
         <p className="mt-1.5 text-center text-[10.5px] font-medium text-tx4">
           {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) приложатся к периоду. ` : ""}

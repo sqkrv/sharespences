@@ -771,11 +771,18 @@ export default function Overview() {
             </button>
           )}
 
-          {periodsKnown && feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
-            <Card className="p-4 text-center text-sm font-medium text-tx3">
-              Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
-            </Card>
-          )}
+          {/* Without the periods an empty feed has no known reason, so the failure
+              is the message. */}
+          {feed.length === 0 &&
+            singles.length === 0 &&
+            unfilled.length === 0 &&
+            (periodsKnown ? (
+              <Card className="p-4 text-center text-sm font-medium text-tx3">
+                Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
+              </Card>
+            ) : (
+              <ErrMsg error={periods.error} />
+            ))}
 
           <div className="space-y-1.5" data-sid="CB-01.c">
             {feed.map((it) =>
