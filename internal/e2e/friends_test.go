@@ -490,8 +490,16 @@ func TestFriendsE2E(t *testing.T) {
 		}, &p, http.StatusCreated)
 		return p.ID
 	}
+	// Every menu row cites a catalog row since 00039. Every period in this
+	// test belongs to an Альфа-Банк client, so one bank resolves them all.
 	addOffer := func(c *client, periodID int64, raw, percent, kind string, canonical int64) int64 {
-		body := map[string]any{"offer_period_id": periodID, "raw_title": raw, "percent": percent, "kind": kind}
+		body := map[string]any{
+			"offer_period_id":  periodID,
+			"raw_title":        raw,
+			"percent":          percent,
+			"kind":             kind,
+			"bank_category_id": bankCatalogRow(t, c, alfaProgram.BankID, raw),
+		}
 		if canonical != 0 {
 			body["canonical_category_id"] = canonical
 		}
@@ -650,7 +658,10 @@ func TestFriendsE2E(t *testing.T) {
 	}
 
 	boris.must("PUT", fmt.Sprintf("/api/v1/cashback/category-offers/%d", borisSuper),
-		map[string]any{"raw_title": "Продукты", "percent": "7", "canonical_category_id": catID("supermarkets"), "kind": "regular"},
+		map[string]any{
+			"raw_title": "Продукты", "percent": "7", "canonical_category_id": catID("supermarkets"), "kind": "regular",
+			"bank_category_id": bankCatalogRow(t, boris, alfaProgram.BankID, "Продукты"),
+		},
 		nil, http.StatusOK)
 	// Fresh decode target: Unmarshal into a populated struct keeps stale
 	// fields for keys absent in the new payload (friend_name is omitempty).

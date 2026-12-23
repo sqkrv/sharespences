@@ -69,6 +69,24 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Edit your own name and sign-in email */
+        patch: operations["auth-me-update"];
+        trace?: never;
+    };
+    "/api/v1/auth/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change your password */
+        post: operations["auth-password-change"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -210,6 +228,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cashback/bank-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one of your own custom catalog rows */
+        delete: operations["cashback-bank-category-delete"];
+        options?: never;
+        head?: never;
+        /** Edit one of your own custom catalog rows */
+        patch: operations["cashback-bank-category-update"];
         trace?: never;
     };
     "/api/v1/cashback/banks/{bank_id}/categories": {
@@ -1253,6 +1289,31 @@ export interface components {
             email: string;
             password: string;
         };
+        "Auth-me-updateRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Auth-me-updateRequest.json
+             */
+            readonly $schema?: string;
+            /** @description отображаемое имя, до 64 символов */
+            display_name: string;
+            /**
+             * Format: email
+             * @description почта входа; ничем не подтверждается — писем сервис не шлёт
+             */
+            email: string;
+        };
+        "Auth-password-changeRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Auth-password-changeRequest.json
+             */
+            readonly $schema?: string;
+            current_password: string;
+            new_password: string;
+        };
         "Auth-registerRequest": {
             /**
              * Format: uri
@@ -1474,6 +1535,22 @@ export interface components {
             kind: "regular" | "super" | "special";
             title: string;
         };
+        "Cashback-bank-category-updateRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Cashback-bank-category-updateRequest.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description absent clears the mapping — the whole form is sent every time
+             */
+            canonical_category_id?: number;
+            /** @description one emoji; absent or blank clears the icon */
+            emoji?: string;
+            title: string;
+        };
         "Cashback-category-offer-createRequest": {
             /**
              * Format: uri
@@ -1481,8 +1558,11 @@ export interface components {
              * @example https://example.com/schemas/Cashback-category-offer-createRequest.json
              */
             readonly $schema?: string;
-            /** Format: int64 */
-            bank_category_id?: number;
+            /**
+             * Format: int64
+             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             */
+            bank_category_id: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */
@@ -1639,8 +1719,8 @@ export interface components {
             partners?: components["schemas"]["PartnerFeedDTO"][] | null;
             /** Format: int32 */
             selection_opens_day?: number;
-            /** @description the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them */
-            single_bank?: components["schemas"]["LookupEntryDTO"][] | null;
+            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
+            single_bank?: components["schemas"]["OverviewSingleDTO"][] | null;
         };
         "Cashback-partner-offer-attachRequest": {
             /**
@@ -1790,8 +1870,11 @@ export interface components {
              * @example https://example.com/schemas/CategoryOfferBody.json
              */
             readonly $schema?: string;
-            /** Format: int64 */
-            bank_category_id?: number;
+            /**
+             * Format: int64
+             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             */
+            bank_category_id: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */
@@ -1813,7 +1896,7 @@ export interface components {
              */
             readonly $schema?: string;
             /** Format: int64 */
-            bank_category_id?: number;
+            bank_category_id: number;
             /** Format: int64 */
             canonical_category_id?: number;
             cap_value?: string;
@@ -2336,6 +2419,15 @@ export interface components {
             /** @enum {string} */
             status: "active" | "scheduled" | "expired" | "ended";
             valid_to?: string;
+        };
+        OverviewSingleDTO: {
+            /** @description rows still pickable here; the headline (dashed) when nothing is selected, the rest inside the expansion */
+            available_rows?: components["schemas"]["AvailableEntryDTO"][] | null;
+            bank_name: string;
+            emoji?: string;
+            /** @description selected rows for this category, ranked — the first is the row's headline */
+            ranked?: components["schemas"]["LookupEntryDTO"][] | null;
+            title: string;
         };
         PartnerFeedDTO: {
             /**
@@ -3030,6 +3122,70 @@ export interface operations {
             };
         };
     };
+    "auth-me-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Auth-me-updateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "auth-password-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Auth-password-changeRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "auth-register": {
         parameters: {
             query?: never;
@@ -3391,6 +3547,70 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCategoryDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Cashback-bank-category-updateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

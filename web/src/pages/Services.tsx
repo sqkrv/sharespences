@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client";
 import { useMe, useLogout } from "../auth";
 import { useTheme, type ThemeSetting } from "../theme";
 import { useInstallPrompt } from "../pwa";
-import { useVersion } from "../hooks";
-import { Btn, Card } from "../components/ui";
+import { useIncomingRequests, useVersion } from "../hooks";
+import { Btn, Card, ErrMsg, Field, Input } from "../components/ui";
+import { Sheet } from "../components/Sheet";
 import { BUILD, isStale, useDevMode, useServerBuild } from "../dev/devmode";
 
 // «О приложении» reports two different things on one line. The CalVer version
@@ -18,6 +19,93 @@ const built = new Date(BUILD);
 const buildLabel = Number.isNaN(built.getTime())
   ? null
   : built.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+// SYS-03.h — name and sign-in email. The login is not here: friend search
+// matches it exactly (CB-07) and the sidecar addresses roles by it, so a
+// freed handle would be claimable by somebody else.
+function ProfileSheet({ me, onClose }: { me: { display_name: string; email: string }; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [displayName, setDisplayName] = useState(me.display_name);
+  const [email, setEmail] = useState(me.email);
+  const save = useMutation({
+    mutationFn: async () =>
+      unwrap(await api.PATCH("/api/v1/auth/me", { body: { display_name: displayName.trim(), email: email.trim() } })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["me"] });
+      onClose();
+    },
+  });
+  return (
+    <Sheet onClose={onClose} title="Аккаунт" sid="SYS-03.h">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field label="Имя">
+          <Input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={64} />
+        </Field>
+        <Field label="Почта">
+          <Input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <p className="text-[11px] leading-snug font-medium text-tx4">
+          Почта — это вход. Писем сервис не шлёт, подтвердить новый адрес нечем: с опечаткой войти не получится.
+        </p>
+        <ErrMsg error={save.error} />
+        <div className="flex gap-2">
+          <Btn type="submit" className="flex-1" disabled={save.isPending || !displayName.trim() || !email.trim()}>
+            Сохранить
+          </Btn>
+          <Btn type="button" variant="ghost" onClick={onClose}>
+            Отмена
+          </Btn>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+// SYS-03.i — the current password proves the device, so other devices are
+// left signed in: a session carries a user id, not a credential.
+function PasswordSheet({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const save = useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/api/v1/auth/me/password", { body: { current_password: current, new_password: next } })),
+    onSuccess: onClose,
+  });
+  return (
+    <Sheet onClose={onClose} title="Смена пароля" sid="SYS-03.i">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field label="Текущий пароль">
+          <Input required type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </Field>
+        <Field label="Новый пароль">
+          <Input required type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        <p className="text-[11px] leading-snug font-medium text-tx4">От 8 символов. Другие устройства останутся в аккаунте.</p>
+        <ErrMsg error={save.error} />
+        <div className="flex gap-2">
+          <Btn type="submit" className="flex-1" disabled={save.isPending || current === "" || next.length < 8}>
+            Сохранить
+          </Btn>
+          <Btn type="button" variant="ghost" onClick={onClose}>
+            Отмена
+          </Btn>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
 
 // SYS-03.g (design4 board 1a, roles ≠ user only): a compact accent row —
 // shield squircle, name, subtitle, and the queue-size badge. Moderators get
@@ -68,12 +156,16 @@ function ModuleRow({
   title,
   sub,
   fresh,
+  badge = 0,
 }: {
   to: string;
   emoji: string;
   title: string;
   sub: string;
   fresh?: boolean;
+  // Waiting items — the same pill the moderation row carries, so one shape
+  // means «здесь тебя ждут» everywhere on this screen.
+  badge?: number;
 }) {
   return (
     <Link to={to} className="flex items-center gap-3 rounded-xl border border-brd bg-srf2 px-3 py-2.5">
@@ -89,6 +181,11 @@ function ModuleRow({
         </span>
         <span className="block truncate text-[10.5px] font-medium text-tx3">{sub}</span>
       </span>
+      {badge > 0 && (
+        <span className="flex h-[22px] min-w-[22px] flex-none items-center justify-center rounded-lg bg-acc px-1.5 text-[11px] font-extrabold text-white">
+          {badge}
+        </span>
+      )}
       <span className="flex-none text-[13px] font-bold text-tx4">›</span>
     </Link>
   );
@@ -101,10 +198,12 @@ export default function Services() {
   const me = useMe();
   const logout = useLogout();
   const [loginCopied, setLoginCopied] = useState(false);
+  const [editing, setEditing] = useState<"profile" | "password" | null>(null);
   const [setting, setSetting] = useTheme();
   const { isStandalone, isIOS, canInstall, install } = useInstallPrompt();
   const [dev, setDev] = useDevMode();
   const version = useVersion();
+  const incoming = useIncomingRequests();
   const serverBuild = useServerBuild(dev);
 
   const options: { value: ThemeSetting; label: string }[] = [
@@ -141,10 +240,28 @@ export default function Services() {
           </div>
         )}
         <p className="mt-1 text-[10px] font-medium text-tx4">По логину друзья находят тебя в кешбэке.</p>
-        <Btn variant="danger" className="mt-4" onClick={() => logout.mutate()}>
+        <div className="mt-4 flex gap-2">
+          <Btn variant="soft" onClick={() => setEditing("profile")} disabled={!me.data}>
+            Изменить
+          </Btn>
+          <Btn variant="ghost" onClick={() => setEditing("password")}>
+            Сменить пароль
+          </Btn>
+        </div>
+        {/* Its own row rather than a third button that wraps into one:
+            signing out is the destructive one and reads better apart. */}
+        <Btn variant="danger" className="mt-2" disabled={logout.isPending} onClick={() => logout.mutate()}>
           Выйти
         </Btn>
+        {/* Signing out ends a server session and clears the cached responses —
+            neither happens without the network, and the tap used to look like
+            it had worked. The session cookie is HttpOnly, so there is no
+            local-only sign-out to fall back to: say it failed. */}
+        <ErrMsg error={logout.error} />
       </Card>
+
+      {editing === "profile" && me.data && <ProfileSheet me={me.data} onClose={() => setEditing(null)} />}
+      {editing === "password" && <PasswordSheet onClose={() => setEditing(null)} />}
 
       <Card className="p-4" data-sid="SYS-03.b">
         <p className="text-[10px] font-semibold uppercase tracking-[.1em] text-tx4">Оформление</p>
@@ -200,7 +317,15 @@ export default function Services() {
             sub="Квоты банковских привилегий: такси, бизнес-залы, преференции"
             fresh
           />
-          <ModuleRow to="/friends/settings" emoji="👥" title="Друзья" sub="Обмен кешбэк-выборами и заявки" />
+          {/* With a badge the row is about the requests, so it opens the tab
+              that holds them rather than the default one. */}
+          <ModuleRow
+            to={incoming > 0 ? "/friends/settings?tab=requests" : "/friends/settings"}
+            emoji="👥"
+            title="Друзья"
+            sub="Обмен кешбэк-выборами и заявки"
+            badge={incoming}
+          />
         </div>
       </Card>
 

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/shopspring/decimal"
 	"golang.org/x/text/unicode/norm"
@@ -718,6 +719,92 @@ func NormalizeTitle(s string) string {
 	s = strings.ReplaceAll(s, "ё", "е")
 	s = homoglyphs.Replace(s)
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// Emoji rune classes. A custom catalog row's icon is one emoji, and an
+// emoji is a sequence, not a character: a base pictograph plus optional
+// skin tone, joined to more bases by ZWJ, with a variation selector asking
+// for the colourful rendering. Flags are a pair of regional indicators and
+// keycaps are the one case where an ASCII digit is legitimate.
+const (
+	emojiZWJ      = '\u200d'
+	emojiVS15     = '\ufe0e'
+	emojiVS16     = '\ufe0f'
+	emojiKeycap   = '\u20e3'
+	emojiRIFirst  = '\U0001f1e6'
+	emojiRILast   = '\U0001f1ff'
+	maxEmojiRunes = 16 // a four-person family with skin tones is 11
+)
+
+// ErrInvalidEmoji — the icon field took anything typable until 2026-09-08,
+// so «123» became a category's icon. It holds one emoji or nothing.
+var ErrInvalidEmoji = errors.New("иконка должна быть одним эмодзи")
+
+// NormalizeEmoji trims the icon of a catalog row and accepts it only if
+// what is left is exactly one emoji. The empty string is an error, not a
+// silent «no icon»: clearing an icon is the caller's decision to make
+// explicit (it sends null), never a typo's side effect.
+func NormalizeEmoji(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	rs := []rune(s)
+	if len(rs) == 0 || len(rs) > maxEmojiRunes {
+		return "", ErrInvalidEmoji
+	}
+	bases, regionals := 0, 0
+	for i, r := range rs {
+		switch {
+		case r >= emojiRIFirst && r <= emojiRILast:
+			// A flag is two of these and counts once; three would be two
+			// flags, one of them broken.
+			regionals++
+			if regionals == 1 {
+				bases++
+			}
+			if regionals > 2 {
+				return "", ErrInvalidEmoji
+			}
+		case unicode.Is(unicode.So, r):
+			// A base joined by ZWJ continues the emoji before it rather
+			// than starting a second one (👩🏽‍🚀 is one icon).
+			if i == 0 || rs[i-1] != emojiZWJ {
+				bases++
+			}
+		case unicode.Is(unicode.Sk, r), r == emojiVS15, r == emojiVS16, r == emojiKeycap:
+			// Modifiers qualify what precedes them and cannot lead.
+			if i == 0 {
+				return "", ErrInvalidEmoji
+			}
+		case r == emojiZWJ:
+			if i == 0 || i == len(rs)-1 {
+				return "", ErrInvalidEmoji
+			}
+		case isKeycapBase(r):
+			if !keycapFollows(rs[i+1:]) {
+				return "", ErrInvalidEmoji
+			}
+			bases++
+		default:
+			return "", ErrInvalidEmoji
+		}
+	}
+	if bases != 1 || regionals == 1 {
+		return "", ErrInvalidEmoji
+	}
+	return s, nil
+}
+
+// isKeycapBase reports the characters that U+20E3 turns into an emoji.
+func isKeycapBase(r rune) bool {
+	return (r >= '0' && r <= '9') || r == '#' || r == '*'
+}
+
+// keycapFollows reports whether the runes after a keycap base are the
+// enclosing keycap, optionally preceded by a variation selector.
+func keycapFollows(rest []rune) bool {
+	if len(rest) > 0 && (rest[0] == emojiVS16 || rest[0] == emojiVS15) {
+		rest = rest[1:]
+	}
+	return len(rest) > 0 && rest[0] == emojiKeycap
 }
 
 // Alias is one bank_category_alias row (already filtered to a bank).

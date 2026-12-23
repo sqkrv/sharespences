@@ -67,11 +67,64 @@ where bank_id = sqlc.arg(bank_id)
   and title = sqlc.arg(title)
   and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
 
+-- Same visibility rule as the count above, minus the row being renamed —
+-- an edit that keeps the title must not collide with itself.
+-- name: CountVisibleBankCategoriesWithTitleExcept :one
+select count(*)
+from bank_category
+where bank_id = sqlc.arg(bank_id)
+  and title = sqlc.arg(title)
+  and id <> sqlc.arg(except_id)
+  and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
+
 -- name: CreateBankCategory :one
 insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by)
 values (sqlc.arg(bank_id), sqlc.arg(title), sqlc.arg(canonical_category_id), sqlc.arg(kind),
         sqlc.arg(emoji), true, sqlc.arg(created_by)::uuid)
 returning *;
+
+-- Editing and deleting reach only the caller's OWN custom rows: `is_custom`
+-- keeps the seed out (it would be reverted on the next deploy anyway) and
+-- `created_by` keeps one account out of another's catalog. A row that a
+-- recorded menu cites cannot be deleted: category_offer.bank_category_id is
+-- ON DELETE RESTRICT since 00039.
+--
+-- Recorded menus follow a remap: every read path keys on the offer's own
+-- canonical, a copy of this row's. An offer mapped by hand to something else
+-- keeps its mapping.
+-- name: UpdateOwnBankCategory :one
+with prev as (select own.id, own.canonical_category_id
+              from bank_category own
+              where own.id = sqlc.arg(id)
+                and own.is_custom
+                and own.created_by = sqlc.arg(user_id)::uuid),
+     followed as (
+         update category_offer co
+             set canonical_category_id = sqlc.arg(canonical_category_id)
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
+set title                 = sqlc.arg(title),
+    canonical_category_id = sqlc.arg(canonical_category_id),
+    emoji                 = sqlc.arg(emoji)
+where bc.id = sqlc.arg(id)
+  and bc.is_custom
+  and bc.created_by = sqlc.arg(user_id)::uuid
+returning bc.*;
+
+-- name: CountOffersUsingBankCategory :one
+select count(*)
+from category_offer
+where bank_category_id = $1;
+
+-- name: DeleteOwnBankCategory :execrows
+delete
+from bank_category
+where id = sqlc.arg(id)
+  and is_custom
+  and created_by = sqlc.arg(user_id)::uuid;
 
 -- One row per raw title: the caller's own mapping shadows the seeded one
 -- (`nulls last` sorts a non-null owner first).
@@ -275,6 +328,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,
@@ -333,6 +390,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,

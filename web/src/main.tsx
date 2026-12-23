@@ -31,10 +31,19 @@ import Stub from "./pages/Stub";
 import "./index.css";
 
 // Client errors (4xx) are answers, not glitches — don't retry them.
-// networkMode offlineFirst: with the default 'online', navigator.onLine=false
-// pauses queries and no fetch ever reaches the service worker — offline read
-// (docs/specs/pwa.md) depends on this. Mutations keep the 'online' default:
-// paused-not-lost is the right behavior for writes.
+// networkMode 'always' everywhere: the service worker IS the network for this
+// app, and it answers with a cached response while the radio is off, so
+// navigator.onLine must not gate a request. The two weaker modes both break
+// on a genuinely offline device:
+//   'online'       — the default — never fires at all, so no fetch reaches the SW;
+//   'offlineFirst' — fires once, then gates the RETRY on navigator.onLine, so a
+//                    query the SW cannot answer parks at fetchStatus 'paused'
+//                    forever: isPending stays true, error stays undefined, and
+//                    the screen shows «Загрузка…» that never resolves.
+// For mutations the same gate is what turned an offline write into a silent
+// deferral — the tap did nothing, then replayed by itself on reconnect.
+// docs/specs/pwa.md scopes this app to offline READ: a write must fail where
+// the user can see it, and nothing may be queued behind their back.
 // A request that dies before reaching the server is first-hand evidence the
 // probe has not caught up with yet (it re-runs on foreground return, or every
 // 15s once already offline). Re-probing on such a failure is what makes the
@@ -45,9 +54,13 @@ const queryClient = new QueryClient({
   mutationCache: new MutationCache({ onError: (err) => recheckNetwork(err) }),
   defaultOptions: {
     queries: {
-      networkMode: "offlineFirst",
+      networkMode: "always",
+      // 'always' also flips this default to false, which would leave
+      // cache-served data on screen after the network returns.
+      refetchOnReconnect: true,
       retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
     },
+    mutations: { networkMode: "always" },
   },
 });
 
@@ -59,12 +72,17 @@ function LegacyLookup() {
 }
 
 // Phone-shaped shell per the design: content column + fixed bottom navbar.
-// Top padding honors the status bar in standalone PWA (viewport-fit=cover).
+// Top padding clears the status bar in standalone PWA (viewport-fit=cover)
+// and then keeps 1rem of air below it. ⚠️ It used to be max(inset, 1rem),
+// which parks the first row exactly on the status bar's edge — and since
+// iOS 26 the system blurs content under the status bar with a soft scroll
+// edge whose feathering reaches past that edge, so on iOS 27 the header
+// rendered smeared at rest. The inset is additive now, not a floor.
 function Shell() {
   usePrefetchOffline();
   return (
     <div className="mx-auto min-h-dvh max-w-md">
-      <main className="space-y-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-28">
+      <main className="space-y-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28">
         <Outlet />
       </main>
       <NavBar />
@@ -79,7 +97,12 @@ function Shell() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      {/* useTransitions={false}: by default every navigation commits inside
+          React.startTransition, a task after the tap. iOS 27 opens the
+          keyboard only for a focus made inside the user gesture, so
+          CB-01 → CB-04's search hand-off came up without a keyboard. No route
+          suspends, so the transition never kept anything on screen. */}
+      <BrowserRouter useTransitions={false}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />

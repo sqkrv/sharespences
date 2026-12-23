@@ -99,6 +99,15 @@ export function merchantMonogram(title: string): string {
   return title.trim()[0]?.toUpperCase() ?? "?";
 }
 
+// Thousands grouped with a non-breaking narrow space, the Russian
+// convention — «30 000 ₽», never «30000 ₽». Takes the decimal string the
+// API sends and leaves any fractional part alone.
+export function groupDigits(v: string): string {
+  const [whole, frac] = v.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+  return frac ? `${grouped},${frac}` : grouped;
+}
+
 // Static cap reference, e.g. «лимит 1500₽/кат, всего 3000₽» (Озон) or
 // «лимит 7000₽» (Альфа-Смарт). Caps are configured values, not remaining.
 // A per-offer cap (ВТБ «Кешбэк до N ₽» rows) wins over the tier cap.
@@ -111,16 +120,19 @@ export function capNote(e: {
   offer_cap_value?: string;
 }): string {
   const unit = e.currency_kind === "points" ? ` ${e.points_label || "баллов"}` : "₽";
-  if (e.offer_cap_value) return `лимит ${e.offer_cap_value}${unit}`;
+  // Grouped like the CB-03 card's own limit — a cap is a four- or five-digit
+  // number, and «7000₽» beside «30 000 ₽» reads as two different apps.
+  const n = (v: string) => groupDigits(v);
+  if (e.offer_cap_value) return `лимит ${n(e.offer_cap_value)}${unit}`;
   switch (e.cap_scope) {
     case "per_category":
-      return e.cap_per_category ? `лимит ${e.cap_per_category}${unit}/кат` : "";
+      return e.cap_per_category ? `лимит ${n(e.cap_per_category)}${unit}/кат` : "";
     case "both":
       return e.cap_per_category && e.cap_value
-        ? `лимит ${e.cap_per_category}${unit}/кат, всего ${e.cap_value}${unit}`
+        ? `лимит ${n(e.cap_per_category)}${unit}/кат, всего ${n(e.cap_value)}${unit}`
         : "";
     default:
-      return e.cap_value ? `лимит ${e.cap_value}${unit}` : "";
+      return e.cap_value ? `лимит ${n(e.cap_value)}${unit}` : "";
   }
 }
 
@@ -236,6 +248,36 @@ export const POS_TYPE_RU: Record<string, string> = {
 // Category icon fallback — a canonical category may carry no emoji yet
 // (custom rows, un-curated additions); the icon column still aligns.
 export const FALLBACK_EMOJI = "🏷️";
+
+// The icon of a custom catalog row is one emoji. The server enforces it
+// (cashback.NormalizeEmoji) — this is the field mask, so «123» cannot be
+// typed in the first place rather than being refused on submit.
+const EMOJI_FLAG = /^\p{Regional_Indicator}\p{Regional_Indicator}$/u;
+const EMOJI_KEYCAP = /^[0-9#*]\uFE0F?\u20E3$/u;
+const EMOJI_PICTO = /\p{Extended_Pictographic}/u;
+const EMOJI_TEXT = /[\p{L}\p{N}]/u;
+
+export function isEmoji(cluster: string): boolean {
+  if (EMOJI_FLAG.test(cluster) || EMOJI_KEYCAP.test(cluster)) return true;
+  // Letters and digits are excluded explicitly: a keycap is the only place
+  // one of them is part of an emoji, and it matched above.
+  return EMOJI_PICTO.test(cluster) && !EMOJI_TEXT.test(cluster);
+}
+
+// maskEmoji returns what the field should show for `next`, keeping `prev`
+// when the input is not an emoji. Typing a second emoji replaces the first,
+// which is what a one-character field should do. Grapheme segmentation is
+// what makes 👩🏽‍🚀 and 🇷🇺 one input rather than five.
+export function maskEmoji(next: string, prev: string): string {
+  const t = next.trim();
+  if (t === "") return "";
+  const clusters =
+    typeof Intl.Segmenter === "function"
+      ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)].map((s) => s.segment)
+      : [t];
+  const last = clusters[clusters.length - 1] ?? "";
+  return isEmoji(last) ? last : prev;
+}
 
 // S3b verdict copy — fact-based states, never guesses (spec S3b). Shared by
 // the feed's dashed rows, the lookup's «Можно выбрать» section and the

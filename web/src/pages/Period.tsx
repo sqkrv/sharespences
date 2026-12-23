@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, unwrap, attachmentURL, uploadAttachment, ApiError, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
+import { api, unwrap, uploadAttachment, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
 import { useBankCategories, useBanks, useCards, useCategories, useClients, useTierMap } from "../hooks";
-import { BackButton, Badge, Btn, Card, CheckDot, ErrMsg, errorText, Field, GradientCard, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
+import { BackButton, BankBadge, Btn, Card, CheckDot, ErrMsg, errorText, Field, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -89,7 +89,7 @@ function AddOfferForm({
           body: {
             offer_period_id: periodID,
             raw_title: picked.title,
-            ...(picked.bankCategoryID != null ? { bank_category_id: picked.bankCategoryID } : {}),
+            bank_category_id: picked.bankCategoryID!,
             ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
             ...(percent ? { percent } : {}),
             ...(cap ? { cap_value: cap } : {}),
@@ -168,7 +168,7 @@ function AddOfferForm({
               : "спец = Пятница / колесо / флеш-акция — с условием (день, сервис)"}
           </p>
         )}
-        <Btn type="submit" disabled={create.isPending || !picked}>
+        <Btn type="submit" disabled={create.isPending || picked?.bankCategoryID == null}>
           Добавить
         </Btn>
         <ErrMsg error={create.error} />
@@ -227,7 +227,7 @@ function EditOfferForm({
           params: { path: { id: offer.id } },
           body: {
             raw_title: picked.title,
-            ...(picked.bankCategoryID != null ? { bank_category_id: picked.bankCategoryID } : {}),
+            bank_category_id: picked.bankCategoryID!,
             ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
             ...(percent ? { percent } : {}),
             ...(cap ? { cap_value: cap } : {}),
@@ -294,7 +294,7 @@ function EditOfferForm({
         </Field>
       </div>
       <div className="flex gap-2">
-        <Btn type="submit" disabled={save.isPending}>
+        <Btn type="submit" disabled={save.isPending || picked.bankCategoryID == null}>
           Сохранить
         </Btn>
         <Btn type="button" variant="ghost" onClick={onDone}>
@@ -322,7 +322,7 @@ function EditOfferForm({
 // Screenshot evidence, editable after creation (2026-07-09): add via
 // the dashed tile, remove via ✕ — a detached orphan file is cleaned up
 // server-side.
-function ScreenshotStrip({ periodID, attachmentIDs }: { periodID: number; attachmentIDs: string[] }) {
+function ScreenshotsChip({ periodID, attachmentIDs }: { periodID: number; attachmentIDs: string[] }) {
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: ["period", periodID] });
   const [viewing, setViewing] = useState<number | null>(null);
@@ -352,44 +352,67 @@ function ScreenshotStrip({ periodID, attachmentIDs }: { periodID: number; attach
     onSuccess: invalidate,
   });
 
+  // 16a: the strip cost the list ~90px of every visit for something that is
+  // evidence, not an action. It is a chip now; the thumbnails, «+» and the
+  // remove live inside the viewer the chip opens.
   return (
-    <div data-sid="CB-03.c">
+    <div data-sid="CB-03.c" className="flex items-center">
       {viewing != null && (
         <Lightbox
           ids={attachmentIDs}
           startIndex={viewing}
           alt="скриншот меню"
+          actions={(n) => (
+            <>
+              <label className="flex cursor-pointer items-center rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-white/80">
+                + скрин
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => e.target.files?.length && add.mutate([...e.target.files])}
+                />
+              </label>
+              <button
+                type="button"
+                className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-white/80"
+                onClick={() => {
+                  const aid = attachmentIDs[n];
+                  if (!aid || !window.confirm("Убрать скриншот?")) return;
+                  // Closing first keeps the viewer off an index that is about
+                  // to disappear — the last screenshot removes the list.
+                  setViewing(attachmentIDs.length > 1 ? Math.max(0, n - 1) : null);
+                  detach.mutate(aid);
+                }}
+              >
+                убрать
+              </button>
+            </>
+          )}
           onClose={() => setViewing(null)}
         />
       )}
-      <div className="flex gap-2 overflow-x-auto">
-        {attachmentIDs.map((aid, n) => (
-          <div key={aid} className="relative flex-none">
-            <button
-              type="button"
-              onClick={() => setViewing(n)}
-              aria-label={`Открыть скриншот ${n + 1}`}
-            >
-              <img src={attachmentURL(aid)} alt="скриншот меню" className="h-20 rounded-xl border border-brd object-cover" />
-            </button>
-            <button
-              type="button"
-              title="Убрать скриншот"
-              className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-brd bg-srf text-[10px] font-bold text-tx3 hover:text-warn"
-              onClick={() => {
-                if (window.confirm("Убрать скриншот?")) detach.mutate(aid);
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-        <label className="flex h-20 w-16 flex-none cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-dash text-tx4">
-          <span className="text-lg leading-none">+</span>
-          <span className="text-[9px] font-semibold">скрин</span>
-          <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files?.length && add.mutate([...e.target.files])} />
+      {attachmentIDs.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setViewing(0)}
+          className="rounded-lg border border-brd2 bg-srf2 px-2 py-1 text-[11px] font-semibold text-tx3"
+        >
+          скрины · {attachmentIDs.length}
+        </button>
+      ) : (
+        <label className="cursor-pointer rounded-lg border border-dashed border-dash px-2 py-1 text-[11px] font-semibold text-tx4">
+          + скрин
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => e.target.files?.length && add.mutate([...e.target.files])}
+          />
         </label>
-      </div>
+      )}
       <ErrMsg error={add.error ?? detach.error} />
     </div>
   );
@@ -528,8 +551,10 @@ export default function Period() {
       invalidate();
     },
     onError: (err, offerID) => {
-      const msg = err instanceof ApiError ? err.message : String(err);
-      setRowErrors((e) => ({ ...e, [offerID]: msg }));
+      // errorText, like `unselect` below: String(err) printed the browser's own
+      // «TypeError: Failed to fetch» under the row whenever the request died
+      // before the server answered.
+      setRowErrors((e) => ({ ...e, [offerID]: errorText(err) }));
     },
   });
 
@@ -606,7 +631,6 @@ export default function Period() {
   };
   // The client's plastics — any of them pays with this period's selection.
   const clientCards = (cards.data ?? []).filter((c) => c.bank_client_id === p.bank_client_id);
-  const cardChips = clientCards.map((c) => `··${String(c.last_4_digits).padStart(4, "0")}`).join(" ");
   // This client's партнёрки, plus the bank-wide ones of the same bank.
   const clientPartners = (partnerOffers.data ?? []).filter(
     (o) => o.bank_client_id === p.bank_client_id || (o.bank_client_id == null && o.bank_id === p.bank_id),
@@ -616,43 +640,105 @@ export default function Period() {
     <>
       <div className="flex items-center gap-2.5">
         <BackButton small />
-        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">{p.bank_name}</h1>
-        {tierInfo && <Badge tone="indigo">{tierInfo.tier.name}</Badge>}
+        {/* 18b: the card below leads with the bank, so the header names the
+            month instead of saying the bank twice. A quarter (МКБ) has no
+            single month word — those keep the range they always had. The
+            card needs a tier; without one the header is the only place left
+            to name the bank. */}
+        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">
+          {!tierInfo
+            ? [p.bank_name, client?.label].filter(Boolean).join(" · ")
+            : p.period_start.slice(0, 7) === p.period_end.slice(0, 7)
+              ? `Меню ${monthGenOf(p.period_start)}`
+              : "Меню"}
+        </h1>
       </div>
 
       {tierInfo && (
-        <GradientCard className="p-4">
-          <div className="flex items-start justify-between">
-            <div>
-              {/* The tier, never a «базовая ставка» — no bank pays a rate on
-                  everything regardless of the picks. «За все покупки» is an
-                  ordinary slot-consuming row, and it ranks like one. */}
-              <p className="text-[9.5px] font-bold uppercase tracking-[.14em] text-white/70">Тариф</p>
-              <p className="mt-1.5 text-[34px] leading-none font-extrabold tracking-tight">{tierInfo.tier.name}</p>
-              <p className="mt-2 text-[11px] font-semibold text-white/85">
-                {[client?.label, cardChips].filter(Boolean).join(" · ") || "любая карта"} · {currencyBadge(currency, tierInfo.program.points_label ?? undefined) === "₽" ? "рубли" : currencyBadge(currency, tierInfo.program.points_label ?? undefined)}
-              </p>
+        // 15b over 15a: the bank's colour enters as a border and a soft glow
+        // rather than a full fill, so the card does not argue with the
+        // мята/сирень/золото legend the rows below rely on.
+        <Card
+          className="p-4"
+          // ⚠️ 15b asks for a glow «из угла», and an inset shadow cannot do
+          // that: it lights all four edges at once, which on a ~110px card
+          // is a haze over the whole surface with the text sitting in it. A
+          // radial from the logo's corner is the drawn thing — one light
+          // source, most of the card left alone.
+          style={
+            bankColor
+              ? {
+                  borderColor: `${bankColor}44`,
+                  backgroundImage: `radial-gradient(115% 85% at 0% 0%, ${bankColor}22, transparent 62%)`,
+                }
+              : undefined
+          }
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BankBadge name={p.bank_name} size={34} color={bankColor} />
+              <div className="min-w-0">
+                <p className="truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
+                {/* The tier is a fact, not the headline: it changes once a
+                    year, and the bank is what has to be recognised. */}
+                <p className="mt-0.5 truncate text-[11px] font-semibold" style={bankColor ? { color: bankColor } : undefined}>
+                  {[client?.label ?? "Я", tierInfo.tier.name].filter(Boolean).join(" · ")}
+                </p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-white/70">Лимит</p>
-              <p className="mt-1.5 text-lg font-extrabold whitespace-nowrap">
-                {tierInfo.tier.cap_value ?? "—"}
+            <div className="flex-none text-right">
+              <p className="text-[9.5px] font-bold tracking-[.1em] text-tx4 uppercase">Лимит</p>
+              <p className="mt-1 text-lg font-extrabold whitespace-nowrap">
+                {tierInfo.tier.cap_value ? groupDigits(tierInfo.tier.cap_value) : "—"}
                 {currency === "rub" ? " ₽" : ""}
               </p>
-              {h.max_categories != null && (
-                <span className="mt-2 inline-flex rounded-lg bg-white/20 px-2 py-1 text-[10px] font-bold">до {h.max_categories} категорий</span>
+              {/* «рубли» is gone: ₽ in the limit already says it. Only a
+                  points programme needs the word, and it says which points. */}
+              {currency === "points" && (
+                <span className="mt-1 inline-flex rounded-lg bg-lilac/15 px-1.5 py-0.5 text-[10px] font-bold text-lilac">
+                  {currencyBadge(currency, tierInfo.program.points_label ?? undefined)}
+                </span>
               )}
             </div>
           </div>
-        </GradientCard>
+          {/* Разнородные факты — дискретными чипами (ТУР 19): each plastic is
+              its own chip and they wrap, rather than one line that truncates. */}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-brd/70 pt-2.5">
+            {clientCards.length > 0 ? (
+              clientCards.map((c) => (
+                <span key={c.id} className="rounded-lg bg-inset px-2 py-1 font-mono text-[11px] font-semibold text-tx2">
+                  ··{String(c.last_4_digits).padStart(4, "0")}
+                </span>
+              ))
+            ) : (
+              <span className="rounded-lg bg-inset px-2 py-1 text-[11px] font-semibold text-tx3">любая карта</span>
+            )}
+            {/* 17a: the one-shot warning belongs BEFORE the tap, not in the
+                sheet that follows it. Banks that allow a free change say
+                nothing — there is nothing to warn about. */}
+            {tierInfo.program.mid_period_add === "locked_after_first" && (
+              <span className="ml-auto flex items-center gap-1 text-[10.5px] font-semibold text-tx4">
+                <span aria-hidden>🔒</span>
+                выбор до конца периода
+              </span>
+            )}
+          </div>
+        </Card>
       )}
 
-      <div className="flex items-baseline justify-between px-0.5">
-        <span className="text-[13px] font-bold">Меню · {fmtRange(p.period_start, p.period_end)}</span>
-        <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} />
+      {/* 16a: dates, evidence and the slot counter on one line — the screens
+          are a chip here instead of a strip that cost the list ~90px. */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        {/* The word «Меню» is in the header now, so the row is the dates
+            alone — with it, the line wrapped at 375pt once the screens chip
+            joined the slot counter. A quarter (МКБ) is the case the header
+            cannot name, and the dates here are what answer it. */}
+        <span className="text-[13px] font-bold">{fmtRange(p.period_start, p.period_end)}</span>
+        <span className="flex flex-none items-center gap-2">
+          <ScreenshotsChip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
+          <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} />
+        </span>
       </div>
-
-      <ScreenshotStrip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
 
       <div className="space-y-1.5">
         {(p.offers ?? []).length === 0 && (
@@ -667,13 +753,16 @@ export default function Period() {
           // never blocked by a full menu (super ranks in lookup, special is
           // display-only — the difference lives on the lookup/overview side).
           const isBonus = offer.kind !== "regular";
-          // Canonical-less is only a data gap when the row wasn't picked
-          // from the catalog: catalog rows without a canonical (Альфа-Тревел,
-          // канальные…) are deliberately so (2026-07-21). A барабан ranks
+          // Canonical-less is only a data gap on a custom catalog row: seeded
+          // rows without a canonical (Альфа-Тревел, канальные…) are
+          // deliberately so (2026-07-21). A барабан ranks
           // like a regular row, so it warns like one (2026-07-30 — three
           // unmapped барабаны went missing from «Категории» in silence);
           // спец never ranks, so it never nags.
-          const unmapped = offer.kind !== "special" && offer.canonical_category_id == null && offer.bank_category_id == null;
+          const unmapped =
+            offer.kind !== "special" &&
+            offer.canonical_category_id == null &&
+            (bankCats.data ?? []).some((r) => r.id === offer.bank_category_id && r.is_custom);
           const blocked = !selected && !isBonus && slotsFull;
           const canonTitle = (categories.data ?? []).find((c) => c.id === offer.canonical_category_id)?.title_ru;
           if (isBonus) {
@@ -705,7 +794,7 @@ export default function Period() {
                     {unmapped && (
                       <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
                         <span className="h-[5px] w-[5px] rounded-full bg-warn" />
-                        канона нет — попадёт в «Только в одном банке», не в подбор по категории
+                        канона нет — попадёт в «Свои категории банков», не в подбор по категории
                       </p>
                     )}
                   </div>
@@ -761,7 +850,7 @@ export default function Period() {
                   {unmapped && (
                     <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
                       <span className="h-[5px] w-[5px] rounded-full bg-warn" />
-                      канона нет — попадёт в «Только в одном банке», не в подбор по категории
+                      канона нет — попадёт в «Свои категории банков», не в подбор по категории
                     </p>
                   )}
                   {blocked && <p className="mt-0.5 text-[9.5px] font-medium text-tx4">слоты {h.slots_used}/{h.max_categories} — в этом месяце уже не выбрать</p>}

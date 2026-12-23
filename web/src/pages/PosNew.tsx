@@ -133,6 +133,10 @@ export default function PosNew() {
               Кода {mcc} нет в справочнике — проверь цифры по чеку или выписке.
             </p>
           )}
+          {/* Same split as CB-14: only a 404 means «нет в справочнике». Any
+              other failure left the «код узнан» chip simply absent, with
+              nothing said — and the submit button below stays enabled. */}
+          {resolve.isError && !unknownCode && <ErrMsg error={resolve.error} />}
 
           <Field label="Название точки">
             <Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} placeholder="Пекарня Хлебник" />

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useClients, usePeriods } from "../hooks";
+import { useClients, useIncomingRequests, usePeriods } from "../hooks";
 import { BankBadge, Btn, Card, Chip, ErrMsg, ListRow, Pct, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import {
@@ -13,6 +13,7 @@ import {
   winnerOf,
   capNote,
   fmtDate,
+  FRIENDS_KEY,
   initWithFriends,
   monthKey,
   monthNameOf,
@@ -110,6 +111,22 @@ function ExpandedCategory({
     ...available.map((e) => ({ key: `a-${e.offer_id}`, avail: true as const, unpicked: false, e })),
     ...friendAvailable.map((e, i) => ({ key: `f-${e.bank_client_id}-${i}`, avail: false as const, unpicked: true, e })),
   ];
+  return <EntryRows rows={rows} openEntry={openEntry} />;
+}
+
+// The expansion's rows, from data the caller already has. CB-01.f fetches a
+// lookup for a canonical category; CB-01.e cannot — a category with no
+// canonical has no slug to look up — so its members travel with the feed and
+// render here, one component so the two expansions cannot drift apart.
+type EntryRow = { key: string; avail: boolean; unpicked: boolean; e: Schemas["AvailableEntryDTO"] | Schemas["LookupEntryDTO"] };
+
+function EntryRows({
+  rows,
+  openEntry,
+}: {
+  rows: EntryRow[];
+  openEntry: (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => void;
+}) {
   // The legend speaks for whatever is on screen, not only for the ranked
   // rows: a points row that arrives as «свободный слот» needs it too.
   const currencies = new Set(rows.map((r) => r.e.currency_kind));
@@ -151,7 +168,7 @@ function ExpandedCategory({
                 </span>
               )}
               {avail && verdictNote(e as Schemas["AvailableEntryDTO"]) && (
-                <span className="flex-none text-[10px] font-medium text-tx4">· {verdictNote(e as Schemas["AvailableEntryDTO"])}</span>
+                <span className="flex-none text-[10px] font-medium text-tx4">{verdictNote(e as Schemas["AvailableEntryDTO"])}</span>
               )}
               {!avail && e.friend_name && <span className="flex-none"><Chip tone="friend">друг · {e.friend_name}</Chip></span>}
               {/* Same marker their own unpicked rows carry, so one legend
@@ -169,7 +186,7 @@ function ExpandedCategory({
               )}
               {e.currency_kind === "points" && <span className="flex-none"><Chip tone="points">{e.points_label || "баллы"}</Chip></span>}
               {!avail && !e.friend_name && e.kind !== "partner" && capNote(e) && (
-                <span className="flex-none font-medium text-tx4">· {capNote(e)}</span>
+                <span className="flex-none font-medium text-tx4">{capNote(e)}</span>
               )}
             </span>
             <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
@@ -255,6 +272,64 @@ function FeedRow({
       }
     >
       {expanded && <ExpandedCategory slug={g.slug} date={date} friendsOn={friendsOn} openEntry={openEntry} />}
+    </ListRow>
+  );
+}
+
+// One CB-01.e row: a category no canonical groups, merged per bank across
+// держатели. It behaves like a CB-01.c row — tap expands to the per-holder
+// picture — except its members arrive with the feed instead of a lookup,
+// because there is no canonical slug to look up.
+function SingleRow({
+  g,
+  openEntry,
+}: {
+  g: Schemas["OverviewSingleDTO"];
+  openEntry: (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const ranked = g.ranked ?? [];
+  const availableRows = g.available_rows ?? [];
+  // An available row is a lookup entry plus its verdict, so either can be
+  // the headline.
+  const head = ranked[0] ?? availableRows[0];
+  if (!head) return null;
+  const dashed = ranked.length === 0;
+  const rows = [
+    ...ranked.map((e, i) => ({ key: `r-${i}`, avail: false as const, unpicked: false, e })),
+    ...availableRows.map((a) => ({ key: `a-${a.offer_id}`, avail: true as const, unpicked: false, e: a })),
+  ];
+  return (
+    <ListRow
+      emoji={g.emoji || FALLBACK_EMOJI}
+      variant={dashed ? "dashed" : "solid"}
+      onClick={() => setExpanded(!expanded)}
+      title={
+        <>
+          {g.title}
+          {mechanicChip(head) && <span className="ml-1.5 align-[1px]">{mechanicChip(head)}</span>}
+          {dashed && (
+            <span className="ml-1.5 align-[1px]">
+              <Chip tone="friend">{verdictNote(availableRows[0]) || "свободен слот"}</Chip>
+            </span>
+          )}
+        </>
+      }
+      right={
+        <span className="flex flex-none flex-col items-end gap-0.5">
+          <span className="flex items-center gap-2">
+            <BankBadge name={g.bank_name} size={18} />
+            <Pct percent={head.percent} currency={head.currency_kind} className="text-base" />
+          </span>
+          {head.holder_label ? (
+            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{head.holder_label}</span>
+          ) : (
+            <CaptionSlot />
+          )}
+        </span>
+      }
+    >
+      {expanded && <EntryRows rows={rows} openEntry={openEntry} />}
     </ListRow>
   );
 }
@@ -405,7 +480,12 @@ export default function Overview() {
   const clientsQ = useClients();
   const periods = usePeriods();
   const navigate = useNavigate();
-  const friendsOn = initWithFriends();
+  // State, not a read: the toggle below is on this screen now, so the feed
+  // has to re-render when it flips. The key is the boards' own
+  // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14 —
+  // and no new localStorage key means no policy edit (§3.2).
+  const [friendsOn, setFriendsOn] = useState(initWithFriends);
+  const incomingRequests = useIncomingRequests();
   const monthName = monthNameOf(monthDate);
   const isCurrentMonth = monthKey(monthDate) === monthKey(todayISO());
 
@@ -416,6 +496,13 @@ export default function Overview() {
 
   if (overview.isPending || clientsQ.isPending) return <Spinner />;
   if (overview.isError) return <ErrMsg error={overview.error} />;
+  // The roster decides between the feed and the first-run screen, so a failed
+  // load must not read as an empty one: `clientsQ.data ?? []` used to tell a
+  // user with banks that they had none, which is the first thing an offline
+  // launch shows if this response is not in the cache. Keyed on the data, not
+  // on isError — a background refetch that fails over a cached roster leaves
+  // the roster perfectly usable, and past isPending above, absent means failed.
+  if (clientsQ.data == null) return <ErrMsg error={clientsQ.error} />;
   const data = overview.data;
   const categories = data.categories ?? [];
   const singles = data.single_bank ?? [];
@@ -428,7 +515,11 @@ export default function Overview() {
       .filter((p) => p.offer_count > 0 && p.period_start <= monthDate && monthDate <= p.period_end)
       .map((p) => p.bank_client_id),
   );
-  const unfilled = roster.filter((c) => !filledClientIDs.has(c.id));
+  // «Не заполнен» is a claim about the periods response, so it can only be
+  // made when that response arrived: an errored load leaves every client
+  // looking unfilled and the month looking empty. Unknown says nothing.
+  const periodsKnown = periods.data != null;
+  const unfilled = periodsKnown ? roster.filter((c) => !filledClientIDs.has(c.id)) : [];
   // Banks that have opened a selection whose menu is still empty. The rule is
   // the server's (PendingMenu), the same field CB-09 marks its bank rows
   // with, so both screens speak about one fact. A period for the month being
@@ -448,9 +539,15 @@ export default function Overview() {
     )
     .sort((a, b) => a.pending_from!.localeCompare(b.pending_from!) || a.bank_name.localeCompare(b.bank_name));
   const openingMonths = new Set(openings.map((c) => monthKey(c.pending_from!)));
-  const monthEmpty = roster.length > 0 && filledClientIDs.size === 0;
+  const monthEmpty = periodsKnown && roster.length > 0 && filledClientIDs.size === 0;
 
   const feed = mergeFeed(categories, data.partners ?? [], data.base ?? undefined, catsSort, friendsOn);
+  // Computed off the payload, not off the filtered feed: the server sends a
+  // friend's rows either way, so the toggle cannot hide the control that
+  // brings them back.
+  const friendsInFeed = categories.some(
+    (g) => g.friend_best || g.friend_available || (g.bank_stack ?? []).some((b) => b.friend),
+  );
 
   // A ranking row leads to its bank's menu for the viewed month (feedback
   // 2026-08-25, same rule as CB-11): marking a selection lives there. A
@@ -487,13 +584,23 @@ export default function Overview() {
               <path d="M3 10.5h18" />
             </svg>
           </Link>
-          <Link to="/friends" title="Кешбэк друзей" className="flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
+          <Link to="/friends" title="Кешбэк друзей" className="relative flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--t-accl)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="9" cy="8.5" r="3.2" />
               <path d="M3.5 19.5c0-3 2.5-4.8 5.5-4.8s5.5 1.8 5.5 4.8" />
               <path d="M16 5.7a3.2 3.2 0 0 1 0 5.6" />
               <path d="M17.5 14.9c1.8.6 3 2 3 4.6" />
             </svg>
+            {/* Requests wait for an answer and nothing else announces them —
+              friends get no notifications by design, so this dot is the whole
+              signal. The count itself lives on SYS-03.f and the friends screen;
+              here it only has to say «зайди». */}
+            {incomingRequests > 0 && (
+              <span
+                aria-label="есть новые заявки в друзья"
+                className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-warn ring-2 ring-bg"
+              />
+            )}
           </Link>
         </div>
       </div>
@@ -502,7 +609,9 @@ export default function Overview() {
           first launch, before any bank exists. A real input, not a styled
           button: iOS opens the keyboard only for a focused editable field
           inside the tap gesture, so this field takes the focus and CB-04's
-          autoFocus inherits the already-open keyboard after the hop. */}
+          autoFocus inherits the already-open keyboard after the hop — as long
+          as the hop commits inside the tap (useTransitions={false} in
+          main.tsx). */}
       <div className="flex h-11 w-full items-center gap-2.5 rounded-2xl border border-brd2 bg-srf2 px-3.5">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--t-tx4)" strokeWidth="2.4" strokeLinecap="round" className="flex-none">
           <circle cx="10.5" cy="10.5" r="7" />
@@ -587,10 +696,16 @@ export default function Overview() {
                     {openings.map((c) => (
                       <div key={c.bank_client_id} className="flex items-center gap-2">
                         <BankBadge name={c.bank_name} size={20} />
-                        <span className="min-w-0 flex-1 text-xs font-semibold text-tx2">
-                          {c.bank_name} · {c.holder_label ?? "Я"}
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs font-semibold text-tx2">
+                          <span className="min-w-0 truncate">
+                            {c.bank_name} · {c.holder_label ?? "Я"}
+                          </span>
+                          {/* The month is a third fact, not part of the
+                              банк · держатель pair it was hanging off. */}
                           {openingMonths.size > 1 && (
-                            <span className="font-medium text-tx4"> · {monthNameOf(c.pending_from!)}</span>
+                            <span className="flex-none rounded-md border border-brd2 px-1.5 py-[1px] text-[10.5px] font-medium text-tx4">
+                              {monthNameOf(c.pending_from!)}
+                            </span>
                           )}
                         </span>
                         <Btn
@@ -633,11 +748,41 @@ export default function Overview() {
             </div>
           )}
 
-          {feed.length === 0 && singles.length === 0 && unfilled.length === 0 && (
-            <Card className="p-4 text-center text-sm font-medium text-tx3">
-              Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
-            </Card>
+          {/* Only where it changes something: a friend's row has to be in
+              this month's feed for hiding it to mean anything. The boards
+              show their copy whenever a friend shares at all, which is right
+              there — that screen is one answer, this one is a whole month. */}
+          {friendsInFeed && (
+            <button
+              type="button"
+              data-sid="CB-01.g"
+              onClick={() => {
+                localStorage.setItem(FRIENDS_KEY, friendsOn ? "off" : "on");
+                setFriendsOn(!friendsOn);
+              }}
+              className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[12px] font-semibold transition ${
+                friendsOn ? "border-acc/40 bg-acc/10 text-accl" : "border-brd2 bg-srf2 text-tx3"
+              }`}
+            >
+              Категории друзей в ленте
+              <span className={`h-5 w-9 flex-none rounded-full p-0.5 transition ${friendsOn ? "bg-acc" : "bg-inset"}`}>
+                <span className={`block h-4 w-4 rounded-full bg-white transition ${friendsOn ? "translate-x-4" : ""}`} />
+              </span>
+            </button>
           )}
+
+          {/* Without the periods an empty feed has no known reason, so the failure
+              is the message. */}
+          {feed.length === 0 &&
+            singles.length === 0 &&
+            unfilled.length === 0 &&
+            (periodsKnown ? (
+              <Card className="p-4 text-center text-sm font-medium text-tx3">
+                Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
+              </Card>
+            ) : (
+              <ErrMsg error={periods.error} />
+            ))}
 
           <div className="space-y-1.5" data-sid="CB-01.c">
             {feed.map((it) =>
@@ -661,35 +806,13 @@ export default function Overview() {
               // rather than a chip repeating it on each row. They stay a group
               // rather than sorting into the list above, because that list is
               // «which card pays most for X» across banks, and these answer a
-              // different question.
+              // different question. Each row is one category merged across
+              // держатели of its bank — the server groups by title, since a
+              // row with no canonical has no id to group by everywhere.
               <div className="space-y-1.5 pt-1" data-sid="CB-01.e">
                 <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Свои категории банков</p>
-                {singles.map((e, i) => (
-                  <ListRow
-                    key={`s-${e.bank_client_id ?? 0}-${i}`}
-                    emoji={e.emoji || FALLBACK_EMOJI}
-                    variant="solid"
-                    onClick={() => openEntry(e)}
-                    title={
-                      <>
-                        {e.raw_title}
-                        {mechanicChip(e) && <span className="ml-1.5 align-[1px]">{mechanicChip(e)}</span>}
-                      </>
-                    }
-                    right={
-                      <span className="flex flex-none flex-col items-end gap-0.5">
-                        <span className="flex items-center gap-2">
-                          <BankBadge name={e.bank_name} size={18} />
-                          <Pct percent={e.percent} currency={e.currency_kind} className="text-base" />
-                        </span>
-                        {e.holder_label ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{e.holder_label}</span>
-          ) : (
-            <CaptionSlot />
-          )}
-                      </span>
-                    }
-                  />
+                {singles.map((g, i) => (
+                  <SingleRow key={`${g.bank_name}-${g.title}-${i}`} g={g} openEntry={openEntry} />
                 ))}
               </div>
             )}

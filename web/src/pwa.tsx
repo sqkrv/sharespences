@@ -1,7 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useRegisterSW } from "virtual:pwa-register/react";
-import { api, unwrap } from "./api/client";
 import { midMonthISO, STATUS_URL } from "./lib";
 
 // PWA glue per docs/specs/pwa.md: offline indicator, prompt-style
@@ -89,7 +87,7 @@ export function OfflineChip() {
   if (state === "online") return null;
   const serverDown = state === "server-unreachable";
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),8px)] z-40 flex justify-center">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-40 flex justify-center">
       <span className="flex items-center gap-1.5 rounded-full border border-gold/25 bg-bg/90 px-3 py-1 text-[10.5px] font-semibold text-gold backdrop-blur">
         {serverDown ? "сервер не отвечает" : "нет сети — данные из кэша"}
         {serverDown && (
@@ -183,7 +181,6 @@ export function useInstallPrompt() {
 // the service worker, which is what actually persists them. Best-effort,
 // sequential (throttled), once per session, skipped offline.
 export function usePrefetchOffline() {
-  const qc = useQueryClient();
   const ran = useRef(false);
 
   useEffect(() => {
@@ -208,32 +205,40 @@ export function usePrefetchOffline() {
           });
           if (!navigator.serviceWorker.controller) return;
         }
-        // RequireAuth fetched /auth/me BEFORE the SW controlled the page —
-        // re-fetch it through the SW or offline start hangs on the gate
-        // (docs/specs/pwa.md trap 2).
+        // Everything below goes through plain fetch, never prefetchQuery: the
+        // job here is to put bytes in the SERVICE WORKER's cache, and
+        // prefetchQuery dedupes against the same key already in flight from
+        // the screen that mounted us. Those requests were issued BEFORE the SW
+        // took control, so the dedupe returns a response the SW never saw and
+        // the entry is silently missing for the whole first session — measured
+        // on /cashback/offer-periods. /auth/me was written this way for the
+        // same reason (docs/specs/pwa.md trap 2: the gate blocks on it, and an
+        // offline start hangs).
+        //
+        // The list is what CB-01 needs to answer «какой картой
+        // платить?»: the gate, the roster (else the feed renders the first-run
+        // screen to someone who has banks), the periods behind «меню занесены
+        // не везде», the feed itself, and a lookup per category on it.
         await fetch("/api/v1/auth/me");
+        await fetch("/api/v1/bank-clients");
+        await fetch("/api/v1/cashback/offer-periods");
         const now = new Date();
         const date = midMonthISO(now.getFullYear(), now.getMonth());
-        await qc.prefetchQuery({
-          queryKey: ["overview", date],
-          queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview", { params: { query: { date } } })),
-        });
-        const ov = await qc.fetchQuery({
-          queryKey: ["overview"],
-          queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview")),
-        });
+        await fetch(`/api/v1/cashback/overview?date=${date}`);
+        // The undated URL is its own cache entry — Pos.tsx resolves the roster
+        // through it on a row tap — and its body is what names the categories.
+        const ov = (await (await fetch("/api/v1/cashback/overview")).json()) as {
+          categories?: { slug: string }[] | null;
+          base?: unknown;
+        };
         const slugs = (ov.categories ?? []).map((c) => c.slug);
         if (ov.base) slugs.push("all-purchases");
         for (const slug of slugs) {
-          await qc.prefetchQuery({
-            queryKey: ["lookup", slug],
-            queryFn: async () =>
-              unwrap(await api.GET("/api/v1/cashback/lookup", { params: { query: { category: slug } } })),
-          });
+          await fetch(`/api/v1/cashback/lookup?category=${encodeURIComponent(slug)}`);
         }
       } catch {
         // Warm-up is opportunistic; the app works without it.
       }
     })();
-  }, [qc]);
+  }, []);
 }

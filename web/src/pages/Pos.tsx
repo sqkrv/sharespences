@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, unwrap, type LookupEntry, type Schemas } from "../api/client";
+import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
 import { BackButton, BankBadge, Card, Chip, ErrMsg, Pct, Spinner } from "../components/ui";
@@ -454,9 +454,19 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
       {base.length > 0 && (
         <div className="rounded-xl border border-brd bg-srf/60 px-3 py-2.5" data-sid="CB-11.f">
           <button type="button" onClick={() => setShowBase(!showBase)} className="flex w-full items-center gap-2 text-left">
-            <span className="min-w-0 flex-1 text-xs font-semibold text-tx4">
-              Кешбэк на всё · {base.length} —{" "}
-              {base.map((e) => (e.holder_label ? `${e.bank_name} · ${e.holder_label}` : e.bank_name)).join(", ")}
+            {/* One line used to carry three meanings of «·»: a count, a
+                банк·держатель pair, and a comma-separated neighbour list.
+                Count becomes a pill, each bank its own chip, and «·» is left
+                to the pair that owns it. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-tx4">Кешбэк на всё</span>
+              <span className="rounded-md bg-inset px-1.5 text-[10.5px] font-bold text-tx3">{base.length}</span>
+              {base.map((e, i) => (
+                <span key={i} className="rounded-md border border-brd2 px-1.5 py-[1px] text-[10.5px] font-semibold text-tx4">
+                  {e.bank_name}
+                  {e.holder_label && ` · ${e.holder_label}`}
+                </span>
+              ))}
             </span>
             <span className="text-[9px] text-tx4">{showBase ? "▲" : "▼"}</span>
           </button>
@@ -500,7 +510,14 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
   // 2026-08-27). The API scopes those rows away; the screen has to respect
   // that answer instead of drawing the name it was handed.
   const named = point.data?.name;
-  const unresolved = merchant != null && merchant !== "" && named == null;
+  // …and only when the API actually answered. `point` carries retry:false, so
+  // a request that never reached the server fails instantly, and «такой точки
+  // в базе нет» would be the screen's verdict on an outage — a false negative
+  // on the one screen a checkout lands on. A link with no id at all needs no
+  // answer: nothing was ever asked.
+  const pointAnswered =
+    posID == null || point.data != null || (point.error instanceof ApiError && point.error.status === 404);
+  const unresolved = merchant != null && merchant !== "" && named == null && pointAnswered;
   const loadingPoint = posID != null && point.isPending;
   const title = named ?? `MCC ${mcc}`;
   const partnerMatch = useQuery({
@@ -543,6 +560,10 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
           </p>
         </Card>
       )}
+
+      {/* The point could not be loaded at all — say so instead of letting the
+          block above call it missing. */}
+      {point.isError && !pointAnswered && <ErrMsg error={point.error} />}
 
       <AboutPoint mcc={mcc} point={point.data} />
 
@@ -623,18 +644,31 @@ function CategoryScreen({ slug }: { slug: string }) {
               {best.holder_label && <span className="font-bold text-tx3"> · {best.holder_label}</span>}
               {best.friend_name && <span className="ml-1.5 align-[2px]"><Chip tone="friend">друг · {best.friend_name}</Chip></span>}
             </p>
-            <p className="mt-0.5 truncate text-[11.5px] font-medium text-tx3">
-              {(best.friend_name
-                ? [`попроси оплатить — @${best.friend_username}`]
-                : [
-                    cardChipsOf(best) || "любая карта",
-                    stackShort(best) || (best.kind === "super" ? "барабан" : best.kind === "special" ? `спец · «${best.raw_title}»` : ""),
-                    capShort(best),
-                    best.currency_kind === "points" ? currencyWord(best.currency_kind, best.points_label) : "",
-                  ]
-              )
-                .filter(Boolean)
-                .join(" · ")}
+            {/* ТУР 19: discrete facts as discrete chips. One «·»-joined line
+                truncated from the right, so the cap — the thing that decides
+                whether the percent survives the purchase — was the first to
+                go. Chips wrap instead, and the mechanic keeps its gold. */}
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+              {best.friend_name ? (
+                <span className="text-tx3">попроси оплатить — @{best.friend_username}</span>
+              ) : (
+                <>
+                  <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">
+                    {cardChipsOf(best) || "любая карта"}
+                  </span>
+                  {(stackShort(best) || best.kind === "super" || best.kind === "special") && (
+                    <span className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-[1px] font-bold text-gold">
+                      {stackShort(best) || (best.kind === "super" ? "барабан" : `спец · «${best.raw_title}»`)}
+                    </span>
+                  )}
+                  {capShort(best) && <span className="text-tx4">{capShort(best)}</span>}
+                  {best.currency_kind === "points" && (
+                    <span className="rounded-md bg-lilac/15 px-1.5 py-[1px] font-bold text-lilac">
+                      {currencyWord(best.currency_kind, best.points_label)}
+                    </span>
+                  )}
+                </>
+              )}
             </p>
           </div>
           <span className="flex-none text-right">
@@ -691,16 +725,28 @@ function CategoryScreen({ slug }: { slug: string }) {
                 >
                   <BankBadge name={e.bank_name} size={26} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-bold">
-                      {e.bank_name}
-                      {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
+                    {/* «·» is left to the one pair it belongs to — банк ·
+                        держатель. The state is a property of that row, so it
+                        rides the same line; the bank's own category is a
+                        thing of its own and gets its own chip. */}
+                    <p className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold">
+                      <span className="min-w-0 truncate">
+                        {e.bank_name}
+                        {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
+                      </span>
+                      <span className="flex flex-none items-center gap-1 text-[10.5px]">
+                        <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
+                        <span className={`font-bold ${st.tone}`}>{st.word}</span>
+                      </span>
                     </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
-                      <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
-                      <span className={`font-bold ${st.tone}`}>{st.word}</span>
-                      {e.raw_title && <span className="text-tx4">«{e.raw_title}»</span>}
-                      {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
-                    </p>
+                    {(e.raw_title || e.friend_name) && (
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+                        {e.raw_title && (
+                          <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">«{e.raw_title}»</span>
+                        )}
+                        {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
+                      </p>
+                    )}
                   </div>
                   <Pct percent={e.percent} currency={e.currency_kind} className="text-[15px]" />
                   {CHEVRON}

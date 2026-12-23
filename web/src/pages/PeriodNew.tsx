@@ -500,7 +500,7 @@ function RecognizeReview({
       }
       const offersDone = { ...(s.offersDone ?? {}) };
       for (const row of s.rows ?? []) {
-        if (offersDone[row.key] != null || !row.title.trim()) continue;
+        if (offersDone[row.key] != null || row.bankCategoryID == null) continue;
         const offer = unwrap(
           await api.POST("/api/v1/cashback/category-offers", {
             body: {
@@ -510,7 +510,7 @@ function RecognizeReview({
               ...(row.cap.trim() ? { cap_value: row.cap.trim() } : {}),
               ...(row.subtitle.trim() ? { notes: row.subtitle.trim() } : {}),
               kind: row.kind,
-              ...(row.bankCategoryID != null ? { bank_category_id: row.bankCategoryID } : {}),
+              bank_category_id: row.bankCategoryID,
               ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
             },
           }),
@@ -537,8 +537,12 @@ function RecognizeReview({
     onSuccess: onCommitted,
   });
 
+  const titledCount = rows.filter((r) => r.title.trim()).length;
   const pickedCount = rows.filter((r) => r.picked).length;
-  const committable = rows.some((r) => r.title.trim() !== "");
+  // A row without a catalog row cannot be recorded at all (00039), so the
+  // button waits for the last one rather than failing halfway through a
+  // commit that has already written the rows before it.
+  const committable = rows.some((r) => r.bankCategoryID != null) && rows.every((r) => r.title.trim() === "" || r.bankCategoryID != null);
   const partial = state.createdID != null;
 
   return (
@@ -678,14 +682,41 @@ function RecognizeReview({
                 className="h-5 w-5 flex-none accent-[var(--t-acc)]"
                 aria-label="выбрана в банке"
               />
-              <Input
-                value={row.title}
-                placeholder="Название как в банке"
-                // A new title invalidates the old title's mapping — the user
-                // re-picks if they still want one.
-                onChange={(e) => patchRow(row.key, { title: e.target.value, bankCategoryID: null, canonicalID: null, mappedTitle: null })}
-                className="min-w-0 flex-1 !px-2.5 !py-1.5 text-[13px]"
-              />
+              {/* The row IS its catalog row since 00039: a free-typed title
+                  was a second vocabulary for the same thing, and one no MCC
+                  board could answer for. A title read off a screenshot that
+                  matched nothing shows here as «не в каталоге» until it is
+                  picked or added. */}
+              <div className="min-w-0 flex-1">
+                {client ? (
+                  <CategoryPicker
+                    bankID={client.bank_id}
+                    bankName={client.bank_name ?? ""}
+                    periodID={state.createdID ?? undefined}
+                    suggestTitle={row.title}
+                    value={
+                      row.bankCategoryID != null
+                        ? {
+                            bankCategoryID: row.bankCategoryID,
+                            title: row.mappedTitle ?? row.title,
+                            canonicalID: row.canonicalID,
+                            kind: row.kind,
+                            ...mappingOf(row),
+                          }
+                        : null
+                    }
+                    onChange={(v: PickedCategory) =>
+                      patchRow(row.key, {
+                        bankCategoryID: v.bankCategoryID ?? null,
+                        canonicalID: v.canonicalID ?? null,
+                        title: v.title,
+                        mappedTitle: v.title,
+                        ...(row.kind === "regular" && v.kind && v.kind !== "regular" ? { kind: v.kind } : {}),
+                      })
+                    }
+                  />
+                ) : null}
+              </div>
               <div className="relative w-[64px] flex-none">
                 <Input
                   inputMode="decimal"
@@ -743,33 +774,6 @@ function RecognizeReview({
 
             <div className="mt-2 flex items-center gap-2">
               {row.kind !== "regular" && <Badge tone="amber">{row.kind === "super" ? "барабан" : "спец"}</Badge>}
-              <div className="min-w-0 flex-1">
-                {client ? (
-                  <CategoryPicker
-                    bankID={client.bank_id}
-                    bankName={client.bank_name ?? ""}
-                    value={
-                      row.bankCategoryID != null || row.canonicalID != null
-                        ? {
-                            bankCategoryID: row.bankCategoryID ?? undefined,
-                            title: row.mappedTitle ?? row.title,
-                            canonicalID: row.canonicalID,
-                            kind: row.kind,
-                            ...mappingOf(row),
-                          }
-                        : null
-                    }
-                    onChange={(v: PickedCategory) =>
-                      patchRow(row.key, {
-                        bankCategoryID: v.bankCategoryID ?? null,
-                        canonicalID: v.canonicalID ?? null,
-                        mappedTitle: v.title,
-                        ...(row.kind === "regular" && v.kind && v.kind !== "regular" ? { kind: v.kind } : {}),
-                      })
-                    }
-                  />
-                ) : null}
-              </div>
               <div className="relative w-[86px] flex-none">
                 <Input
                   inputMode="numeric"
@@ -826,7 +830,7 @@ function RecognizeReview({
             ? "Сохранение…"
             : partial
               ? "Продолжить сохранение"
-              : `Создать период · ${rows.filter((r) => r.title.trim()).length} категорий, ${pickedCount} выбрано`}
+              : `Создать период · ${titledCount} ${plural(titledCount, "категория", "категории", "категорий")}, ${pickedCount} выбрано`}
         </Btn>
         <p className="mt-1.5 text-center text-[10.5px] font-medium text-tx4">
           {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) приложатся к периоду. ` : ""}

@@ -202,6 +202,7 @@ type gen struct {
 	banks    map[string]int32              // name → bank id
 	tiers    map[string]map[string]tierRef // bank → tier name → tier
 	catalog  map[string][]db.ListBankCategoriesRow
+	custom   map[string]int64 // «bank|normalized title» → catalog row invented below
 	clients  map[string]int64 // "bank|label" → bank_client id
 	tierOf   map[int64]tierRef
 	bankOf   map[int64]string
@@ -236,6 +237,7 @@ func (g *gen) loadReference(ctx context.Context) error {
 	g.banks = map[string]int32{}
 	g.tiers = map[string]map[string]tierRef{}
 	g.catalog = map[string][]db.ListBankCategoriesRow{}
+	g.custom = map[string]int64{}
 	g.clients = map[string]int64{}
 	g.tierOf = map[int64]tierRef{}
 	g.bankOf = map[int64]string{}
@@ -433,8 +435,12 @@ func (g *gen) fillOnePeriod(ctx context.Context, clientID int64, bank string, st
 	if bank == "Альфа-Банк" && g.rng.Intn(100) < 70 {
 		pct := decimal.NewFromInt(int64(3 + g.rng.Intn(8)))
 		title := barabanTitles[g.rng.Intn(len(barabanTitles))]
+		bcID, err := g.catalogRow(ctx, bank, title, nil)
+		if err != nil {
+			return err
+		}
 		offer, err := g.svc.CreateCategoryOffer(ctx, g.userID, period.ID, title,
-			nil, &pct, cashback.OfferSuper, strPtr("барабан суперкэшбека"), nil, nil)
+			nil, &pct, cashback.OfferSuper, strPtr("барабан суперкэшбека"), &bcID, nil)
 		if err != nil {
 			return fmt.Errorf("баран %q: %w", title, err)
 		}
@@ -503,6 +509,28 @@ func (g *gen) slotsFor(clientID int64, bank string) int32 {
 // the base «все покупки» row when it exists, plus a rotating sample. The
 // sample is seeded by month so consecutive months differ but a re-run of the
 // same month would produce the same menu.
+// catalogRow answers with the bank's catalog row for a title, inventing a
+// private one when neither the seed nor an earlier call has it. Every menu
+// row cites a catalog row since 00039, and the generator stands in for a
+// user who would have added it through the picker.
+func (g *gen) catalogRow(ctx context.Context, bank, title string, canonicalID *int64) (int64, error) {
+	key := bank + "|" + cashback.NormalizeTitle(title)
+	if id, ok := g.custom[key]; ok {
+		return id, nil
+	}
+	for _, r := range g.catalog[bank] {
+		if cashback.NormalizeTitle(r.Title) == cashback.NormalizeTitle(title) {
+			return r.ID, nil
+		}
+	}
+	bc, err := g.svc.CreateBankCategory(ctx, g.userID, g.banks[bank], title, canonicalID, cashback.OfferRegular, nil)
+	if err != nil {
+		return 0, fmt.Errorf("catalog row %q: %w", title, err)
+	}
+	g.custom[key] = bc.ID
+	return bc.ID, nil
+}
+
 func (g *gen) pickMenu(bank string, month time.Time) []db.ListBankCategoriesRow {
 	all := g.catalog[bank]
 	if len(all) == 0 {

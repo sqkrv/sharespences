@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { attachmentURL } from "../api/client";
 
@@ -53,11 +53,16 @@ export function Lightbox({
   ids,
   startIndex = 0,
   alt = "скриншот",
+  actions,
   onClose,
 }: {
   ids: string[];
   startIndex?: number;
   alt?: string;
+  // Owning controls for what is on screen — «+ скрин» and «убрать» live
+  // here since the CB-03 strip became a chip (16a: «+» живёт внутри»). The
+  // index is passed so «убрать» knows which one is showing.
+  actions?: (index: number) => ReactNode;
   onClose: () => void;
 }) {
   const [i, setI] = useState(() =>
@@ -284,9 +289,12 @@ export function Lightbox({
       aria-modal="true"
       aria-label="Просмотр скриншота"
     >
-      <div className="flex flex-none items-center justify-between px-3 pt-[max(env(safe-area-inset-top),10px)] pb-2">
-        <span className="text-[12px] font-semibold text-white/60">
-          {many ? `${i + 1} из ${ids.length}` : ""}
+      <div className="flex flex-none items-center justify-between px-3 pt-[calc(env(safe-area-inset-top)+10px)] pb-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="text-[12px] font-semibold text-white/60">
+            {many ? `${i + 1} из ${ids.length}` : ""}
+          </span>
+          {actions?.(i)}
         </span>
         <button
           type="button"

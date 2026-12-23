@@ -76,10 +76,11 @@ func httpErr(err error) error {
 		errors.Is(err, ErrAlreadySelected),
 		errors.Is(err, ErrPeriodOverlap):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, ErrBankCategoryExists):
+	case errors.Is(err, ErrBankCategoryExists), errors.Is(err, ErrBankCategoryInUse):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrOutsidePeriod), errors.Is(err, ErrInvalidPeriod),
-		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages):
+		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages),
+		errors.Is(err, ErrInvalidEmoji), errors.Is(err, ErrBankCategoryRequired):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, ErrRecognitionBusy):
 		return huma.Error409Conflict(err.Error())
@@ -165,7 +166,7 @@ func offerPeriodDTO(p db.OfferPeriod) OfferPeriodDTO {
 type categoryOfferBody struct {
 	RawTitle            string  `json:"raw_title" minLength:"1"`
 	CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-	BankCategoryID      *int64  `json:"bank_category_id,omitempty"`
+	BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
 	Percent             *string `json:"percent,omitempty"`
 	Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 	Notes               *string `json:"notes,omitempty"`
@@ -177,7 +178,7 @@ type CategoryOfferDTO struct {
 	OfferPeriodID       int64      `json:"offer_period_id"`
 	RawTitle            string     `json:"raw_title"`
 	CanonicalCategoryID *int64     `json:"canonical_category_id,omitempty"`
-	BankCategoryID      *int64     `json:"bank_category_id,omitempty"`
+	BankCategoryID      int64      `json:"bank_category_id"`
 	Percent             *string    `json:"percent,omitempty"`
 	Kind                string     `json:"kind"`
 	Notes               *string    `json:"notes,omitempty"`
@@ -294,6 +295,47 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		FriendName: e.FriendName, FriendUsername: e.FriendUsername,
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
 	}
+}
+
+// writtenBankCategoryDTO renders a row the caller just created or edited,
+// resolving the canonical's title/slug/emoji the way the list endpoint does
+// so the SPA can use the fresh row without refetching the catalog.
+func writtenBankCategoryDTO(ctx context.Context, s *Service, bc db.BankCategory) BankCategoryDTO {
+	out := BankCategoryDTO{
+		ID: bc.ID, BankID: bc.BankID, Title: bc.Title,
+		CanonicalCategoryID: bc.CanonicalCategoryID,
+		Kind:                string(bc.Kind), Emoji: bc.Emoji, IsCustom: bc.IsCustom,
+	}
+	if bc.CanonicalCategoryID == nil {
+		return out
+	}
+	cats, err := s.Q.ListCanonicalCategories(ctx)
+	if err != nil {
+		return out
+	}
+	for _, c := range cats {
+		if c.ID == *bc.CanonicalCategoryID {
+			out.CanonicalSlug, out.CanonicalTitleRu = &c.Slug, &c.TitleRu
+			if out.Emoji == nil {
+				out.Emoji = c.Emoji
+			}
+			break
+		}
+	}
+	return out
+}
+
+// OverviewSingleDTO is one CB-01.e row: a category with no canonical, so
+// nothing across banks compares with it — the bank's own services and the
+// caller's own catalog rows. Merged per bank across держатели, which is why
+// the members travel with the row: there is no lookup endpoint to expand a
+// category that has no canonical slug.
+type OverviewSingleDTO struct {
+	Title         string              `json:"title"`
+	Emoji         string              `json:"emoji,omitempty"`
+	BankName      string              `json:"bank_name"`
+	Ranked        []LookupEntryDTO    `json:"ranked,omitempty" doc:"selected rows for this category, ranked — the first is the row's headline"`
+	AvailableRows []AvailableEntryDTO `json:"available_rows,omitempty" doc:"rows still pickable here; the headline (dashed) when nothing is selected, the rest inside the expansion"`
 }
 
 // AvailableEntryDTO is one S3b «Можно выбрать» row: an offered-but-unselected
@@ -770,27 +812,38 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpErr(err)
 		}
-		out := BankCategoryDTO{
-			ID: bc.ID, BankID: bc.BankID, Title: bc.Title,
-			CanonicalCategoryID: bc.CanonicalCategoryID,
-			Kind:                string(bc.Kind), Emoji: bc.Emoji, IsCustom: bc.IsCustom,
+		return &struct{ Body BankCategoryDTO }{writtenBankCategoryDTO(ctx, s, bc)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-update", Method: http.MethodPatch,
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "Edit one of your own custom catalog rows", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		ID   int64 `path:"id"`
+		Body struct {
+			Title               string  `json:"title" minLength:"1"`
+			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty" doc:"absent clears the mapping — the whole form is sent every time"`
+			Emoji               *string `json:"emoji,omitempty" doc:"one emoji; absent or blank clears the icon"`
 		}
-		// Resolve the canonical's title/slug/emoji like the list does, so
-		// the SPA can use the fresh row without refetching.
-		if bc.CanonicalCategoryID != nil {
-			if cats, err := s.Q.ListCanonicalCategories(ctx); err == nil {
-				for _, c := range cats {
-					if c.ID == *bc.CanonicalCategoryID {
-						out.CanonicalSlug, out.CanonicalTitleRu = &c.Slug, &c.TitleRu
-						if out.Emoji == nil {
-							out.Emoji = c.Emoji
-						}
-						break
-					}
-				}
-			}
+	}) (*struct{ Body BankCategoryDTO }, error) {
+		bc, err := s.UpdateBankCategory(ctx, auth.UserID(ctx), in.ID, in.Body.Title, in.Body.CanonicalCategoryID, in.Body.Emoji)
+		if err != nil {
+			return nil, httpErr(err)
 		}
-		return &struct{ Body BankCategoryDTO }{out}, nil
+		return &struct{ Body BankCategoryDTO }{writtenBankCategoryDTO(ctx, s, bc)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-delete", Method: http.MethodDelete,
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "Delete one of your own custom catalog rows", Tags: []string{"cashback"},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *struct {
+		ID int64 `path:"id"`
+	}) (*struct{}, error) {
+		if err := s.DeleteBankCategory(ctx, auth.UserID(ctx), in.ID); err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{}{}, nil
 	})
 
 	// --- offer periods ---
@@ -970,7 +1023,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			OfferPeriodID       int64   `json:"offer_period_id"`
 			RawTitle            string  `json:"raw_title" minLength:"1"`
 			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-			BankCategoryID      *int64  `json:"bank_category_id,omitempty"`
+			BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
 			Percent             *string `json:"percent,omitempty"`
 			Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 			Notes               *string `json:"notes,omitempty"`
@@ -989,7 +1042,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
@@ -1020,7 +1073,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
@@ -1217,7 +1270,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Date              string                `json:"date"`
 			Categories        []OverviewCategoryDTO `json:"categories"`
 			Base              *OverviewBaseDTO      `json:"base,omitempty"`
-			SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
+			SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
 			Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
 			Clients           []OverviewClientDTO   `json:"clients"`
 			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
@@ -1239,7 +1292,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				Date              string                `json:"date"`
 				Categories        []OverviewCategoryDTO `json:"categories"`
 				Base              *OverviewBaseDTO      `json:"base,omitempty"`
-				SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" doc:"the bank's own rows: selected menu rows with no canonical category, so nothing across banks compares with them"`
+				SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
 				Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
 				Clients           []OverviewClientDTO   `json:"clients"`
 				SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
@@ -1264,8 +1317,15 @@ func RegisterHTTP(api huma.API, s *Service) {
 				BankStack:       bankStackDTO(g.BankStack),
 			}
 		}
-		for _, e := range res.SingleBank {
-			out.Body.SingleBank = append(out.Body.SingleBank, lookupEntryDTO(e))
+		for _, g := range res.SingleBank {
+			row := OverviewSingleDTO{Title: g.Title, Emoji: g.Emoji, BankName: g.BankName}
+			for _, e := range g.Ranked {
+				row.Ranked = append(row.Ranked, lookupEntryDTO(e))
+			}
+			for _, a := range g.AvailableRows {
+				row.AvailableRows = append(row.AvailableRows, availableEntryDTO(a))
+			}
+			out.Body.SingleBank = append(out.Body.SingleBank, row)
 		}
 		for _, p := range res.Partners {
 			out.Body.Partners = append(out.Body.Partners, PartnerFeedDTO{

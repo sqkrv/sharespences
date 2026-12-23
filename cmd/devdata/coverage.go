@@ -473,8 +473,12 @@ func (g *gen) fillEdgePeriod(ctx context.Context, last time.Time) error {
 		}
 		if period != nil {
 			for _, e := range edge {
+				bcID, err := g.catalogRow(ctx, "Альфа-Банк", e.title, nil)
+				if err != nil {
+					return err
+				}
 				if _, err := g.svc.CreateCategoryOffer(ctx, g.userID, *period, e.title,
-					nil, e.pct, e.kind, e.notes, nil, e.cap); err != nil {
+					nil, e.pct, e.kind, e.notes, &bcID, e.cap); err != nil {
 					return fmt.Errorf("edge offer %q: %w", e.title, err)
 				}
 				g.counters.offers++

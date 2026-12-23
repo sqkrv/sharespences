@@ -1150,3 +1150,43 @@ func TestPendingMenu(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeEmoji(t *testing.T) {
+	ok := []struct{ in, want string }{
+		{"☕", "☕"},       // single BMP pictograph
+		{"🍕", "🍕"},       // astral plane
+		{" 🛒 ", "🛒"},     // surrounding space is trimmed
+		{"❤️", "❤️"},     // pictograph + variation selector
+		{"👩🏽‍🚀", "👩🏽‍🚀"}, // ZWJ sequence with a skin-tone modifier
+		{"🇷🇺", "🇷🇺"},     // two regional indicators = one flag
+		{"1️⃣", "1️⃣"},   // keycap: a digit is allowed only under U+20E3
+	}
+	for _, c := range ok {
+		got, err := NormalizeEmoji(c.in)
+		if err != nil {
+			t.Errorf("NormalizeEmoji(%q) = error %v, want %q", c.in, err, c.want)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("NormalizeEmoji(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	bad := []string{
+		"123",    // the reported case: digits are not an icon
+		"1",      // a bare digit, without the keycap that would license it
+		"abc",    // latin
+		"Кофе",   // cyrillic
+		"+",      // math symbol, not a pictograph
+		".",      // punctuation
+		"☕☕",     // two emoji: the field holds one
+		"☕x",     // a pictograph does not license the rest of the string
+		"🏻",      // a skin-tone modifier alone is not an emoji
+		"\u200d", // ZWJ alone
+		"   ",    // whitespace only — the caller clears the emoji instead
+	}
+	for _, in := range bad {
+		if got, err := NormalizeEmoji(in); err == nil {
+			t.Errorf("NormalizeEmoji(%q) = %q, want ErrInvalidEmoji", in, got)
+		}
+	}
+}

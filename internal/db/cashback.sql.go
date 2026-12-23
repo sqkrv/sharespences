@@ -45,6 +45,19 @@ func (q *Queries) AttachToPartnerOffer(ctx context.Context, arg AttachToPartnerO
 	return err
 }
 
+const countOffersUsingBankCategory = `-- name: CountOffersUsingBankCategory :one
+select count(*)
+from category_offer
+where bank_category_id = $1
+`
+
+func (q *Queries) CountOffersUsingBankCategory(ctx context.Context, bankCategoryID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countOffersUsingBankCategory, bankCategoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRegularSelectionsInPeriod = `-- name: CountRegularSelectionsInPeriod :one
 select count(*)
 from selection s
@@ -79,6 +92,36 @@ type CountVisibleBankCategoriesWithTitleParams struct {
 // can see.
 func (q *Queries) CountVisibleBankCategoriesWithTitle(ctx context.Context, arg CountVisibleBankCategoriesWithTitleParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countVisibleBankCategoriesWithTitle, arg.BankID, arg.Title, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countVisibleBankCategoriesWithTitleExcept = `-- name: CountVisibleBankCategoriesWithTitleExcept :one
+select count(*)
+from bank_category
+where bank_id = $1
+  and title = $2
+  and id <> $3
+  and (created_by is null or created_by = $4::uuid)
+`
+
+type CountVisibleBankCategoriesWithTitleExceptParams struct {
+	BankID   int32
+	Title    string
+	ExceptID int64
+	UserID   uuid.UUID
+}
+
+// Same visibility rule as the count above, minus the row being renamed —
+// an edit that keeps the title must not collide with itself.
+func (q *Queries) CountVisibleBankCategoriesWithTitleExcept(ctx context.Context, arg CountVisibleBankCategoriesWithTitleExceptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisibleBankCategoriesWithTitleExcept,
+		arg.BankID,
+		arg.Title,
+		arg.ExceptID,
+		arg.UserID,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -137,7 +180,7 @@ type CreateCategoryOfferParams struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 }
 
@@ -336,6 +379,27 @@ where offer_period_id = $1
 func (q *Queries) DeleteOfferPeriodAttachments(ctx context.Context, offerPeriodID int64) error {
 	_, err := q.db.Exec(ctx, deleteOfferPeriodAttachments, offerPeriodID)
 	return err
+}
+
+const deleteOwnBankCategory = `-- name: DeleteOwnBankCategory :execrows
+delete
+from bank_category
+where id = $1
+  and is_custom
+  and created_by = $2::uuid
+`
+
+type DeleteOwnBankCategoryParams struct {
+	ID     int64
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteOwnBankCategory(ctx context.Context, arg DeleteOwnBankCategoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOwnBankCategory, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePartnerOfferAttachments = `-- name: DeletePartnerOfferAttachments :exec
@@ -586,7 +650,7 @@ type GetOfferWithContextForUserRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	Notes                 *string
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	CapValue              *decimal.Decimal
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1029,6 +1093,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,
@@ -1065,7 +1133,7 @@ type ListOffersForClientsRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1075,6 +1143,7 @@ type ListOffersForClientsRow struct {
 	BankID                int32
 	BankName              string
 	BankCategoryEmoji     *string
+	BankCategoryTitle     *string
 	CanonicalEmoji        *string
 	CapValue              *decimal.Decimal
 	TierCapScope          NullCashbackCapScope
@@ -1120,6 +1189,7 @@ func (q *Queries) ListOffersForClients(ctx context.Context, clientIds []int64) (
 			&i.BankID,
 			&i.BankName,
 			&i.BankCategoryEmoji,
+			&i.BankCategoryTitle,
 			&i.CanonicalEmoji,
 			&i.CapValue,
 			&i.TierCapScope,
@@ -1158,7 +1228,7 @@ type ListOffersForPeriodRow struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 	SelectionID         *int64
 	SelectedAt          *time.Time
@@ -1464,6 +1534,10 @@ select co.id                     as category_offer_id,
        -- The row's icon (9a/12a): its catalog row's emoji, else the
        -- canonical's — resolved here so every reader shows the same icon.
        bc.emoji                  as bank_category_emoji,
+       -- The catalog row's CURRENT title: canonical-less rows group by it
+       -- (CB-01.e), so renaming a custom category moves its whole group
+       -- instead of splitting the months entered under the old name.
+       bc.title                  as bank_category_title,
        cc.emoji                  as canonical_emoji,
        pt.cap_value,
        pt.cap_scope              as tier_cap_scope,
@@ -1505,7 +1579,7 @@ type ListUserOffersRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
-	BankCategoryID        *int64
+	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
 	PeriodStart           time.Time
@@ -1515,6 +1589,7 @@ type ListUserOffersRow struct {
 	BankID                int32
 	BankName              string
 	BankCategoryEmoji     *string
+	BankCategoryTitle     *string
 	CanonicalEmoji        *string
 	CapValue              *decimal.Decimal
 	TierCapScope          NullCashbackCapScope
@@ -1558,6 +1633,7 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 			&i.BankID,
 			&i.BankName,
 			&i.BankCategoryEmoji,
+			&i.BankCategoryTitle,
 			&i.CanonicalEmoji,
 			&i.CapValue,
 			&i.TierCapScope,
@@ -1655,7 +1731,7 @@ type UpdateCategoryOfferForUserParams struct {
 	Percent             *decimal.Decimal
 	Kind                CashbackOfferKind
 	Notes               *string
-	BankCategoryID      *int64
+	BankCategoryID      int64
 	CapValue            *decimal.Decimal
 }
 
@@ -1682,6 +1758,69 @@ func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCate
 		&i.Notes,
 		&i.BankCategoryID,
 		&i.CapValue,
+	)
+	return i, err
+}
+
+const updateOwnBankCategory = `-- name: UpdateOwnBankCategory :one
+with prev as (select own.id, own.canonical_category_id
+              from bank_category own
+              where own.id = $4
+                and own.is_custom
+                and own.created_by = $5::uuid),
+     followed as (
+         update category_offer co
+             set canonical_category_id = $2
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
+set title                 = $1,
+    canonical_category_id = $2,
+    emoji                 = $3
+where bc.id = $4
+  and bc.is_custom
+  and bc.created_by = $5::uuid
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
+`
+
+type UpdateOwnBankCategoryParams struct {
+	Title               string
+	CanonicalCategoryID *int64
+	Emoji               *string
+	ID                  int64
+	UserID              uuid.UUID
+}
+
+// Editing and deleting reach only the caller's OWN custom rows: `is_custom`
+// keeps the seed out (it would be reverted on the next deploy anyway) and
+// `created_by` keeps one account out of another's catalog. A row that a
+// recorded menu cites cannot be deleted: category_offer.bank_category_id is
+// ON DELETE RESTRICT since 00039.
+//
+// Recorded menus follow a remap: every read path keys on the offer's own
+// canonical, a copy of this row's. An offer mapped by hand to something else
+// keeps its mapping.
+func (q *Queries) UpdateOwnBankCategory(ctx context.Context, arg UpdateOwnBankCategoryParams) (BankCategory, error) {
+	row := q.db.QueryRow(ctx, updateOwnBankCategory,
+		arg.Title,
+		arg.CanonicalCategoryID,
+		arg.Emoji,
+		arg.ID,
+		arg.UserID,
+	)
+	var i BankCategory
+	err := row.Scan(
+		&i.ID,
+		&i.BankID,
+		&i.Title,
+		&i.CanonicalCategoryID,
+		&i.Kind,
+		&i.Emoji,
+		&i.IsCustom,
+		&i.Active,
+		&i.CreatedBy,
 	)
 	return i, err
 }
