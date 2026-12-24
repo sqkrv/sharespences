@@ -1382,9 +1382,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	}
 	sort.SliceStable(res.Categories, func(i, j int) bool {
 		a, b := winnerOf(res.Categories[i]), winnerOf(res.Categories[j])
-		ca := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[a.CurrencyKind]
-		cb := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[b.CurrencyKind]
-		if ca != cb {
+		if ca, cb := currencyOrder(a.CurrencyKind), currencyOrder(b.CurrencyKind); ca != cb {
 			return ca < cb
 		}
 		if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
@@ -1462,9 +1460,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	// Same order as the category list: rubles before points, then percent.
 	sort.SliceStable(res.SingleBank, func(i, j int) bool {
 		a, b := res.SingleBank[i].headline(), res.SingleBank[j].headline()
-		ca := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[a.CurrencyKind]
-		cb := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[b.CurrencyKind]
-		if ca != cb {
+		if ca, cb := currencyOrder(a.CurrencyKind), currencyOrder(b.CurrencyKind); ca != cb {
 			return ca < cb
 		}
 		if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
@@ -1518,9 +1514,9 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			firstClientOfBank[c.BankID] = c.ID
 		}
 	}
-	// Programs by bank: the ритуал date belongs to the bank's program, not to
-	// the client's tier, so a client with no tier set still gets its «выбор с
-	// 25-го» and its unfilled-menu mark (CB-09.b).
+	// Programs by bank: the currency, the rules and the ритуал date belong to
+	// the bank's program, not to the client's tier, so a client with no tier
+	// set still gets them, «выбор с 25-го» and its unfilled-menu mark (CB-09.b).
 	programs, err := s.Q.ListPrograms(ctx)
 	if err != nil {
 		return OverviewResult{}, err
@@ -1563,18 +1559,14 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			oc.CapScope = CapScope(tier.CapScope)
 			oc.CapPerCat = tier.CapPerCategory
 			oc.MaxCategories = tier.MaxCategories
-			program, err := s.Q.GetProgram(ctx, tier.ProgramID)
-			if err != nil {
-				return OverviewResult{}, err
-			}
+		}
+		if program, ok := programByBank[client.BankID]; ok {
 			oc.CurrencyKind = CurrencyKind(program.CurrencyKind)
 			if program.PointsLabel != nil {
 				oc.PointsLabel = *program.PointsLabel
 			}
 			oc.MidPeriodAdd = string(program.MidPeriodAdd)
 			oc.Activation = string(program.Activation)
-		}
-		if program, ok := programByBank[client.BankID]; ok {
 			oc.SelectionOpensDay = program.SelectionOpensDay
 			if program.SelectionOpensDay != nil &&
 				(res.SelectionOpensDay == nil || *program.SelectionOpensDay < *res.SelectionOpensDay) {

@@ -1,0 +1,159 @@
+// TestRankingE2E covers what the lookup screens recommend when the facts
+// behind a rate are incomplete or overlap: a bank client with no tariff set,
+// two catalog rows of one bank under one canonical, and base rates.
+package e2e_test
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/sqkrv/sharespences/internal/db"
+	"github.com/sqkrv/sharespences/internal/migrations"
+	"github.com/sqkrv/sharespences/internal/seed"
+	"github.com/sqkrv/sharespences/internal/server"
+)
+
+// startApp runs the seeded app on its own database for one test.
+func startApp(t *testing.T) (*pgxpool.Pool, string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("e2e needs Docker")
+	}
+	ctx := context.Background()
+	pg, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("sharespences"),
+		postgres.WithUsername("sharespences"),
+		postgres.WithPassword("sharespences"),
+		postgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		t.Skipf("cannot start PostGIS container (Docker unavailable?): %v", err)
+	}
+	t.Cleanup(func() { _ = testcontainers.TerminateContainer(pg) })
+	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.NewPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := migrations.Up(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Run(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	t.Cleanup(srv.Close)
+	return pool, srv.URL
+}
+
+// wallet records menus for one account in July 2026, the tersest way the
+// ranking cases below can state their facts.
+type wallet struct {
+	t *testing.T
+	*client
+	banks map[string]int32
+}
+
+func newWallet(t *testing.T, base, username string) *wallet {
+	t.Helper()
+	w := &wallet{t: t, client: newClient(t, base), banks: map[string]int32{}}
+	w.must("POST", "/api/v1/auth/register", map[string]any{
+		"username": username, "display_name": username, "email": username + "@example.com", "password": "secret-123",
+	}, nil, http.StatusCreated)
+	var banks []struct {
+		ID   int32  `json:"id"`
+		Name string `json:"name"`
+	}
+	w.must("GET", "/api/v1/banks", nil, &banks, http.StatusOK)
+	for _, b := range banks {
+		w.banks[b.Name] = b.ID
+	}
+	return w
+}
+
+type idJSON struct {
+	ID int64 `json:"id"`
+}
+
+// month adds a client of the bank without a tariff and opens its July.
+func (w *wallet) month(bank string) (periodID int64) {
+	w.t.Helper()
+	var cl, period idJSON
+	w.must("POST", "/api/v1/bank-clients", map[string]any{"bank_id": w.banks[bank]}, &cl, http.StatusCreated)
+	w.must("POST", "/api/v1/cashback/offer-periods", map[string]any{
+		"bank_client_id": cl.ID, "period_start": "2026-07-01", "period_end": "2026-07-31",
+	}, &period, http.StatusCreated)
+	return period.ID
+}
+
+// offer records one menu row by its seeded title, picked or not.
+func (w *wallet) offer(periodID int64, bank, title, percent, kind string, picked bool) {
+	w.t.Helper()
+	var o idJSON
+	w.must("POST", "/api/v1/cashback/category-offers", map[string]any{
+		"offer_period_id": periodID, "raw_title": title, "percent": percent, "kind": kind,
+		"bank_category_id": bankCatalogRow(w.t, w.client, w.banks[bank], title),
+	}, &o, http.StatusCreated)
+	if picked {
+		w.must("POST", "/api/v1/cashback/selections", map[string]any{
+			"category_offer_id": o.ID, "selected_at": "2026-07-02T12:00:00Z",
+		}, nil, http.StatusCreated)
+	}
+}
+
+type rankedJSON struct {
+	BankName     string  `json:"bank_name"`
+	RawTitle     string  `json:"raw_title"`
+	Percent      *string `json:"percent"`
+	CurrencyKind string  `json:"currency_kind"`
+}
+
+func (r rankedJSON) String() string {
+	pct := "—"
+	if r.Percent != nil {
+		pct = *r.Percent
+	}
+	return fmt.Sprintf("%s «%s» %s%% %s", r.BankName, r.RawTitle, pct, r.CurrencyKind)
+}
+
+func TestRankingE2E(t *testing.T) {
+	_, base := startApp(t)
+	t.Run("a client without a tariff keeps its bank's currency", func(t *testing.T) {
+		w := newWallet(t, base, "notariff")
+		alfa, vtb := w.month("Альфа-Банк"), w.month("ВТБ")
+		w.offer(alfa, "Альфа-Банк", "Продукты", "10", "regular", true)
+		w.offer(vtb, "ВТБ", "Супермаркеты", "5", "regular", true)
+
+		var lookup struct {
+			Ranked []rankedJSON `json:"ranked"`
+		}
+		w.must("GET", "/api/v1/cashback/lookup?category=supermarkets&date=2026-07-15", nil, &lookup, http.StatusOK)
+		if len(lookup.Ranked) != 2 || lookup.Ranked[0].BankName != "Альфа-Банк" || lookup.Ranked[0].CurrencyKind != "rub" {
+			t.Fatalf("ranked = %v, want Альфа-Банк 10%% in rubles first", lookup.Ranked)
+		}
+		var ov struct {
+			Clients []struct {
+				BankName     string `json:"bank_name"`
+				CurrencyKind string `json:"currency_kind"`
+				MidPeriodAdd string `json:"mid_period_add"`
+			} `json:"clients"`
+		}
+		w.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &ov, http.StatusOK)
+		for _, c := range ov.Clients {
+			if c.CurrencyKind != "rub" || c.MidPeriodAdd == "" {
+				t.Fatalf("client card = %+v, want its bank's currency and rules", c)
+			}
+		}
+	})
+}

@@ -24,9 +24,9 @@ type CurrencyKind string
 const (
 	CurrencyRub    CurrencyKind = "rub"
 	CurrencyPoints CurrencyKind = "points"
-	// CurrencyUnknown marks bank clients without a resolvable program (no
-	// tier set). Never compared with anything; listed as its own last group
-	// in lookups.
+	// CurrencyUnknown marks a rate whose currency nobody stated: a bank with
+	// no program, a партнёрка entered without one. Never compared with
+	// anything; listed as its own last group in lookups.
 	CurrencyUnknown CurrencyKind = "unknown"
 )
 
@@ -519,16 +519,6 @@ func verdictOrder(v AvailabilityVerdict) int {
 // last, bank name, client label).
 func RankAvailable(entries []AvailableEntry) []AvailableEntry {
 	out := append([]AvailableEntry(nil), entries...)
-	currencyOrder := func(k CurrencyKind) int {
-		switch k {
-		case CurrencyRub:
-			return 0
-		case CurrencyPoints:
-			return 1
-		default:
-			return 2
-		}
-	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if va, vb := verdictOrder(a.Verdict), verdictOrder(b.Verdict); va != vb {
@@ -639,16 +629,6 @@ func RankActiveSelections(onDate time.Time, entries []LookupEntry) LookupResult 
 		res.Ranked = append(res.Ranked, e)
 	}
 	res.Ranked = stackSupers(res.Ranked)
-	currencyOrder := func(k CurrencyKind) int {
-		switch k {
-		case CurrencyRub:
-			return 0
-		case CurrencyPoints:
-			return 1
-		default:
-			return 2
-		}
-	}
 	entryLess := func(s []LookupEntry) func(i, j int) bool {
 		return func(i, j int) bool {
 			a, b := s[i], s[j]
@@ -671,6 +651,18 @@ func RankActiveSelections(onDate time.Time, entries []LookupEntry) LookupResult 
 	}
 	sort.SliceStable(res.Ranked, entryLess(res.Ranked))
 	return res
+}
+
+// currencyOrder ranks the currency groups: rubles, points, unknown last.
+func currencyOrder(k CurrencyKind) int {
+	switch k {
+	case CurrencyRub:
+		return 0
+	case CurrencyPoints:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // SplitFeedWinner applies the feed's friend rule to one ranked category:
