@@ -5,6 +5,9 @@ package migrations
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,13 +61,50 @@ func TestUp00039LinksEveryMenuRow(t *testing.T) {
 		     bc as (insert into bank_category (bank_id, title, canonical_category_id)
 		            select b.id, 'Аптеки', cc.id from b, cc
 		            union all
-		            select b.id, 'Альфа-Тревел', null from b),
+		            select b.id, 'Альфа-Тревел', null from b
+		            union all
+		            select b.id, '1% на всё', cc.id from b, cc),
+		     pets as (insert into canonical_category (slug, title_ru)
+		              values ('test-pets', 'Животные') returning id),
+		     al as (insert into bank_category_alias (bank_id, raw_title, canonical_category_id, user_id)
+		            select b.id, 'Котики', pets.id, null::uuid from b, pets
+		            union all
+		            select b.id, 'Пёсики', pets.id, u.id from b, pets, u),
 		     cl as (insert into bank_client (user_id, bank_id) select u.id, b.id from u, b returning id),
 		     op as (insert into offer_period (bank_client_id, period_start, period_end)
 		            select id, '2026-07-01', '2026-07-31' from cl returning id)
 		insert into category_offer (offer_period_id, raw_title)
-		select op.id, t from op, unnest(array ['аптеки', 'Альфа-Тревел', 'Ёлки-палки', 'елки-палки']) t`); err != nil {
+		select op.id, t from op, unnest(array ['аптеки', 'Альфа-Тревел', 'Ёлки-палки', 'елки-палки',
+			'1% на все', 'Aптеки', 'Котики', 'песики']) t`); err != nil {
 		t.Fatalf("insert pre-00039 rows: %v", err)
+	}
+
+	// A title recorded twice, mapped only the second time.
+	if _, err := pool.Exec(ctx, `
+		insert into category_offer (offer_period_id, raw_title, canonical_category_id)
+		select op.id, v.title, cc.id
+		from offer_period op,
+		     (values (1, 'Рыбки', null), (2, 'рыбки', 'test-pets')) v(n, title, slug)
+		         left join canonical_category cc on cc.slug = v.slug
+		order by v.n`); err != nil {
+		t.Fatalf("insert a title mapped later: %v", err)
+	}
+	// Titles never had a length limit, while the catalog's unique index
+	// refuses long values. These differ only past the point of any cut, and
+	// the third repeats the first with other letter case and spacing. Hashes
+	// rather than a repeated letter: the index compresses what it stores.
+	var long strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&long, "%x ", sha256.Sum256([]byte{byte(i)}))
+	}
+	longA, longB := long.String()+"а", long.String()+"б"
+	longA2 := strings.ToUpper(strings.ReplaceAll(longA, " ", "  "))
+	for _, title := range []string{longA, longB, longA2} {
+		if _, err := pool.Exec(ctx, `
+			insert into category_offer (offer_period_id, raw_title)
+			select id, $1 from offer_period`, title); err != nil {
+			t.Fatalf("insert a long title: %v", err)
+		}
 	}
 
 	if _, err := provider.UpTo(ctx, 39); err != nil {
@@ -80,6 +120,14 @@ func TestUp00039LinksEveryMenuRow(t *testing.T) {
 		{"аптеки", "Аптеки", false, true},
 		{"Альфа-Тревел", "Альфа-Тревел", false, false},
 		{"Ёлки-палки", "Ёлки-палки", true, false},
+		{"елки-палки", "Ёлки-палки", true, false},
+		// The fold is NormalizeTitle's: ё/е and a Latin «A» are no difference.
+		{"1% на все", "1% на всё", false, true},
+		{"Aптеки", "Аптеки", false, true},
+		// A mapping already known for the title survives the move.
+		{"Котики", "Котики", true, true},
+		{"песики", "песики", true, true},
+		{"Рыбки", "рыбки", true, true},
 	} {
 		var title string
 		var custom, mapped bool
@@ -93,6 +141,21 @@ func TestUp00039LinksEveryMenuRow(t *testing.T) {
 			t.Errorf("%q → %q custom=%v mapped=%v, want %q custom=%v mapped=%v",
 				want.raw, title, custom, mapped, want.catalog, want.custom, want.mapped)
 		}
+	}
+
+	longRow := func(raw string) (id int64) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `
+			select bank_category_id from category_offer where raw_title = $1`, raw).Scan(&id); err != nil {
+			t.Fatalf("a long title was not kept as recorded: %v", err)
+		}
+		return id
+	}
+	if longRow(longA) == longRow(longB) {
+		t.Error("two different long titles share a catalog row")
+	}
+	if longRow(longA) != longRow(longA2) {
+		t.Error("one long title got two catalog rows")
 	}
 
 	if _, err := pool.Exec(ctx, `update category_offer set bank_category_id = null`); err == nil {

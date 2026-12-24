@@ -9,11 +9,10 @@
 --
 -- Backfill order matters: link to what the catalog already knows first, so
 -- the pass below only invents rows for titles nobody has recorded as a
--- category. Normalization here is lower + ё→е + collapsed whitespace, a
--- weaker fold than NormalizeTitle (which also folds Latin homoglyphs to
--- Cyrillic): a title carrying a homoglyph therefore becomes its own custom
--- row instead of matching the seeded one. That is the safe direction — an
--- extra private row the owner can delete, never a wrong link.
+-- category. offer_norm is NormalizeTitle in SQL — NFC, lower case, ё→е,
+-- Latin homoglyphs to Cyrillic, collapsed whitespace — and has to stay as
+-- strong as it was on this date: a title the app treats as known but this
+-- file does not would become a private row that shadows the seeded one.
 --
 -- The FK becomes ON DELETE RESTRICT: with the column NOT NULL, SET NULL
 -- could not fire anyway, and the service answers the refusal in Russian
@@ -22,13 +21,29 @@
 -- +goose Up
 -- +goose StatementBegin
 create or replace function pg_temp.offer_norm(t text) returns text as $$
-select regexp_replace(btrim(lower(translate(t, 'Ё', 'ё'))), '\s+', ' ', 'g');
+select btrim(regexp_replace(
+        translate(lower(normalize(t, NFC)), 'ёabcehkmoptxy', 'еавсенкмортху'),
+        '[\s\u00a0]+', ' ', 'g'));
+$$ language sql immutable;
+-- +goose StatementEnd
+
+-- The catalog's unique index rejects values over 2704 bytes, and titles had
+-- no length limit: a longer one is cut, with a hash of the whole so that two
+-- titles sharing a beginning stay two rows. raw_title is left as recorded.
+-- +goose StatementBegin
+create or replace function pg_temp.offer_title(t text) returns text as $$
+select case
+           when octet_length(c) <= 2000 then c
+           else left(c, 400) || '… ' || md5(pg_temp.offer_norm(t))
+           end
+from btrim(regexp_replace(normalize(t, NFC), '[\s\u00a0]+', ' ', 'g')) c;
 $$ language sql immutable;
 -- +goose StatementEnd
 
 -- 1. Link the rows the catalog already covers. A seeded row and the owner's
 --    own custom row may both carry the title (the unique key spans the
---    owner); prefer the owner's — it is the one their picker shows first.
+--    owner); prefer the one with a mapping, then the owner's — it is the one
+--    their picker shows first.
 update category_offer co
 set bank_category_id = m.id
 from (select distinct on (op.id, co2.id) co2.id as offer_id, bc.id
@@ -39,17 +54,25 @@ from (select distinct on (op.id, co2.id) co2.id as offer_id, bc.id
           and (bc.created_by is null or bc.created_by = cl.user_id)
           and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(co2.raw_title)
       where co2.bank_category_id is null
-      order by op.id, co2.id, bc.created_by nulls last) m
+      order by op.id, co2.id, (bc.canonical_category_id is null), bc.created_by nulls last, bc.id) m
 where co.id = m.offer_id;
 
 -- 2. Invent a private row for every title left, one per (owner, bank,
---    normalized title). The offer's own canonical carries over, so a
---    mapping recorded on the row is not lost in the move.
+--    normalized title). The mapping carries over from any row with that
+--    title, else from the alias list: the catalog row is found first from
+--    now on, so a mapping left behind there would never be suggested again.
 insert into bank_category (bank_id, title, canonical_category_id, kind, is_custom, created_by)
 select distinct on (cl.user_id, cl.bank_id, pg_temp.offer_norm(co.raw_title))
     cl.bank_id,
-    co.raw_title,
-    co.canonical_category_id,
+    pg_temp.offer_title(co.raw_title),
+    coalesce(co.canonical_category_id,
+             (select a.canonical_category_id
+              from bank_category_alias a
+              where a.bank_id = cl.bank_id
+                and (a.user_id is null or a.user_id = cl.user_id)
+                and pg_temp.offer_norm(a.raw_title) = pg_temp.offer_norm(co.raw_title)
+              order by a.user_id nulls last, a.raw_title
+              limit 1)),
     'regular',
     true,
     cl.user_id
@@ -57,7 +80,7 @@ from category_offer co
          join offer_period op on op.id = co.offer_period_id
          join bank_client cl on cl.id = op.bank_client_id
 where co.bank_category_id is null
-order by cl.user_id, cl.bank_id, pg_temp.offer_norm(co.raw_title), co.id;
+order by cl.user_id, cl.bank_id, pg_temp.offer_norm(co.raw_title), (co.canonical_category_id is null), co.id;
 
 -- 3. Link them.
 update category_offer co
@@ -70,7 +93,7 @@ where co.bank_category_id is null
   and cl.id = op.bank_client_id
   and bc.bank_id = cl.bank_id
   and bc.created_by = cl.user_id
-  and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(co.raw_title);
+  and pg_temp.offer_norm(bc.title) = pg_temp.offer_norm(pg_temp.offer_title(co.raw_title));
 
 -- 4. Inherit the catalog's canonical, as 00015 did for the rows of its day:
 --    every read path keys on the offer's own canonical_category_id, so a row
