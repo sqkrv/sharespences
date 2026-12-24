@@ -607,11 +607,14 @@ export default function Period() {
 
   const client = (clients.data ?? []).find((c) => c.id === p.bank_client_id);
   const tierInfo = client?.program_tier_id != null ? tierMap.data?.get(client.program_tier_id) : undefined;
-  const currency = tierInfo ? tierInfo.program.currency_kind : undefined;
+  // The currency and the re-pick rule are the bank's: a client without a
+  // tariff has them too.
+  const program = tierInfo?.program ?? [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === p.bank_id)?.program;
+  const currency = program?.currency_kind;
   // 2j: a one-shot bank fixes the selection at the first confirm — later
   // edits are real only if the bank's app already shows them, so a toggle
   // asks first. Re-pick banks never see the sheet.
-  const oneShotLocked = tierInfo?.program.mid_period_add === "locked_after_first" && h.slots_used > 0;
+  const oneShotLocked = program?.mid_period_add === "locked_after_first" && h.slots_used > 0;
   const runToggle = (offer: CategoryOffer) =>
     offer.selection_id != null
       ? unselect.mutate({ selectionID: offer.selection_id, offerID: offer.id })
