@@ -129,7 +129,9 @@ function AddOfferForm({
               value={picked}
               onChange={(v) => {
                 setPicked(v);
-                if (v.kind) setKind(v.kind);
+                // An ordinary catalog row takes back only a type an earlier
+              // pick set, never «барабан» or «спец» chosen by hand.
+              if (v.kind && (v.kind !== "regular" || picked?.kind === kind)) setKind(v.kind);
               }}
             />
           </Field>
@@ -270,7 +272,9 @@ function EditOfferForm({
             value={picked}
             onChange={(v) => {
               setPicked(v);
-              if (v.kind) setKind(v.kind);
+              // An ordinary catalog row takes back only a type an earlier
+              // pick set, never «барабан» or «спец» chosen by hand.
+              if (v.kind && (v.kind !== "regular" || picked?.kind === kind)) setKind(v.kind);
             }}
           />
         </Field>
