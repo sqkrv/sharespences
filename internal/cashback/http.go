@@ -166,7 +166,7 @@ func offerPeriodDTO(p db.OfferPeriod) OfferPeriodDTO {
 type categoryOfferBody struct {
 	RawTitle            string  `json:"raw_title" minLength:"1"`
 	CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-	BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
+	BankCategoryID      *int64  `json:"bank_category_id,omitempty" doc:"the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words"`
 	Percent             *string `json:"percent,omitempty"`
 	Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 	Notes               *string `json:"notes,omitempty"`
@@ -1023,7 +1023,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			OfferPeriodID       int64   `json:"offer_period_id"`
 			RawTitle            string  `json:"raw_title" minLength:"1"`
 			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
-			BankCategoryID      int64   `json:"bank_category_id" doc:"the catalog row this menu row cites — every row has one since 2026-09-09"`
+			BankCategoryID      *int64  `json:"bank_category_id,omitempty" doc:"the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words"`
 			Percent             *string `json:"percent,omitempty"`
 			Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 			Notes               *string `json:"notes,omitempty"`
@@ -1042,7 +1042,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
+		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
@@ -1073,7 +1073,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, &in.Body.BankCategoryID, capVal)
+		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}

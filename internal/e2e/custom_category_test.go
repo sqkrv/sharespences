@@ -15,6 +15,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/sqkrv/sharespences/internal/cashback"
 	"github.com/sqkrv/sharespences/internal/db"
 	"github.com/sqkrv/sharespences/internal/migrations"
 	"github.com/sqkrv/sharespences/internal/seed"
@@ -221,6 +222,22 @@ func TestCustomCategoryE2E(t *testing.T) {
 	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": period.ID, "raw_title": "Кофейни", "percent": "6", "bank_category_id": row.ID,
 	}, &offer, http.StatusCreated)
+
+	// A client from before the catalog became mandatory sends no
+	// bank_category_id: the refusal has to say what to do about it.
+	for _, req := range []struct{ method, path string }{
+		{"POST", "/api/v1/cashback/category-offers"},
+		{"PUT", fmt.Sprintf("/api/v1/cashback/category-offers/%d", offer.ID)},
+	} {
+		body := map[string]any{"raw_title": "Без каталога"}
+		if req.method == "POST" {
+			body["offer_period_id"] = period.ID
+		}
+		if code, detail := owner.refusal(req.method, req.path, body); code != http.StatusUnprocessableEntity ||
+			detail != cashback.ErrBankCategoryRequired.Error() {
+			t.Fatalf("%s without a catalog row: %d %q, want 422 %q", req.method, code, detail, cashback.ErrBankCategoryRequired)
+		}
+	}
 
 	type singleJSON struct {
 		Title  string `json:"title"`

@@ -1560,9 +1560,9 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             * @description the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words
              */
-            bank_category_id: number;
+            bank_category_id?: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */
@@ -1872,9 +1872,9 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             * @description the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words
              */
-            bank_category_id: number;
+            bank_category_id?: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */

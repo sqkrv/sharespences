@@ -123,6 +123,33 @@ func (c *client) must(method, path string, body any, out any, wantStatus int) {
 	}
 }
 
+// refusal sends a request that must fail and returns the status with the
+// message the user would read.
+func (c *client) refusal(method, path string, body any) (int, string) {
+	c.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(b))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		c.t.Fatalf("%s %s: decode: %v", method, path, err)
+	}
+	return resp.StatusCode, out.Detail
+}
+
 // upload posts a file through the multipart attachments endpoint.
 // uploadStatus posts one file and returns the response status — the raw form
 // behind upload(), so the MIME allowlist can be tested from both sides.
