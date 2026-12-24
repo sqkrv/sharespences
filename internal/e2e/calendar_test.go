@@ -12,13 +12,17 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sqkrv/sharespences/internal/server"
 )
 
 func TestCalendarE2E(t *testing.T) {
 	var clock atomic.Pointer[time.Time]
 	set := func(at time.Time) { clock.Store(&at) }
 	set(time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))
-	pool, base := startApp(t, func() time.Time { return *clock.Load() })
+	pool, base := startApp(t, func(c *server.Config) {
+		c.Now = func() time.Time { return *clock.Load() }
+	})
 	ctx := context.Background()
 
 	type partnerJSON struct {

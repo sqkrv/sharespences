@@ -22,9 +22,9 @@ import (
 	"github.com/sqkrv/sharespences/internal/server"
 )
 
-// startApp runs the seeded app on its own database for one test. now replaces
-// the clock behind «today».
-func startApp(t *testing.T, now ...func() time.Time) (*pgxpool.Pool, string) {
+// startApp runs the seeded app on its own database for one test, with the
+// config changed by configure.
+func startApp(t *testing.T, configure ...func(*server.Config)) (*pgxpool.Pool, string) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("e2e needs Docker")
@@ -56,8 +56,8 @@ func startApp(t *testing.T, now ...func() time.Time) (*pgxpool.Pool, string) {
 		t.Fatal(err)
 	}
 	cfg := server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}
-	if len(now) > 0 {
-		cfg.Now = now[0]
+	for _, change := range configure {
+		change(&cfg)
 	}
 	srv := httptest.NewServer(server.New(cfg))
 	t.Cleanup(srv.Close)
