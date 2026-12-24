@@ -350,7 +350,13 @@ function PartnerFeedRow({ p, onOpen }: { p: PartnerFeed; onOpen: () => void }) {
       title={
         <>
           {p.raw_title}
-          {p.valid_to && <span className="ml-1.5 align-[1px]"><Chip tone="gold">по {fmtDate(p.valid_to)}</Chip></span>}
+          {(p.status === "scheduled" || p.valid_to) && (
+            <span className="ml-1.5 align-[1px]">
+              <Chip tone="gold">
+                {[p.status === "scheduled" && `с ${fmtDate(p.period_start)}`, p.valid_to && `по ${fmtDate(p.valid_to)}`].filter(Boolean).join(" ")}
+              </Chip>
+            </span>
+          )}
           {p.needs_activation && <span className="ml-1.5 align-[1px]"><Chip tone="gold">требует активации</Chip></span>}
         </>
       }
