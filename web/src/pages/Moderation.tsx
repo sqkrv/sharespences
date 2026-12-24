@@ -204,9 +204,9 @@ export default function Moderation() {
               body: note ? { note } : {},
             }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
       setRejecting(null);
-      qc.invalidateQueries({ queryKey: ["moderation"] });
+      await qc.invalidateQueries({ queryKey: ["moderation"] });
       return afterDecision();
     },
   });

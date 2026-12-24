@@ -192,8 +192,8 @@ function RequestsCut() {
       if (action === "accept") return unwrap(await api.POST("/api/v1/friends/requests/{id}/accept", path));
       return unwrap(await api.POST("/api/v1/friends/requests/{id}/decline", path));
     },
-    onSuccess: () => {
-      invalidate();
+    onSuccess: async () => {
+      await invalidate();
       return afterDecision();
     },
   });

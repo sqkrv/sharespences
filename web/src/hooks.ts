@@ -118,11 +118,12 @@ export function useIncomingRequests(): number {
 // grants and both cashback views (browse + lookup) move together.
 export function useInvalidateFriends() {
   const qc = useQueryClient();
-  return () => {
-    qc.invalidateQueries({ queryKey: ["friends"] });
-    qc.invalidateQueries({ queryKey: ["friend-requests"] });
-    qc.invalidateQueries({ queryKey: ["friend-sharing"] });
-    qc.invalidateQueries({ queryKey: ["cashback-friends"] });
-    qc.invalidateQueries({ queryKey: ["lookup"] });
-  };
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["friends"] }),
+      qc.invalidateQueries({ queryKey: ["friend-requests"] }),
+      qc.invalidateQueries({ queryKey: ["friend-sharing"] }),
+      qc.invalidateQueries({ queryKey: ["cashback-friends"] }),
+      qc.invalidateQueries({ queryKey: ["lookup"] }),
+    ]);
 }
