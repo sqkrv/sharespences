@@ -82,11 +82,12 @@ func (s *Service) SearchMerchants(ctx context.Context, userID uuid.UUID, query, 
 	return rows, total, nil
 }
 
-// SearchPatterns turns a raw query into the ILIKE patterns the search matches
-// with: one per word, so word order stops mattering. LIKE wildcards typed by
-// the user are escaped — «100%» is a merchant name, not a pattern.
+// SearchPatterns turns a raw query into the LIKE patterns the search matches
+// with: one per word, so word order stops mattering. The words are folded the
+// way the indexed columns are (00043) — lower case, ё as е. LIKE wildcards
+// typed by the user are escaped — «100%» is a merchant name, not a pattern.
 func SearchPatterns(query string) []string {
-	fields := strings.Fields(query)
+	fields := strings.Fields(strings.ReplaceAll(strings.ToLower(query), "ё", "е"))
 	patterns := make([]string, 0, len(fields))
 	for _, w := range fields {
 		w = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(w)

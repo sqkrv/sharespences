@@ -1,7 +1,7 @@
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Outlet, Navigate, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { ApiError } from "./api/client";
 import { RequireAuth } from "./auth";
 import { OfflineChip, recheckNetwork, ReloadPrompt, usePrefetchOffline } from "./pwa";
@@ -17,6 +17,7 @@ import PeriodNew from "./pages/PeriodNew";
 import Period from "./pages/Period";
 import Search from "./pages/Search";
 import Pos from "./pages/Pos";
+import Chain from "./pages/Chain";
 import Mcc from "./pages/Mcc";
 import PosNew from "./pages/PosNew";
 import PartnerNew from "./pages/PartnerNew";
@@ -102,6 +103,15 @@ function LegacyLookup() {
 // rendered smeared at rest. The inset is additive now, not a floor.
 function Shell() {
   usePrefetchOffline();
+  // A newly opened screen starts at its top; without this one drawn from cache
+  // keeps the scroll of the screen before it. «Назад» is left to the browser,
+  // which returns to where the list was.
+  const { pathname } = useLocation();
+  const opened = useNavigationType() === "PUSH";
+  useLayoutEffect(() => {
+    if (opened) window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
   return (
     <div className="mx-auto min-h-dvh max-w-md">
       <main className="space-y-4 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28">
@@ -143,6 +153,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/search" element={<Search />} />
             <Route path="/pos/new" element={<PosNew />} />
             <Route path="/pos" element={<Pos />} />
+            <Route path="/chain/:id" element={<Chain />} />
             <Route path="/mcc/:code" element={<Mcc />} />
             {/* The old CB-04 address — cached PWA shells and bookmarks still
                 open it: a category deep link becomes the POS view, the rest

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { isNetworkError, UserError } from "../api/client";
 import { POS_TYPE_RU, STATUS_URL } from "../lib";
@@ -280,6 +280,35 @@ const BANK_SLUG: Record<string, string> = {
 export function bankLogo(name: string): string | undefined {
   const slug = BANK_SLUG[name];
   return slug ? BANK_LOGOS[slug] : undefined;
+}
+
+// A chain's own mark on a white tile: the marks are drawn for a light page, and
+// a dark one would vanish on the dark theme. Without a picture, or when it
+// does not load, the name's first letter stands in.
+export function ChainLogo({ name, url, size = 40 }: { name: string; url?: string; size?: number }) {
+  const [failed, setFailed] = useState<string>();
+  const box = { width: size, height: size, borderRadius: Math.round(size * 0.28) };
+  if (url && url !== failed) {
+    return (
+      <img
+        src={url}
+        alt=""
+        loading="lazy"
+        onError={() => setFailed(url)}
+        className="flex-none border border-brd bg-white object-contain"
+        style={box}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className="flex flex-none items-center justify-center bg-acc/15 font-extrabold text-accl"
+      style={{ ...box, fontSize: Math.round(size * 0.42) }}
+    >
+      {name[0]}
+    </span>
+  );
 }
 
 // The bank's own mark, rendered as-is with no plaque behind it (2026-07-27)

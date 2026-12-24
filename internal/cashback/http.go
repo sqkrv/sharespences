@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -350,6 +352,79 @@ type AvailableEntryDTO struct {
 	OfferID    int64  `json:"offer_id" doc:"category_offer id — «Отметить выбранной» posts the ordinary selection for it"`
 	Verdict    string `json:"verdict" enum:"free,paid,unknown,slots_full,locked"`
 	Activation string `json:"activation" enum:"immediate,next_day,unknown" doc:"next_day (МКБ): a fresh pick won't cover a purchase made right now"`
+}
+
+// ChainEntryDTO and ChainAvailableDTO are the MCC board's rows for a chain,
+// which may charge under several codes.
+type ChainEntryDTO struct {
+	LookupEntryDTO
+	Codes []string `json:"codes,omitempty" doc:"the row holds only for these codes and the card could get another one; absent — it holds whichever code comes"`
+}
+
+type ChainAvailableDTO struct {
+	AvailableEntryDTO
+	Codes []string `json:"codes,omitempty" doc:"the row holds only for these codes and the card could get another one; absent — it holds whichever code comes"`
+}
+
+type ChainBoardDTO struct {
+	Ranked          []ChainEntryDTO     `json:"ranked,omitempty"`
+	Available       []ChainAvailableDTO `json:"available,omitempty"`
+	Blocked         []ChainAvailableDTO `json:"blocked,omitempty"`
+	FriendAvailable []ChainAvailableDTO `json:"friend_available,omitempty"`
+	Base            []ChainEntryDTO     `json:"base,omitempty"`
+}
+
+// ShopCardDTO is the top line of a shop's board, for a row of the search.
+type ShopCardDTO struct {
+	Place string        `json:"place,omitempty" enum:"offline,online,app,pickup" doc:"set when the best card differs by place"`
+	State string        `json:"state" enum:"selected,available,partner,base" doc:"available — the category still has to be picked; base — «Кешбэк на всё»"`
+	Entry ChainEntryDTO `json:"entry"`
+}
+
+type ChainCardsDTO struct {
+	Chain int64         `json:"chain"`
+	Cards []ShopCardDTO `json:"cards"`
+}
+
+type CodeCardDTO struct {
+	Code string      `json:"code"`
+	Card ShopCardDTO `json:"card"`
+}
+
+type ShopCardsDTO struct {
+	Chains []ChainCardsDTO `json:"chains" doc:"chains no card answers for are absent"`
+	Codes  []CodeCardDTO   `json:"codes" doc:"codes no card answers for are absent"`
+}
+
+func shopCardDTO(c ShopCard) ShopCardDTO {
+	return ShopCardDTO{Place: c.Place, State: c.State, Entry: ChainEntryDTO{lookupEntryDTO(c.Entry), chainCodes(c.Codes)}}
+}
+
+func chainCodes(codes []int16) []string {
+	var out []string
+	for _, c := range codes {
+		out = append(out, fmt.Sprintf("%04d", c))
+	}
+	return out
+}
+
+func chainBoardDTO(b ChainBoard) ChainBoardDTO {
+	entries := func(rows []ChainEntry) (out []ChainEntryDTO) {
+		for _, r := range rows {
+			out = append(out, ChainEntryDTO{lookupEntryDTO(r.Entry), chainCodes(r.Codes)})
+		}
+		return out
+	}
+	available := func(rows []ChainEntry) (out []ChainAvailableDTO) {
+		for _, r := range rows {
+			out = append(out, ChainAvailableDTO{availableEntryDTO(r.AvailableEntry), chainCodes(r.Codes)})
+		}
+		return out
+	}
+	return ChainBoardDTO{
+		Ranked: entries(b.Ranked), Available: available(b.Available), Blocked: available(b.Blocked),
+		FriendAvailable: available(b.FriendAvailable), Base: entries(b.Base),
+	}
 }
 
 type PartnerOfferDTO struct {
@@ -1385,6 +1460,65 @@ func RegisterHTTP(api huma.API, s *Service) {
 	})
 
 	// --- lookup (S3) ---
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-chain-board", Method: http.MethodGet,
+		Path: "/api/v1/cashback/chain-board", Summary: "«Чем платить» in a chain — the MCC board over the codes each client's cards get there", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		Chain int64  `query:"chain" required:"true"`
+		Place string `query:"place" enum:",offline,online,app,pickup" doc:"one of the chain's places; empty — any"`
+		Date  string `query:"date" doc:"YYYY-MM-DD; defaults to today"`
+	}) (*struct{ Body ChainBoardDTO }, error) {
+		onDate := s.today()
+		if in.Date != "" {
+			var err error
+			if onDate, err = parseDate(in.Date, "дата"); err != nil {
+				return nil, err
+			}
+		}
+		board, err := s.LookupByChain(ctx, auth.UserID(ctx), in.Chain, in.Place, onDate)
+		if errors.Is(err, ErrNotFound) {
+			return nil, huma.Error404NotFound("сеть не найдена")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body ChainBoardDTO }{chainBoardDTO(board)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-shop-cards", Method: http.MethodGet,
+		Path: "/api/v1/cashback/shop-cards", Summary: "The one card to pay with, for each chain and MCC of a search page", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		Chains  []int64 `query:"chain,explode" maxItems:"200"`
+		Codes   []int16 `query:"code,explode" maxItems:"200"`
+		Friends bool    `query:"friends" doc:"let friends' cards answer too"`
+		Date    string  `query:"date" doc:"YYYY-MM-DD; defaults to today"`
+	}) (*struct{ Body ShopCardsDTO }, error) {
+		onDate := s.today()
+		if in.Date != "" {
+			var err error
+			if onDate, err = parseDate(in.Date, "дата"); err != nil {
+				return nil, err
+			}
+		}
+		cards, err := s.ShopCards(ctx, auth.UserID(ctx), in.Chains, in.Codes, in.Friends, onDate)
+		if err != nil {
+			return nil, err
+		}
+		out := ShopCardsDTO{Chains: []ChainCardsDTO{}, Codes: []CodeCardDTO{}}
+		for _, id := range slices.Sorted(maps.Keys(cards.Chains)) {
+			row := ChainCardsDTO{Chain: id}
+			for _, c := range cards.Chains[id] {
+				row.Cards = append(row.Cards, shopCardDTO(c))
+			}
+			out.Chains = append(out.Chains, row)
+		}
+		for _, code := range slices.Sorted(maps.Keys(cards.Codes)) {
+			out.Codes = append(out.Codes, CodeCardDTO{Code: chainCodes([]int16{code})[0], Card: shopCardDTO(cards.Codes[code])})
+		}
+		return &struct{ Body ShopCardsDTO }{out}, nil
+	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "cashback-mcc-board", Method: http.MethodGet,

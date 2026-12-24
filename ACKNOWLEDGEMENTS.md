@@ -40,6 +40,15 @@ files get a row here with the page they came from.
 If you are a rights holder and want a mark removed or replaced with the
 approved artwork, open an issue — it will be done.
 
+## Payment system marks
+
+Мир, Visa and Mastercard are the trademarks of their respective owners, used
+here only to say which cards a code applies to. The artwork is adapted from
+[svg-credit-card-payment-icons](https://github.com/aaronfagan/svg-credit-card-payment-icons)
+(Apache License 2.0): cropped to the mark, reduced to one colour and, for
+Mastercard, redrawn as two circles, in
+[`PaymentSystemLogo.tsx`](web/src/components/PaymentSystemLogo.tsx).
+
 ## Merchant logos
 
 None bundled yet. When merchant marks are added (partner offers, points of

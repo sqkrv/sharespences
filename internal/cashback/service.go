@@ -75,6 +75,11 @@ type Service struct {
 	// their own, over the same seam. Nil = none are known to.
 	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
 
+	// Chains returns the chains with these ids and the codes to expect in
+	// them, over the same seam; an unknown id is absent. Nil = chain boards
+	// answer empty.
+	Chains func(ctx context.Context, ids []int64) (map[int64]Chain, error)
+
 	// Now is the clock; nil = the system's.
 	Now func() time.Time
 
@@ -97,6 +102,8 @@ type MembershipRow struct {
 	// never linked to a catalog row — see LookupByMCC.
 	BankID              int32
 	CanonicalCategoryID *int64
+	// Note is the condition the bank's document puts on the code.
+	Note string
 }
 
 // clientLabel names a bank client for display: «Альфа-Банк» for the account owner's
@@ -1920,6 +1927,10 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 	if err != nil {
 		return nil, err
 	}
+	return matchPartners(partners, query, onDate), nil
+}
+
+func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, onDate time.Time) []LookupEntry {
 	needle := NormalizeTitle(query)
 	var entries []LookupEntry
 	for _, p := range partners {
@@ -1935,7 +1946,7 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 		}
 		entries = append(entries, partnerEntryOf(p))
 	}
-	return RankActiveSelections(onDate, entries).Ranked, nil
+	return RankActiveSelections(onDate, entries).Ranked
 }
 
 func notFound(err error) error {
@@ -1980,14 +1991,19 @@ type friendRowKey struct {
 // same exact filter over their shared rows — invariants 4 (no caps) and 8
 // (the share window) hold exactly as in friendEntriesByCategory.
 func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16, onDate time.Time) (MCCBoard, error) {
-	var board MCCBoard
 	if s.MCCMemberships == nil {
-		return board, nil
+		return MCCBoard{}, nil
 	}
 	members, err := s.MCCMemberships(ctx, userID, code)
 	if err != nil {
-		return board, err
+		return MCCBoard{}, err
 	}
+	return s.boardOf(ctx, userID, members, onDate)
+}
+
+// boardOf builds the board of the catalog rows that hold a code.
+func (s *Service) boardOf(ctx context.Context, userID uuid.UUID, members []MembershipRow, onDate time.Time) (MCCBoard, error) {
+	var board MCCBoard
 	// Two ways a menu row can be «the bank's category for this code».
 	//
 	// Exact: the row was entered through the picker and points at the catalog

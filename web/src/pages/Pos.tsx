@@ -10,7 +10,7 @@ import {
   POS_TYPE_RU,
   capNote,
   currencyWord,
-  fmtDate,
+  fmtDateWords,
   initWithFriends,
   monthKey,
   plural,
@@ -19,9 +19,9 @@ import {
 } from "../lib";
 import { pushRecent } from "../recent";
 
-// CB-11 «Точка продаж» (redesign 12a): «О точке» first — the confirmation
-// «это та самая точка» — then one ranked leaderboard «Чем платить — по
-// убыванию», no hero. Every row got here through EXACT per-bank matching
+// CB-11 «Точка продаж» (redesign 12a): one ranked leaderboard «Чем платить —
+// по убыванию», no hero, then «О точке» — the answer comes before the MCC it
+// was found by. Every row got here through EXACT per-bank matching
 // (10b variant 3): the bank's own category holds the point's MCC. Banks
 // without ingested MCC memberships fall to the «Кешбэк на всё» fold —
 // approximate ranking on an MCC screen was rejected outright (2026-08-27).
@@ -33,13 +33,26 @@ import { pushRecent } from "../recent";
 // The category context (?cat=, from the feed's base row and search) keeps
 // the canonical lookup and the 2b verdict-row layout.
 
+// `codes` comes only from a chain's board (CB-15): the row holds for these
+// codes, and the card could get another one.
+type BoardEntry = LookupEntry & { codes?: string[] | null };
+type BoardAvailable = Schemas["AvailableEntryDTO"] & { codes?: string[] | null };
 type MccBoard = {
-  ranked?: LookupEntry[] | null;
-  available?: Schemas["AvailableEntryDTO"][] | null;
-  blocked?: Schemas["AvailableEntryDTO"][] | null;
-  friend_available?: Schemas["AvailableEntryDTO"][] | null;
-  base?: LookupEntry[] | null;
+  ranked?: BoardEntry[] | null;
+  available?: BoardAvailable[] | null;
+  blocked?: BoardAvailable[] | null;
+  friend_available?: BoardAvailable[] | null;
+  base?: BoardEntry[] | null;
 };
+
+function CodesChip({ codes }: { codes?: string[] | null }) {
+  if (!codes?.length) return null;
+  return (
+    <span className="rounded-md border border-warn/30 bg-warn/10 px-1.5 py-[1px] font-bold text-warn">
+      если код {codes.join(" или ")}
+    </span>
+  );
+}
 
 // «7+7 барабан» — the stacked pair in a row's sub-line.
 function stackShort(e: LookupEntry): string {
@@ -68,7 +81,7 @@ function PartnerConditions({ e }: { e: LookupEntry }) {
   return (
     <>
       <span className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-[1px] font-bold text-gold">
-        {isOneShop(e) ? `только в «${e.raw_title}»` : `партнёрка · «${e.raw_title}»`}
+        {isOneShop(e) ? `только в «${e.raw_title}»` : `партнёрка «${e.raw_title}»`}
       </span>
       {e.needs_activation && (
         <span className="rounded-md border border-warn/30 bg-warn/10 px-1.5 py-[1px] font-bold text-warn">требует активации</span>
@@ -135,7 +148,7 @@ function useOpenEntry() {
   return { openClient, openEntry };
 }
 
-// «О точке» (12a): everything the base knows, first on the screen — MCC row
+// «О точке» (12a): everything the base knows — MCC row
 // linking to the code screen, memberships as category chips, the statement
 // string, the channel, the address as a link, the record's freshness.
 export function AboutPoint({
@@ -172,7 +185,13 @@ export function AboutPoint({
   if (canonicals.length > 0) {
     rows.push([
       "категория",
-      canonicals.map((c) => `${emojiOf(c.slug) || FALLBACK_EMOJI} ${c.title}`).join(" · "),
+      <span key="cats" className="flex flex-wrap gap-1">
+        {canonicals.map((c) => (
+          <Chip key={c.slug}>
+            {emojiOf(c.slug) || FALLBACK_EMOJI} {c.title}
+          </Chip>
+        ))}
+      </span>,
     ]);
   }
   if (point?.merchant_title) rows.push(["в выписке", <span key="mt" className="font-mono tracking-wide">{point.merchant_title}</span>]);
@@ -203,15 +222,15 @@ export function AboutPoint({
             : "добавлена пользователем";
     rows.push([
       "данные",
-      [
-        source,
-        Number(point.confirmations) > 0
-          ? `${plural(Number(point.confirmations), "подтвердил", "подтвердили", "подтвердили")} ${point.confirmations} ${plural(Number(point.confirmations), "человек", "человека", "человек")}`
-          : "пока без подтверждений",
-        point.last_confirmed_at && `обновлено ${fmtDate(point.last_confirmed_at.slice(0, 10))}`,
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      <span key="data" className="flex flex-wrap gap-1">
+        <Chip>{source}</Chip>
+        <Chip>
+          {Number(point.confirmations) > 0
+            ? `${plural(Number(point.confirmations), "подтвердил", "подтвердили", "подтвердили")} ${point.confirmations} ${plural(Number(point.confirmations), "человек", "человека", "человек")}`
+            : "пока без подтверждений"}
+        </Chip>
+        {point.last_confirmed_at && <Chip>обновлено {fmtDateWords(point.last_confirmed_at)}</Chip>}
+      </span>,
     ]);
   }
   if (rows.length === 0) return null;
@@ -240,7 +259,7 @@ function pctOf(p?: string | null): number {
 // board looked broken without — «у этого банка эта категория есть, просто не
 // выбрана». The client's real answer for this point stays in the base fold
 // below. A tap opens the bank's menu, where next period is picked.
-function BlockedRows({ rows, friendRows = [] }: { rows: Schemas["AvailableEntryDTO"][]; friendRows?: Schemas["AvailableEntryDTO"][] }) {
+function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friendRows?: BoardAvailable[] }) {
   const { openClient } = useOpenEntry();
   if (rows.length === 0 && friendRows.length === 0) return null;
   return (
@@ -257,14 +276,14 @@ function BlockedRows({ rows, friendRows = [] }: { rows: Schemas["AvailableEntryD
             <BankBadge name={e.bank_name} size={26} />
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-bold">
-                {e.bank_name}
-                {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
+                {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-tx4" />
                 <span className="font-semibold text-tx3">{verdictNote(e)}</span>
+                <CodesChip codes={e.codes} />
                 <span className="text-tx4">
-                  {e.emoji && `${e.emoji} `}«{e.raw_title}»
+                  {e.emoji && `${e.emoji} `}{e.raw_title}
                 </span>
               </p>
             </div>
@@ -284,14 +303,14 @@ function BlockedRows({ rows, friendRows = [] }: { rows: Schemas["AvailableEntryD
             <BankBadge name={e.bank_name} size={26} />
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-bold">
-                {e.bank_name}
-                <span className="font-semibold text-accl"> · {e.friend_name}</span>
+                {e.bank_name} <Chip tone="friend">{e.friend_name}</Chip>
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-accl" />
                 <span className="font-semibold text-accl">можно попросить выбрать</span>
+                <CodesChip codes={e.codes} />
                 <span className="text-tx4">
-                  {e.emoji && `${e.emoji} `}«{e.raw_title}»
+                  {e.emoji && `${e.emoji} `}{e.raw_title}
                 </span>
               </p>
             </div>
@@ -304,8 +323,8 @@ function BlockedRows({ rows, friendRows = [] }: { rows: Schemas["AvailableEntryD
 }
 
 type BoardRow =
-  | { key: string; kind: "entry"; percent?: string | null; e: LookupEntry }
-  | { key: string; kind: "avail"; percent?: string | null; a: Schemas["AvailableEntryDTO"] }
+  | { key: string; kind: "entry"; percent?: string | null; e: BoardEntry }
+  | { key: string; kind: "avail"; percent?: string | null; a: BoardAvailable }
   | { key: string; kind: "partner"; percent?: string | null; m: LookupEntry };
 
 // The «Чем платить — по убыванию» leaderboard (12a): selected rows, the
@@ -395,7 +414,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-gold">{m.raw_title}</p>
                   <p className="text-[10px] font-medium text-tx4">
-                    {[m.bank_name, "совпадение по названию", m.needs_activation && "требует активации"].filter(Boolean).join(" · ")}
+                    {m.bank_name} <Chip>совпадение по названию</Chip> {m.needs_activation && <Chip tone="gold">требует активации</Chip>}
                   </p>
                 </div>
                 <Pct percent={m.percent} currency={m.currency_kind} className={pctCls} />
@@ -416,13 +435,14 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                 <BankBadge name={a.bank_name} size={26} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13.5px] font-bold">
-                    {a.bank_name}
-                    {a.holder_label && <span className="font-semibold text-tx4"> · {a.holder_label}</span>}
+                    {a.bank_name} {a.holder_label && <Chip>{a.holder_label}</Chip>}
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(a)].filter(Boolean).join(" · ")}</span>
-                    <span className="text-tx4">{a.emoji && `${a.emoji} `}«{a.raw_title}»</span>
+                    <span className="font-semibold text-tx3">свободный слот</span>
+                    {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
+                    <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
+                    <CodesChip codes={a.codes} />
                   </p>
                 </div>
                 <Pct percent={a.percent} currency={a.currency_kind} className={pctCls} />
@@ -432,9 +452,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
           }
           const e = row.e;
           const st = stateOf(e);
-          const extras = [stackShort(e) || (e.kind === "super" ? "барабан" : e.kind === "special" ? "спец" : ""), capShort(e)]
-            .filter(Boolean)
-            .join(" · ");
+          const mechanic = stackShort(e) || (e.kind === "super" ? "барабан" : e.kind === "special" ? "спец" : "");
           return (
             <button
               key={row.key}
@@ -446,16 +464,18 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
               <BankBadge name={e.bank_name} size={26} />
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-bold">
-                  {e.bank_name}
-                  {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
+                  {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}
                 </p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                   <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
                   <span className={`font-bold ${st.tone}`}>{st.word}</span>
                   <span className="text-tx4">
-                    {e.emoji && `${e.emoji} `}«{e.raw_title}»{extras && ` · ${extras}`}
+                    {e.emoji && `${e.emoji} `}{e.raw_title}
                   </span>
-                  {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
+                  {mechanic && <Chip tone="gold">{mechanic}</Chip>}
+                  {capShort(e) && <Chip>{capShort(e)}</Chip>}
+                  <CodesChip codes={e.codes} />
+                  {e.friend_name && <Chip tone="friend">{e.friend_name}</Chip>}
                   {e.currency_kind === "points" && <span className="text-tx4">{currencyWord(e.currency_kind, e.points_label)}</span>}
                 </p>
               </div>
@@ -482,8 +502,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
               <span className="rounded-md bg-inset px-1.5 text-[10.5px] font-bold text-tx3">{base.length}</span>
               {base.map((e, i) => (
                 <span key={i} className="rounded-md border border-brd2 px-1.5 py-[1px] text-[10.5px] font-semibold text-tx4">
-                  {e.bank_name}
-                  {e.holder_label && ` · ${e.holder_label}`}
+                  {e.bank_name} {e.holder_label && <span className="text-tx4/70">{e.holder_label}</span>}
                 </span>
               ))}
             </span>
@@ -495,10 +514,10 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                 <div key={i} className="flex items-center gap-2">
                   <BankBadge name={e.bank_name} size={18} />
                   <span className="min-w-0 flex-1 truncate text-xs font-semibold text-tx2">
-                    {e.bank_name}
-                    {e.holder_label && <span className="font-medium text-tx4"> · {e.holder_label}</span>}
-                    <span className="font-medium text-tx4"> · «{e.raw_title}»</span>
+                    {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}{" "}
+                    <span className="font-medium text-tx4">{e.raw_title}</span>
                   </span>
+                  <span className="flex-none text-[10px]"><CodesChip codes={e.codes} /></span>
                   <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
                 </div>
               ))}
@@ -584,11 +603,11 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
           block above call it missing. */}
       {point.isError && !pointAnswered && <ErrMsg error={point.error} />}
 
-      <AboutPoint mcc={mcc} point={point.data} />
-
       {board.isPending && <Spinner />}
       {board.isError && <ErrMsg error={board.error} />}
       {board.data && <Leaderboard board={board.data} matches={partnerMatch.data?.matches ?? []} sid="CB-11.c" />}
+
+      <AboutPoint mcc={mcc} point={point.data} />
     </>
   );
 }
@@ -767,7 +786,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                           <PartnerConditions e={e} />
                         ) : (
                           e.raw_title && (
-                            <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">«{e.raw_title}»</span>
+                            <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">{e.raw_title}</span>
                           )
                         )}
                         {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
@@ -798,7 +817,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
                     <span className="font-semibold text-tx3">{["свободный слот", verdictNote(e)].filter(Boolean).join(" · ")}</span>
-                    <span className="text-tx4">«{e.raw_title}»</span>
+                    <span className="text-tx4">{e.raw_title}</span>
                   </p>
                 </div>
                 <Pct percent={e.percent} currency={e.currency_kind} className="text-[15px]" />
@@ -826,7 +845,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-tx2">
                         {e.bank_name}
                         {e.holder_label && <span className="font-medium text-tx4"> · {e.holder_label}</span>}
-                        <span className="font-medium text-tx4"> · «{e.raw_title}»</span>
+                        <span className="font-medium text-tx4"> · {e.raw_title}</span>
                       </span>
                       <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
                     </div>

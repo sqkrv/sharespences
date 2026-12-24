@@ -252,6 +252,50 @@ export const POS_ORIGIN_MARK: Record<string, string> = {
   admin: "Sharespences",
 };
 
+// What a chain's code depends on, in the words of the search row.
+const CHAIN_PLACE_RU: Record<string, string> = {
+  offline: "в магазине",
+  online: "онлайн",
+  app: "в приложении",
+  pickup: "при получении",
+};
+export const PAYMENT_SYSTEM_RU: Record<string, string> = {
+  mir: "Мир",
+  visa: "Visa",
+  mastercard: "Mastercard",
+  unionpay: "UnionPay",
+  american_express: "American Express",
+};
+
+export const chainPlaceRu = (place: string) => CHAIN_PLACE_RU[place] ?? place;
+
+export function chainCodeCondition(c: { place?: string; payment_system?: string; note?: string }): string {
+  return [c.payment_system && (PAYMENT_SYSTEM_RU[c.payment_system] ?? c.payment_system), c.place && chainPlaceRu(c.place), c.note]
+    .filter(Boolean)
+    .join(", ");
+}
+
+// «июль 2026».
+export function monthYear(iso: string): string {
+  return `${monthNameOf(iso)} ${iso.slice(0, 4)}`;
+}
+
+// «июле 2026», after «в» — how fresh a record is; the day says nothing more.
+export function monthYearIn(iso: string): string {
+  return `${monthGenOf(iso).slice(0, -1)}е ${iso.slice(0, 4)}`;
+}
+
+// «31 июля 2026».
+export function fmtDateWords(iso: string): string {
+  return `${Number(iso.slice(8, 10))} ${monthGenOf(iso)} ${iso.slice(0, 4)}`;
+}
+
+// How far a chain's codes can be trusted; nothing is said when they are settled.
+export const CHAIN_CONFIDENCE: Record<string, { label: string; why: string }> = {
+  few: { label: "Мало данных", why: "свежих записей меньше пяти или нет совсем — код мог смениться" },
+  changing: { label: "Код меняется", why: "записей достаточно, но коды в них разные" },
+};
+
 export const POS_TYPE_RU: Record<string, string> = {
   offline: "офлайн-точка",
   online: "онлайн",

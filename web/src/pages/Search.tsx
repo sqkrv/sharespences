@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useCategories } from "../hooks";
-import { BankBadge, Card, Chip, ErrMsg, Pct, PosTypeIcon, SegTabs, Spinner } from "../components/ui";
-import { FALLBACK_EMOJI, POS_ORIGIN_MARK, initWithFriends, normalizeTitle, winnerOf } from "../lib";
+import { useCategories, useKeptState } from "../hooks";
+import { BankBadge, Card, Chip, ErrMsg, Pct, SegTabs, Spinner } from "../components/ui";
+import { FALLBACK_EMOJI, initWithFriends, normalizeTitle, winnerOf } from "../lib";
+import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
 
 // CB-04 v2 «Поиск» (redesign 2c/2i): one field, tabs filter the entered
@@ -35,6 +36,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 // One page of the merchant base. Small on purpose: the list is scrolled on a
 // phone, and a wrong query should cost one round trip, not fifty rows.
 const MERCHANT_PAGE = 20;
+const POINTS_FOLDED = 3;
 
 // LoadMore is an explicit button, not an infinite scroll (owner 2026-08-28):
 // the next batch loads when asked, so the list ends where the user stopped
@@ -48,7 +50,7 @@ function LoadMore({ onLoad, busy, remaining }: { onLoad: () => void; busy: boole
       disabled={busy}
       className="w-full rounded-2xl border border-dashed border-dash py-2.5 text-center text-[12px] font-semibold text-tx3 disabled:opacity-50"
     >
-      {busy ? "Загрузка…" : `Показать ещё${remaining > 0 ? ` · ${remaining}` : ""}`}
+      {busy ? "Загрузка…" : remaining > 0 ? `Показать ещё ${remaining}` : "Показать ещё"}
     </button>
   );
 }
@@ -57,9 +59,12 @@ export default function Search() {
   const navigate = useNavigate();
   // Read, not owned: the toggle lives on the boards; Поиск only has to honour it.
   const withFriends = initWithFriends();
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [tab, setTab] = useState<Tab>("all");
+  const [debouncedQ, setDebouncedQ] = useKeptState<string>("q", "");
+  const [q, setQ] = useState(debouncedQ);
+  // Back on a search already made, the results are what to look at: focus
+  // would open the keyboard over them and scroll to the top.
+  const [returned] = useState(debouncedQ !== "");
+  const [tab, setTab] = useKeptState<Tab>("tab", "all");
   const categories = useCategories();
   // Current-month feed data (cached by the shell prefetch) — the source of
   // «какой процент у этой категории» without extra requests.
@@ -72,16 +77,16 @@ export default function Search() {
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q.trim()), 400);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, setDebouncedQ]);
 
   const isCode = /^\d{3,4}$/.test(debouncedQ);
   const active = debouncedQ.length >= 2;
-  // Point-of-sale type filter, shown only on the «Магазины» tab. Component
-  // state on purpose, not localStorage: privacy policy §3.2 lists the storage
+  // Point-of-sale type filter, shown only on the «Магазины» tab. Kept
+  // on the history entry on purpose, not in localStorage: privacy policy §3.2 lists the storage
   // keys the app uses, so a persisted filter would be a policy edit — and a
   // filter the user cannot see (they are on another tab) is worse than one
   // that resets.
-  const [posType, setPosType] = useState<PosType>("");
+  const [posType, setPosType] = useKeptState<PosType>("type", "");
 
   const codes = useQuery({
     queryKey: ["mcc-search", debouncedQ],
@@ -93,12 +98,12 @@ export default function Search() {
   // the user knew existed (report 2026-08-24). The list loads the next page
   // as it is scrolled; `total` is what makes «есть ещё» knowable at all.
   const merchants = useInfiniteQuery({
-    queryKey: ["mcc-merchants", debouncedQ, posType],
+    queryKey: ["mcc-shops", debouncedQ, posType],
     enabled: active && !isCode && (tab === "all" || tab === "shops"),
     initialPageParam: 0,
     queryFn: async ({ pageParam }) =>
       unwrap(
-        await api.GET("/api/v1/mcc/merchants", {
+        await api.GET("/api/v1/mcc/shops", {
           params: { query: { query: debouncedQ, ...(posType ? { type: posType } : {}), limit: MERCHANT_PAGE, offset: pageParam } },
         }),
       ),
@@ -109,6 +114,31 @@ export default function Search() {
   });
   const merchantRows = (merchants.data?.pages ?? []).flatMap((p) => p?.items ?? []);
   const merchantTotal = merchants.data?.pages[0]?.total ?? 0;
+  const chains = merchantRows.flatMap((r) => r.chain ?? []);
+  const points = merchantRows.flatMap((r) => r.point ?? []);
+  // Under a chain the rest is mostly gift cards and odd spellings, so on «Всё»
+  // only the first few show until asked for.
+  const [allPointsFor, setAllPointsFor] = useKeptState<string>("unfolded", "");
+  const foldPoints = tab === "all" && chains.length > 0 && points.length > POINTS_FOLDED && allPointsFor !== debouncedQ;
+  const shownPoints = foldPoints ? points.slice(0, POINTS_FOLDED) : points;
+
+  // The card to pay with in each of them. Asked apart from the search, so the
+  // shops do not wait for the ranking.
+  const chainIDs = chains.map((c) => c.id);
+  const pointCodes = [...new Set(points.map((p) => p.mcc))].sort();
+  const cards = useQuery({
+    queryKey: ["shop-cards", chainIDs, pointCodes, withFriends],
+    enabled: merchantRows.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/cashback/shop-cards", {
+          params: { query: { chain: chainIDs, code: pointCodes.map(Number), friends: withFriends } },
+        }),
+      ),
+  });
+  const chainCards = new Map((cards.data?.chains ?? []).map((x) => [x.chain, x.cards]));
+  const codeCards = new Map((cards.data?.codes ?? []).map((x) => [x.code, x.card]));
 
   // Categories filter client-side over the canonical list; the winner line
   // comes from the cached feed (best → friend → available, same fallback
@@ -181,7 +211,7 @@ export default function Search() {
             <path d="M16 16l5 5" />
           </svg>
           <input
-            autoFocus
+            autoFocus={!returned}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Магазин, категория или MCC"
@@ -271,65 +301,32 @@ export default function Search() {
             </div>
           )}
 
-          {showShops && !isCode && merchantRows.length > 0 && (
-            <div data-sid="CB-04.g" className="space-y-1.5">
-              <GroupLabel>
-                Магазины
-                {merchantTotal > merchantRows.length && (
-                  <span className="ml-1.5 font-medium text-tx4">
-                    {merchantRows.length} из {merchantTotal}
-                  </span>
-                )}
-              </GroupLabel>
-              {merchantRows.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => navigate(`/pos?mcc=${m.mcc}&merchant=${encodeURIComponent(m.name)}&pos=${m.id}`)}
-                  className="flex w-full items-start gap-2.5 rounded-2xl border border-brd bg-srf px-3 py-2.5 text-left hover:bg-srf2"
-                >
-                  <PosTypeIcon type={m.type} />
-                  {/* Three fixed roles, one per row: the human name, the
-                      string a выписка shows, the address. */}
-                  <div className="min-w-0 flex-1 space-y-[3px]">
-                    <p className="truncate text-[12.5px] leading-tight font-semibold text-tx2">
-                      {m.name}
-                      {/* Only the author sees their pending точка (5e). */}
-                      {m.status === "pending" && (
-                        <span className="ml-1.5 rounded bg-gold/10 px-1 py-[1px] text-[9px] font-bold text-gold">на модерации</span>
-                      )}
-                    </p>
-                    {m.merchant_title && (
-                      <p className="truncate font-mono text-[10px] leading-tight font-semibold tracking-wide text-tx3">{m.merchant_title}</p>
-                    )}
-                    {m.address && <p className="truncate text-[10px] leading-tight font-medium text-tx4">{m.address}</p>}
-                  </div>
-                  <div className="flex flex-none flex-col items-end gap-1">
-                    <span className="font-mono text-[12px] leading-tight font-bold text-accl">{m.mcc}</span>
-                    {POS_ORIGIN_MARK[m.origin] && (
-                      <span className="rounded-md bg-inset px-1 py-[1px] text-[9px] font-semibold text-tx4">
-                        {POS_ORIGIN_MARK[m.origin]}
-                      </span>
-                    )}
-                    {m.confirmations > 0 && (
-                      <span
-                        title={`Подтверждений: ${m.confirmations}`}
-                        className="flex items-center gap-[3px] rounded-md bg-mint/15 px-1 py-[1px] text-[9.5px] font-bold text-mint"
-                      >
-                        <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M5 12.5 10 17.5 19 6.5" />
-                        </svg>
-                        {m.confirmations}
-                      </span>
-                    )}
-                  </div>
-                </button>
+          {showShops && !isCode && chains.length > 0 && (
+            <div data-sid="CB-04.m" className="space-y-2">
+              <GroupLabel>Сети</GroupLabel>
+              {chains.map((c) => (
+                <ChainRow key={c.id} c={c} cards={chainCards.get(c.id)} loading={cards.isFetching} />
               ))}
+            </div>
+          )}
+
+          {showShops && !isCode && points.length > 0 && (
+            <div data-sid="CB-04.g" className={`space-y-1.5 ${chains.length > 0 ? "pt-2.5" : ""}`}>
+              <GroupLabel>{chains.length > 0 ? "Остальные точки" : "Магазины"}</GroupLabel>
+              <div className="divide-y divide-brd overflow-hidden rounded-2xl border border-brd bg-srf">
+                {shownPoints.map((p) => (
+                  <PointRow key={p.id} m={p} card={codeCards.get(p.mcc)} />
+                ))}
+              </div>
               {/* Asked for, never crossed into: the next page loads on a tap,
                   so the list ends where the matches end rather than growing
                   under the finger. */}
-              {merchants.hasNextPage && (
-                <LoadMore onLoad={merchants.fetchNextPage} busy={merchants.isFetchingNextPage} remaining={merchantTotal - merchantRows.length} />
+              {foldPoints ? (
+                <LoadMore onLoad={() => setAllPointsFor(debouncedQ)} busy={false} remaining={merchantTotal - chains.length - POINTS_FOLDED} />
+              ) : (
+                merchants.hasNextPage && (
+                  <LoadMore onLoad={merchants.fetchNextPage} busy={merchants.isFetchingNextPage} remaining={merchantTotal - merchantRows.length} />
+                )
               )}
             </div>
           )}
@@ -359,7 +356,7 @@ export default function Search() {
                           <BankBadge name={winner.bank_name} size={16} />
                           {winner.bank_name}
                           {(w?.state === "friend" || w?.state === "friend-available") && (
-                            <Chip tone="friend">друг · {winner.friend_name}</Chip>
+                            <Chip tone="friend">{winner.friend_name}</Chip>
                           )}
                           {"stacked_super" in winner && winner.stacked_super != null && (
                             <span className="rounded-[5px] bg-gold/15 px-1.5 py-px text-[9.5px] font-bold text-gold">

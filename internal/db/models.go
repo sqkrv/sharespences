@@ -1012,6 +1012,39 @@ type CategoryOffer struct {
 	CapValue *decimal.Decimal
 }
 
+type Chain struct {
+	ID          int64
+	Name        string
+	Kind        string
+	Confidence  *string
+	RecentCount int32
+	LastSeen    *time.Time
+	UpdatedAt   time.Time
+}
+
+type ChainCode struct {
+	ChainID       int64
+	Position      int16
+	MccCode       int16
+	ShownFirst    bool
+	Place         *string
+	PaymentSystem NullPaymentSystem
+	PaymentMethod *string
+	Note          *string
+	RecentCount   int32
+}
+
+type ChainLogo struct {
+	ChainID int64
+	Image   []byte
+	Version string
+}
+
+type ChainSpelling struct {
+	Spelling string
+	ChainID  int64
+}
+
 type FriendCashbackShare struct {
 	BankClientID int64
 	FriendshipID int64
@@ -1175,6 +1208,7 @@ type PointOfSale struct {
 	UserConfirmations int64
 	ModerationNote    *string
 	ModeratedAt       *time.Time
+	NameKey           *string
 }
 
 type ProgramTier struct {

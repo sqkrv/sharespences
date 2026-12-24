@@ -166,10 +166,36 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 			out[i] = cashback.MembershipRow{
 				BankCategoryID: r.BankCategoryID, BankID: r.BankID, CanonicalCategoryID: r.CanonicalCategoryID,
 			}
+			if r.Note != nil {
+				out[i].Note = *r.Note
+			}
 		}
 		return out, nil
 	}
 	cbSvc.CategoriesWithCodes = mccSvc.CategoriesWithCodes
+	cbSvc.Chains = func(ctx context.Context, ids []int64) (map[int64]cashback.Chain, error) {
+		chains, err := mccSvc.Chains(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[int64]cashback.Chain, len(chains))
+		for id, chain := range chains {
+			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places()}
+			for _, code := range chain.Codes {
+				c.Met = append(c.Met, code.MccCode)
+				// Only the codes a payment is expected to get answer «чем
+				// платить»; the merely met ones would put cards on the board
+				// that almost never pay.
+				if code.ShownFirst {
+					c.Codes = append(c.Codes, cashback.ChainCode{
+						MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
+					})
+				}
+			}
+			out[id] = c
+		}
+		return out, nil
+	}
 
 	registerVersion(api, apiVersion)
 	registerAuth(api, sm, authSvc)
