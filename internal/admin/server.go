@@ -66,6 +66,17 @@ func loopbackOnly(allowed []string) func(http.Handler) http.Handler {
 	}
 }
 
+// sameOriginWrites refuses writes another website makes the operator's browser
+// send. Such a request carries the panel's own Host, so loopbackOnly lets it
+// through, and CORS only hides the answer — the write itself would happen.
+func sameOriginWrites(next http.Handler) http.Handler {
+	p := http.NewCrossOriginProtection()
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "запрос с другого сайта отклонён", http.StatusForbidden)
+	}))
+	return p.Handler(next)
+}
+
 // New builds the sidecar's HTTP handler: chi + huma («Sharespences Admin»)
 // + the embedded admin UI as the catch-all. Deliberately no
 // sessions and no auth middleware — access control is network isolation
@@ -86,6 +97,7 @@ func New(cfg Config) (http.Handler, error) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(loopbackOnly(cfg.AllowedHosts))
+	r.Use(sameOriginWrites)
 
 	version := cfg.Version
 	if version == "" {
