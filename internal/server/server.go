@@ -166,6 +166,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		}
 		return out, nil
 	}
+	cbSvc.CategoriesWithCodes = mccSvc.CategoriesWithCodes
 
 	registerVersion(api, apiVersion)
 	registerAuth(api, sm, authSvc)

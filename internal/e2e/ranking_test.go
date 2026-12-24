@@ -128,7 +128,9 @@ func (r rankedJSON) String() string {
 }
 
 func TestRankingE2E(t *testing.T) {
-	_, base := startApp(t)
+	pool, base := startApp(t)
+	ctx := context.Background()
+
 	t.Run("a client without a tariff keeps its bank's currency", func(t *testing.T) {
 		w := newWallet(t, base, "notariff")
 		alfa, vtb := w.month("Альфа-Банк"), w.month("ВТБ")
@@ -154,6 +156,39 @@ func TestRankingE2E(t *testing.T) {
 			if c.CurrencyKind != "rub" || c.MidPeriodAdd == "" {
 				t.Fatalf("client card = %+v, want its bank's currency and rules", c)
 			}
+		}
+	})
+
+	t.Run("a neighbour category with its own code list does not answer for a code", func(t *testing.T) {
+		w := newWallet(t, base, "neighbour")
+		// Two catalog rows of one bank under one canonical, plus one the
+		// bank publishes no codes for.
+		link := func(title string, code int) {
+			if _, err := pool.Exec(ctx, `
+				insert into bank_category_mcc (bank_category_id, mcc_code)
+				select id, $3 from bank_category where bank_id = $1 and title = $2 and created_by is null`,
+				w.banks["ВТБ"], title, code); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := pool.Exec(ctx, `
+			insert into bank_category (bank_id, title, canonical_category_id)
+			select $1, t, (select id from canonical_category where slug = 'transport')
+			from unnest(array ['Метро', 'Автобусы', 'Электрички']) t`, w.banks["ВТБ"]); err != nil {
+			t.Fatal(err)
+		}
+		link("Метро", 4111)
+		link("Автобусы", 4131)
+
+		vtb := w.month("ВТБ")
+		w.offer(vtb, "ВТБ", "Автобусы", "9", "regular", true)
+		w.offer(vtb, "ВТБ", "Электрички", "4", "regular", true)
+		var board struct {
+			Ranked []rankedJSON `json:"ranked"`
+		}
+		w.must("GET", "/api/v1/cashback/mcc-board?code=4111&date=2026-07-15", nil, &board, http.StatusOK)
+		if len(board.Ranked) != 1 || board.Ranked[0].RawTitle != "Электрички" {
+			t.Fatalf("ranked for 4111 = %v, want only the row without a code list", board.Ranked)
 		}
 	})
 }

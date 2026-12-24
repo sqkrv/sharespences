@@ -64,6 +64,10 @@ type Service struct {
 	// empty.
 	MCCMemberships func(ctx context.Context, userID uuid.UUID, code int16) ([]MembershipRow, error)
 
+	// CategoriesWithCodes lists the catalog rows that have a code list of
+	// their own, over the same seam. Nil = none are known to.
+	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
+
 	recognitions recognitionStore
 }
 
@@ -1895,14 +1899,16 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	// row (bank_category_id) that carries the code. That is the strong form
 	// and stays the primary one.
 	//
-	// By canonical, WITHIN THE SAME BANK: a row entered by title — a custom
-	// category, a bank whose catalog the picker had to fall back from, an
-	// import — has no catalog link, and requiring one made it invisible here
-	// no matter how well it mapped (report 2026-08-28: «for every PoS it
-	// showed no cards»). If the bank counts 5411 in its «Продукты», and the
-	// user's selected row IS «Продукты» by canonical identity, the bank's
-	// answer for that code is known. Staying inside one bank is what keeps
-	// this honest: it never borrows another bank's category set.
+	// By canonical, WITHIN THE SAME BANK, for a row whose own catalog entry
+	// has no code list — a custom category, or one the bank's document does
+	// not cover: requiring a list made it invisible here no matter how well
+	// it mapped (report 2026-08-28: «for every PoS it showed no cards»). If
+	// the bank counts 5411 in its «Продукты», and the user's selected row IS
+	// «Продукты» by canonical identity, the bank's answer for that code is
+	// known. Staying inside one bank is what keeps this honest: it never
+	// borrows another bank's category set. A row that does have a list has
+	// already answered: «Рестораны» is not «Фастфуд», though one canonical
+	// may group both, and the bank pays by the code.
 	matched := make(map[int64]bool, len(members))
 	matchedCanon := make(map[int32]map[int64]bool)
 	for _, m := range members {
@@ -1915,11 +1921,21 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		matchedCanon[m.BankID][*m.CanonicalCategoryID] = true
 	}
+	hasCodes := make(map[int64]bool)
+	if s.CategoriesWithCodes != nil {
+		ids, err := s.CategoriesWithCodes(ctx)
+		if err != nil {
+			return board, err
+		}
+		for _, id := range ids {
+			hasCodes[id] = true
+		}
+	}
 	// countsForCode reports whether this menu row is the bank's category for
 	// the looked-up code, by either route.
-	countsForCode := func(bankID int32, bankCategoryID, canonicalID *int64) bool {
-		if bankCategoryID != nil && matched[*bankCategoryID] {
-			return true
+	countsForCode := func(bankID int32, bankCategoryID int64, canonicalID *int64) bool {
+		if hasCodes[bankCategoryID] || matched[bankCategoryID] {
+			return matched[bankCategoryID]
 		}
 		return canonicalID != nil && matchedCanon[bankID][*canonicalID]
 	}
@@ -1939,7 +1955,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	var avail, blocked []AvailableEntry
 	covered := make(map[int64]bool) // client ids answering above the base fold
 	for _, o := range offers {
-		if !countsForCode(o.BankID, &o.BankCategoryID, o.CanonicalCategoryID) {
+		if !countsForCode(o.BankID, o.BankCategoryID, o.CanonicalCategoryID) {
 			continue
 		}
 		if !rowRange(o.PeriodStart, o.PeriodEnd).Contains(onDate) {
@@ -2003,7 +2019,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 			}
 		}
 		for _, r := range rows {
-			if !countsForCode(r.BankID, &r.BankCategoryID, r.CanonicalCategoryID) {
+			if !countsForCode(r.BankID, r.BankCategoryID, r.CanonicalCategoryID) {
 				continue
 			}
 			// Same conjunction the feed path uses (friends.go): the window
