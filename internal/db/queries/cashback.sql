@@ -59,13 +59,14 @@ where id = sqlc.arg(id)
 
 -- The unique constraint spans the owner, so it no longer catches a custom row
 -- that shadows a SEEDED title — this does, over exactly the rows the caller
--- can see.
+-- can pick: a seeded row that is switched off is not offered, so it must not
+-- block the title either.
 -- name: CountVisibleBankCategoriesWithTitle :one
 select count(*)
 from bank_category
 where bank_id = sqlc.arg(bank_id)
   and title = sqlc.arg(title)
-  and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
+  and ((created_by is null and active) or created_by = sqlc.arg(user_id)::uuid);
 
 -- Same visibility rule as the count above, minus the row being renamed —
 -- an edit that keeps the title must not collide with itself.
@@ -75,7 +76,7 @@ from bank_category
 where bank_id = sqlc.arg(bank_id)
   and title = sqlc.arg(title)
   and id <> sqlc.arg(except_id)
-  and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
+  and ((created_by is null and active) or created_by = sqlc.arg(user_id)::uuid);
 
 -- name: CreateBankCategory :one
 insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by)

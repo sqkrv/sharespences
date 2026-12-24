@@ -1560,9 +1560,9 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             * @description the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words
              */
-            bank_category_id: number;
+            bank_category_id?: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */
@@ -1711,6 +1711,8 @@ export interface components {
              * @example https://example.com/schemas/Cashback-overviewResponse.json
              */
             readonly $schema?: string;
+            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
+            bank_rows?: components["schemas"]["OverviewSingleDTO"][] | null;
             base?: components["schemas"]["OverviewBaseDTO"];
             categories: components["schemas"]["OverviewCategoryDTO"][] | null;
             clients: components["schemas"]["OverviewClientDTO"][] | null;
@@ -1719,8 +1721,11 @@ export interface components {
             partners?: components["schemas"]["PartnerFeedDTO"][] | null;
             /** Format: int32 */
             selection_opens_day?: number;
-            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
-            single_bank?: components["schemas"]["OverviewSingleDTO"][] | null;
+            /**
+             * @deprecated
+             * @description the selected bank_rows as a flat list, for clients that predate bank_rows
+             */
+            single_bank?: components["schemas"]["LookupEntryDTO"][] | null;
         };
         "Cashback-partner-offer-attachRequest": {
             /**
@@ -1872,9 +1877,9 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description the catalog row this menu row cites — every row has one since 2026-09-09
+             * @description the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words
              */
-            bank_category_id: number;
+            bank_category_id?: number;
             /** Format: int64 */
             canonical_category_id?: number;
             /** @description per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking */

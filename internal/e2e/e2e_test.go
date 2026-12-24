@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -120,6 +121,33 @@ func (c *client) must(method, path string, body any, out any, wantStatus int) {
 	if got := c.do(method, path, body, out); got != wantStatus {
 		c.t.Fatalf("%s %s: status %d, want %d", method, path, got, wantStatus)
 	}
+}
+
+// refusal sends a request that must fail and returns the status with the
+// message the user would read.
+func (c *client) refusal(method, path string, body any) (int, string) {
+	c.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(b))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		c.t.Fatalf("%s %s: decode: %v", method, path, err)
+	}
+	return resp.StatusCode, out.Detail
 }
 
 // upload posts a file through the multipart attachments endpoint.
@@ -727,12 +755,12 @@ func TestCashbackE2E(t *testing.T) {
 			Ranked   []struct {
 				Percent *string `json:"percent"`
 			} `json:"ranked"`
-		} `json:"single_bank"`
+		} `json:"bank_rows"`
 		SelectionOpensDay *int32 `json:"selection_opens_day"`
 	}
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &overview, http.StatusOK)
 	// Транспорт is selected but unmapped → invisible here, like in lookup
-	// (it reappears in single_bank once selected canonical-less rows exist —
+	// (it reappears in bank_rows once selected canonical-less rows exist —
 	// covered below). «Рестораны» (Альфа-Банк) was entered but never
 	// selected — and with Альфа-Банк 4/4 it can no longer be picked (no bank
 	// lets a pick be removed mid-period), so it is not served at all
@@ -805,7 +833,7 @@ func TestCashbackE2E(t *testing.T) {
 	if len(overview.SingleBank) != 2 || overview.SingleBank[0].Title != "Альфа-Тревел" ||
 		overview.SingleBank[0].BankName != "Альфа-Банк" || len(overview.SingleBank[0].Ranked) != 1 ||
 		overview.SingleBank[1].BankName != "Ozon Банк" {
-		t.Fatalf("overview single_bank = %+v, want Альфа-Тревел then the Озон row", overview.SingleBank)
+		t.Fatalf("overview bank_rows = %+v, want Альфа-Тревел then the Озон row", overview.SingleBank)
 	}
 	if len(overview.Clients) != 3 {
 		t.Fatalf("overview clients = %d, want 3", len(overview.Clients))
@@ -875,6 +903,18 @@ func TestCashbackE2E(t *testing.T) {
 	}
 	if status, _ := owner.uploadStatus("huge.png", "image/png", make([]byte, 11<<20)); status < 400 {
 		t.Fatalf("11 MiB upload = %d, want a 4xx", status)
+	}
+
+	// Parsing spills a part over a few KB to the temp directory; accepted or
+	// refused, nothing may stay there once the request is answered.
+	spill := t.TempDir()
+	t.Setenv("TMPDIR", spill)
+	owner.upload("big.png", "image/png", make([]byte, 64<<10))
+	if status, _ := owner.uploadStatus("big.txt", "text/plain", make([]byte, 64<<10)); status != http.StatusUnprocessableEntity {
+		t.Fatalf("text/plain upload = %d, want 422", status)
+	}
+	if left, err := os.ReadDir(spill); err != nil || len(left) != 0 {
+		t.Fatalf("uploads left %d file(s) in the temp directory (%v)", len(left), err)
 	}
 
 	attID := owner.upload("menu.png", "image/png", []byte("fake-png-bytes"))

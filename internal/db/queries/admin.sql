@@ -58,16 +58,28 @@ from bank_category bc
          join bank b on b.id = bc.bank_id
 where bc.id = $1;
 
+-- Recorded menus follow a remap by the same rule as UpdateOwnBankCategory.
 -- name: AdminUpdateCustomBankCategory :one
-update bank_category
-set title                 = $2,
-    canonical_category_id = $3,
-    kind                  = $4,
-    emoji                 = $5,
-    active                = $6
-where id = $1
-  and is_custom
-returning *;
+with prev as (select old.id, old.canonical_category_id
+              from bank_category old
+              where old.id = sqlc.arg(id)
+                and old.is_custom),
+     followed as (
+         update category_offer co
+             set canonical_category_id = sqlc.arg(canonical_category_id)
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
+set title                 = sqlc.arg(title),
+    canonical_category_id = sqlc.arg(canonical_category_id),
+    kind                  = sqlc.arg(kind),
+    emoji                 = sqlc.arg(emoji),
+    active                = sqlc.arg(active)
+where bc.id = sqlc.arg(id)
+  and bc.is_custom
+returning bc.*;
 
 -- name: AdminDeleteCustomBankCategory :execrows
 delete

@@ -276,15 +276,17 @@ export function CategoryPicker({
                         >
                           <span className="flex-none text-[15px]">{r.emoji ?? FALLBACK_EMOJI}</span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px]">{r.title}</span>
+                            {/* ✎ and ✕ take most of a narrow popover, so a
+                                custom row wraps and drops its badge below. */}
+                            <span className={`block text-[13px] ${r.is_custom ? "break-words" : "truncate"}`}>{r.title}</span>
                             {r.canonical_title_ru && r.canonical_title_ru !== r.title && (
                               <span className={`block truncate text-[10px] font-medium ${selected ? "text-white/75" : "text-tx4"}`}>
                                 → {r.canonical_title_ru}
                               </span>
                             )}
+                            {r.is_custom && <Badge tone="slate">своя</Badge>}
                           </span>
                           {r.kind !== "regular" && <Badge tone="amber">{r.kind === "super" ? "барабан" : "спец"}</Badge>}
-                          {r.is_custom && <Badge tone="slate">своя</Badge>}
                         </button>
                         {r.is_custom && (
                           <span className="flex flex-none items-center gap-1 pr-1">

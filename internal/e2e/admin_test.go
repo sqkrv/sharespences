@@ -248,6 +248,23 @@ func TestAdminE2E(t *testing.T) {
 	// --- cleanup path exercises the delete endpoints ---
 	c.must("DELETE", fmt.Sprintf("/api/mcc-changes/%d", created.ID), nil, nil, 204)
 	c.must("DELETE", fmt.Sprintf("/api/bank-categories/%d/mcc/2999", customID), nil, nil, 204)
+	// A row a recorded menu cites is refused in words, not with a 500.
+	if _, err := pool.Exec(ctx, `
+		with u as (insert into "user" (username, display_name, email)
+		           values ('menuowner', 'M', 'menuowner@example.com') returning id),
+		     cl as (insert into bank_client (user_id, bank_id) select u.id, $2 from u returning id),
+		     op as (insert into offer_period (bank_client_id, period_start, period_end)
+		            select id, '2026-07-01', '2026-07-31' from cl returning id)
+		insert into category_offer (offer_period_id, raw_title, bank_category_id)
+		select id, 'x', $1 from op`, customID, banks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.do("DELETE", fmt.Sprintf("/api/bank-categories/%d", customID), nil, nil); got != 409 {
+		t.Fatalf("delete of a catalog row a menu cites: status %d, want 409", got)
+	}
+	if _, err := pool.Exec(ctx, `delete from category_offer where bank_category_id = $1`, customID); err != nil {
+		t.Fatal(err)
+	}
 	c.must("DELETE", fmt.Sprintf("/api/bank-categories/%d", customID), nil, nil, 204)
 	// 2999 is still referenced by two PoS rows → FK refusal, then clean up.
 	if got := c.do("DELETE", "/api/mcc/2999", nil, nil); got != 409 {
@@ -256,4 +273,74 @@ func TestAdminE2E(t *testing.T) {
 	c.must("DELETE", "/api/pos/"+posIDs[0], nil, nil, 204)
 	c.must("DELETE", "/api/pos/"+posIDs[1], nil, nil, 204)
 	c.must("DELETE", "/api/mcc/2999", nil, nil, 204)
+}
+
+// Mapping a user's own category from the panel must reach the months already
+// recorded, as it does when its owner maps it: 00039 leaves such rows unmapped,
+// and a menu reads its own copy of the mapping. A menu mapped by hand keeps it.
+func TestAdminMappingReachesRecordedMenus(t *testing.T) {
+	ctx := context.Background()
+	pg, err := postgres.Run(ctx, "postgis/postgis:18-3.6",
+		postgres.WithDatabase("sharespences"),
+		postgres.WithUsername("sharespences"),
+		postgres.WithPassword("sharespences"),
+		postgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		t.Skipf("cannot start PostGIS container (Docker unavailable?): %v", err)
+	}
+	defer func() { _ = testcontainers.TerminateContainer(pg) }()
+	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.NewPool(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := migrations.Up(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		insert into bank (name) values ('Банк');
+		insert into canonical_category (slug, title_ru) values ('one', 'Первая'), ('two', 'Вторая');
+		insert into "user" (username, email, display_name) values ('proba', 'proba@example.com', 'Проба');
+		insert into bank_category (bank_id, title, is_custom, created_by)
+		select b.id, 'Кофейни у дома', true, u.id from bank b, "user" u;
+		insert into bank_client (user_id, bank_id) select u.id, b.id from "user" u, bank b;
+		insert into offer_period (bank_client_id, period_start, period_end)
+		select id, date '2026-12-01', date '2026-12-31' from bank_client;
+		insert into category_offer (offer_period_id, raw_title, bank_category_id, canonical_category_id)
+		select op.id, v.title, bc.id, (select id from canonical_category where slug = v.slug)
+		from offer_period op, bank_category bc, (values ('unmapped', null), ('by hand', 'two')) v (title, slug)`); err != nil {
+		t.Fatal(err)
+	}
+	var id, one int64
+	if err := pool.QueryRow(ctx, `select bc.id, cc.id from bank_category bc, canonical_category cc where cc.slug = 'one'`).Scan(&id, &one); err != nil {
+		t.Fatal(err)
+	}
+
+	handler, err := admin.New(admin.Config{Pool: pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	newClient(t, srv.URL).must("PUT", fmt.Sprintf("/api/bank-categories/%d", id),
+		map[string]any{"title": "Кофейни у дома", "kind": "regular", "active": true, "canonical_category_id": one}, nil, 200)
+
+	for title, want := range map[string]string{"unmapped": "one", "by hand": "two"} {
+		var got string
+		if err := pool.QueryRow(ctx, `
+			select coalesce(cc.slug, 'none') from category_offer co
+			         left join canonical_category cc on cc.id = co.canonical_category_id
+			where co.raw_title = $1`, title).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("menu row %q maps to %q, want %q", title, got, want)
+		}
+	}
 }
