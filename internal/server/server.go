@@ -670,10 +670,19 @@ const uploadPath = "/api/v1/attachments"
 // limitUploadBody bounds the request body on the one route that streams
 // bytes to disk. Over the limit, MaxBytesReader makes the read fail and the
 // multipart parse returns 422 rather than filling the disk.
+//
+// It also removes the parts the parse spilled to the temp directory. net/http
+// does that for the request it created, but the middleware above this one
+// passes on a copy, and the parsed form is set on the copy only.
 func limitUploadBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost && req.URL.Path == uploadPath {
 			req.Body = http.MaxBytesReader(w, req.Body, maxUploadBytes)
+			defer func() {
+				if req.MultipartForm != nil {
+					_ = req.MultipartForm.RemoveAll()
+				}
+			}()
 		}
 		next.ServeHTTP(w, req)
 	})

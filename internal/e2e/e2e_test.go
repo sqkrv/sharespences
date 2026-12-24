@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -875,6 +876,18 @@ func TestCashbackE2E(t *testing.T) {
 	}
 	if status, _ := owner.uploadStatus("huge.png", "image/png", make([]byte, 11<<20)); status < 400 {
 		t.Fatalf("11 MiB upload = %d, want a 4xx", status)
+	}
+
+	// Parsing spills a part over a few KB to the temp directory; accepted or
+	// refused, nothing may stay there once the request is answered.
+	spill := t.TempDir()
+	t.Setenv("TMPDIR", spill)
+	owner.upload("big.png", "image/png", make([]byte, 64<<10))
+	if status, _ := owner.uploadStatus("big.txt", "text/plain", make([]byte, 64<<10)); status != http.StatusUnprocessableEntity {
+		t.Fatalf("text/plain upload = %d, want 422", status)
+	}
+	if left, err := os.ReadDir(spill); err != nil || len(left) != 0 {
+		t.Fatalf("uploads left %d file(s) in the temp directory (%v)", len(left), err)
 	}
 
 	attID := owner.upload("menu.png", "image/png", []byte("fake-png-bytes"))
