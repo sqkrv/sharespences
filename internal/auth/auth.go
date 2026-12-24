@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/argon2"
 
 	"github.com/sqkrv/sharespences/internal/db"
@@ -179,6 +180,9 @@ var dummyHash = func() string {
 
 func (s *Service) Login(ctx context.Context, email, password string) (db.User, error) {
 	u, err := s.Q.GetUserByEmail(ctx, NormalizeEmail(email))
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return db.User{}, err
+	}
 	if err != nil || u.PasswordHash == nil {
 		VerifyPassword(password, dummyHash)
 		return db.User{}, ErrInvalidCredentials

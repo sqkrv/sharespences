@@ -332,8 +332,11 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 		}
 	}) (*struct{ Body UserDTO }, error) {
 		u, err := svc.Login(ctx, in.Body.Email, in.Body.Password)
-		if err != nil {
+		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return nil, huma.Error401Unauthorized("неверная почта или пароль")
+		}
+		if err != nil {
+			return nil, err
 		}
 		if err := sm.RenewToken(ctx); err != nil {
 			return nil, err
