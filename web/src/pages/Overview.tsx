@@ -182,6 +182,7 @@ function EntryRows({
               {!avail && e.kind === "partner" && (
                 <span className="flex-none">
                   <Chip tone="gold">партнёрка{e.partner_scope === "merchant" ? ` · только в «${e.raw_title}»` : ""}</Chip>
+                  {e.needs_activation && <span className="ml-1"><Chip tone="gold">требует активации</Chip></span>}
                 </span>
               )}
               {e.currency_kind === "points" && <span className="flex-none"><Chip tone="points">{e.points_label || "баллы"}</Chip></span>}
