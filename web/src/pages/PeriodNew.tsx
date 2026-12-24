@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, UserError, api, attachmentURL, unwrap, uploadAttachment } from "../api/client";
-import { useBankCategories, useCategories, useClients, usePeriods, useTierMap } from "../hooks";
+import { useBankCategories, useCategories, useClients, useTierMap } from "../hooks";
 import { BackButton, Badge, Btn, Card, ErrMsg, errorText, Field, Input, Select, Spinner } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
@@ -64,16 +64,31 @@ function PeriodForm() {
   // it (МКБ → the month's whole quarter, one period covering all three).
   // The period type is the bank's, so a client without a tariff has it too.
   const info = [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === client?.bank_id);
-  const isQuarter = info?.program.period_type === "quarter";
-  const range = isQuarter ? quarterRange(baseDate) : monthRange(baseDate);
+  // Read past the service worker's store and never from an earlier visit: a
+  // month deleted a moment ago must not count as recorded.
+  const recordedPeriods = useQuery({
+    queryKey: ["periods", clientID],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(clientID) } }, cache: "no-store" })) ?? [],
+    enabled: clientID !== "",
+    gcTime: 0,
+  });
+  const periods = recordedPeriods.data ?? [];
+  // Single months already recorded inside the quarter leave only the month
+  // itself to fill.
+  const quarter = quarterRange(baseDate);
+  const splitQuarter = periods.some(
+    (p) => p.period_start <= quarter.end && p.period_end >= quarter.start && !(p.period_start <= quarter.start && p.period_end >= quarter.end),
+  );
+  const isQuarter = info?.program.period_type === "quarter" && !splitQuarter;
+  const range = isQuarter ? quarter : monthRange(baseDate);
   const { start, end } = range;
   const monthISO = isoDate(baseDate);
 
   // The month may already exist: created here and left empty, or fully
   // written. Creating it again is refused, so an empty one is filled and a
   // written one is opened.
-  const periods = usePeriods();
-  const existing = (periods.data ?? []).find((p) => String(p.bank_client_id) === clientID && p.period_start <= end && p.period_end >= start);
+  const existing = periods.find((p) => p.period_start <= start && p.period_end >= end);
   const recorded = existing != null && existing.offer_count > 0;
 
   const create = useMutation({
@@ -220,14 +235,14 @@ function PeriodForm() {
           )}
           <Btn
             type="button"
-            disabled={recorded || create.isPending || recognize.isPending || !clientID || files.length === 0}
+            disabled={recorded || recordedPeriods.isLoading || create.isPending || recognize.isPending || !clientID || files.length === 0}
             className="w-full"
             onClick={() => recognize.mutate()}
             title={files.length === 0 ? "Сначала приложи скрины меню выше" : undefined}
           >
             {recognize.isPending ? "Загрузка скриншотов…" : "Распознать со скриншотов"}
           </Btn>
-          <Btn type="submit" variant="soft" disabled={recorded || create.isPending || recognize.isPending || !clientID} className="w-full">
+          <Btn type="submit" variant="soft" disabled={recorded || recordedPeriods.isLoading || create.isPending || recognize.isPending || !clientID} className="w-full">
             {create.isPending ? "Создание…" : "Заполнить вручную"}
           </Btn>
           <ErrMsg error={create.error} />

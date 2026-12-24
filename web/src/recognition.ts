@@ -286,10 +286,11 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
         await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(draft.clientID) } }, ...fresh }),
       ) ?? [];
     existing = periods.find((p) => p.period_start <= draft.start && p.period_end >= draft.end);
-    const inTheWay = periods.find((p) => p.period_start <= draft.end && p.period_end >= draft.start);
-    if (!existing && inTheWay) {
+    const inTheWay = periods.filter((p) => p.period_start <= draft.end && p.period_end >= draft.start);
+    if (!existing && inTheWay.length > 0) {
+      const months = inTheWay.map((p) => monthNameOf(p.period_start)).reverse().join(", ");
       throw new UserError(
-        `За ${monthNameOf(inTheWay.period_start)} уже есть отдельная запись, поэтому меню на весь срок не сохранить. Удали её и нажми ещё раз или заполни оставшиеся месяцы вручную`,
+        `Отдельно уже записано: ${months}. Меню на весь срок поверх не сохранить: удали эти записи и нажми ещё раз или заполни оставшиеся месяцы вручную`,
       );
     }
   }
