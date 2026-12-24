@@ -1112,7 +1112,7 @@ type OverviewResult struct {
 }
 
 // fallbackEntries picks the selected rows that answer «а если категория не
-// выбрана нигде?»: ordinary regular rows mapped to canonical all-purchases
+// выбрана нигде?»: regular rows and барабаны mapped to canonical all-purchases
 // («За все покупки» — a category like any other, 2026-07-09; it pays
 // only when no other selected category matches, which is why it doubles as
 // the «Остальное» display). exceptCat skips rows already listed as the
@@ -1123,8 +1123,8 @@ func fallbackEntries(offers []db.ListUserOffersRow, allPurposesID *int64, except
 		if !o.Selected || allPurposesID == nil || o.CanonicalCategoryID == nil {
 			continue
 		}
-		if *o.CanonicalCategoryID != *allPurposesID || OfferKind(o.Kind) != OfferRegular {
-			continue
+		if *o.CanonicalCategoryID != *allPurposesID || OfferKind(o.Kind) == OfferSpecial {
+			continue // pays under a condition the app does not model
 		}
 		if exceptCat != nil && *o.CanonicalCategoryID == *exceptCat {
 			continue
@@ -1871,7 +1871,7 @@ type MCCBoard struct {
 	// friend can still pick it if asked. Kept apart from Available because
 	// the viewer cannot pick it themselves — no offer id travels with it.
 	FriendAvailable []AvailableEntry
-	Base            []LookupEntry // clients whose only answer is the selected base row
+	Base            []LookupEntry // selected base rows of the clients with no picked category for the code
 }
 
 // friendRowKey collapses a friend's same menu row across the two periods the
@@ -1953,7 +1953,10 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 
 	var entries []LookupEntry
 	var avail, blocked []AvailableEntry
-	covered := make(map[int64]bool) // client ids answering above the base fold
+	// Clients whose picked category pays for this code, so their base rate
+	// does not. A row merely on the menu covers nothing: until it is picked,
+	// the base rate is what the card pays.
+	covered := make(map[int64]bool)
 	for _, o := range offers {
 		if !countsForCode(o.BankID, o.BankCategoryID, o.CanonicalCategoryID) {
 			continue
@@ -1963,7 +1966,9 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		if o.Selected {
 			entries = append(entries, entryOf(o))
-			covered[o.BankClientID] = true
+			if OfferKind(o.Kind) != OfferSpecial {
+				covered[o.BankClientID] = true
+			}
 			continue
 		}
 		if OfferKind(o.Kind) == OfferSpecial {
@@ -1988,13 +1993,11 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		if !verdict.Pickable() {
 			// The bank does count this code — in a category this period can
-			// no longer take. Shown apart, and deliberately NOT «covered»:
-			// the client's honest answer here stays its base row.
+			// no longer take.
 			blocked = append(blocked, row)
 			continue
 		}
 		avail = append(avail, row)
-		covered[o.BankClientID] = true
 	}
 
 	friends, rows, err := s.sharedRows(ctx, userID)

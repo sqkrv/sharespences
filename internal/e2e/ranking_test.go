@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -189,6 +190,50 @@ func TestRankingE2E(t *testing.T) {
 		w.must("GET", "/api/v1/cashback/mcc-board?code=4111&date=2026-07-15", nil, &board, http.StatusOK)
 		if len(board.Ranked) != 1 || board.Ranked[0].RawTitle != "Электрички" {
 			t.Fatalf("ranked for 4111 = %v, want only the row without a code list", board.Ranked)
+		}
+	})
+
+	t.Run("a rate on all purchases answers whatever its kind", func(t *testing.T) {
+		w := newWallet(t, base, "baserate")
+		alfa, vtb := w.month("Альфа-Банк"), w.month("ВТБ")
+		// Titles without a canonical in the seed would not do: the base row
+		// is found by «all-purchases» alone.
+		all := func(bank string) string {
+			var title string
+			if err := pool.QueryRow(ctx, `
+				select bc.title from bank_category bc join canonical_category cc on cc.id = bc.canonical_category_id
+				where bc.bank_id = $1 and cc.slug = 'all-purchases' and bc.active limit 1`, w.banks[bank]).Scan(&title); err != nil {
+				t.Fatalf("%s has no all-purchases row: %v", bank, err)
+			}
+			return title
+		}
+		w.offer(alfa, "Альфа-Банк", all("Альфа-Банк"), "5", "super", true)
+		w.offer(vtb, "ВТБ", all("ВТБ"), "1", "regular", true)
+		// On the menu, not picked: the base rate is what pays today.
+		w.offer(alfa, "Альфа-Банк", "Продукты", "7", "regular", false)
+		if _, err := pool.Exec(ctx, `
+			insert into bank_category_mcc (bank_category_id, mcc_code)
+			select id, 5411 from bank_category where bank_id = $1 and title = 'Продукты' and created_by is null
+			on conflict do nothing`, w.banks["Альфа-Банк"]); err != nil {
+			t.Fatal(err)
+		}
+
+		var ov struct {
+			Base *struct {
+				Best rankedJSON `json:"best"`
+			} `json:"base"`
+		}
+		w.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &ov, http.StatusOK)
+		if ov.Base == nil || ov.Base.Best.BankName != "Альфа-Банк" {
+			t.Fatalf("feed base = %+v, want the granted 5%%", ov.Base)
+		}
+		var board struct {
+			Available []rankedJSON `json:"available"`
+			Base      []rankedJSON `json:"base"`
+		}
+		w.must("GET", "/api/v1/cashback/mcc-board?code=5411&date=2026-07-15", nil, &board, http.StatusOK)
+		if len(board.Available) != 1 || !slices.ContainsFunc(board.Base, func(r rankedJSON) bool { return r.BankName == "Альфа-Банк" }) {
+			t.Fatalf("5411: available %v, base %v — want the 5%% that already pays beside the pickable 7%%", board.Available, board.Base)
 		}
 	})
 }
