@@ -421,7 +421,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">{verdictNote(a) || "свободный слот"}</span>
+                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(a)].filter(Boolean).join(" · ")}</span>
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}«{a.raw_title}»</span>
                   </p>
                 </div>
@@ -779,6 +779,9 @@ function CategoryScreen({ slug }: { slug: string }) {
                 </button>
               );
             })}
+            {!best && others.length > 0 && available.length > 0 && (
+              <p className="mx-0.5 pt-1 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Можно выбрать</p>
+            )}
             {available.map((e) => (
               <button
                 key={e.offer_id}
@@ -794,7 +797,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">{verdictNote(e) || "свободный слот"}</span>
+                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(e)].filter(Boolean).join(" · ")}</span>
                     <span className="text-tx4">«{e.raw_title}»</span>
                   </p>
                 </div>
