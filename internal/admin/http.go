@@ -38,7 +38,7 @@ func httpErr(err error) error {
 		return huma.Error404NotFound("не найдено")
 	case isPgCode(err, "23505"):
 		return huma.Error409Conflict("такая строка уже существует")
-	case isPgCode(err, "23503"):
+	case isPgCode(err, "23503"), isPgCode(err, "23001"): // 23001 is ON DELETE RESTRICT
 		return huma.Error409Conflict("строка используется другими записями")
 	}
 	return err

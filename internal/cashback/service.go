@@ -518,7 +518,7 @@ func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id i
 	}
 	// Since 00039 the FK is ON DELETE RESTRICT: recorded menus keep pointing
 	// at the row they were entered with. Counting first is only so the
-	// refusal is a Russian sentence instead of a 23503.
+	// refusal is a Russian sentence instead of a 23001.
 	used, err := s.Q.CountOffersUsingBankCategory(ctx, id)
 	if err != nil {
 		return err
@@ -529,7 +529,7 @@ func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id i
 	n, err := s.Q.DeleteOwnBankCategory(ctx, db.DeleteOwnBankCategoryParams{ID: id, UserID: userID})
 	if err != nil {
 		// A menu row recorded between the count and the delete.
-		if isPgCode(err, "23503") {
+		if isPgCode(err, "23001") {
 			return ErrBankCategoryInUse
 		}
 		return err

@@ -248,6 +248,23 @@ func TestAdminE2E(t *testing.T) {
 	// --- cleanup path exercises the delete endpoints ---
 	c.must("DELETE", fmt.Sprintf("/api/mcc-changes/%d", created.ID), nil, nil, 204)
 	c.must("DELETE", fmt.Sprintf("/api/bank-categories/%d/mcc/2999", customID), nil, nil, 204)
+	// A row a recorded menu cites is refused in words, not with a 500.
+	if _, err := pool.Exec(ctx, `
+		with u as (insert into "user" (username, display_name, email)
+		           values ('menuowner', 'M', 'menuowner@example.com') returning id),
+		     cl as (insert into bank_client (user_id, bank_id) select u.id, $2 from u returning id),
+		     op as (insert into offer_period (bank_client_id, period_start, period_end)
+		            select id, '2026-07-01', '2026-07-31' from cl returning id)
+		insert into category_offer (offer_period_id, raw_title, bank_category_id)
+		select id, 'x', $1 from op`, customID, banks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.do("DELETE", fmt.Sprintf("/api/bank-categories/%d", customID), nil, nil); got != 409 {
+		t.Fatalf("delete of a catalog row a menu cites: status %d, want 409", got)
+	}
+	if _, err := pool.Exec(ctx, `delete from category_offer where bank_category_id = $1`, customID); err != nil {
+		t.Fatal(err)
+	}
 	c.must("DELETE", fmt.Sprintf("/api/bank-categories/%d", customID), nil, nil, 204)
 	// 2999 is still referenced by two PoS rows → FK refusal, then clean up.
 	if got := c.do("DELETE", "/api/mcc/2999", nil, nil); got != 409 {
