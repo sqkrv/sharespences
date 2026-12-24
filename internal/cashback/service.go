@@ -423,8 +423,9 @@ func (s *Service) ListBankCategories(ctx context.Context, userID uuid.UUID, bank
 //
 // The row belongs to its author and nobody else sees it: the catalog is a
 // shared namespace on an installation with open registration, so a typo or a
-// joke title would otherwise reach every account holding that bank. A title
-// the seed ships later coexists with it (00019).
+// joke title would otherwise reach every account holding that bank. When the
+// seed ships the title later, a row without its own icon or a different
+// mapping is folded into the shared one; any other coexists with it (00019).
 func (s *Service) CreateBankCategory(ctx context.Context, userID uuid.UUID, bankID int32, title string, canonicalID *int64, kind OfferKind, emoji *string) (db.BankCategory, error) {
 	// The unique constraint only rejects a second row of the caller's own, so
 	// a title already in their catalog — theirs OR seeded — is rejected here.
