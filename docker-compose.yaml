@@ -1,6 +1,8 @@
 # Run/dev stack AND the production deployment descriptor. `docker compose up
 # --build` gives a migrated + seeded app on http://localhost:8080; a server
-# deploys this same file with `git pull` + `docker compose up -d --build`.
+# deploys this same file in the steps of README «Updating a deployment».
+# ⚠️ Not with `up -d --build`: that removes the running app before migrate and
+# seed have run, so a failure in either leaves the site down.
 # ⚠️ Nothing here is dev-only by virtue of living here. A value added below
 # reaches production unless it is explicitly parameterized — which is why the
 # database password has no default at all and COOKIE_SECURE defaults to true.
@@ -12,10 +14,10 @@ x-backend: &backend
     context: .
     args:
       # Stamps GET /api/v1/version and the «О приложении» card (ADR-0006
-      # CalVer). Pass it inline at deploy time — VERSION=v2026.7.4 docker
-      # compose up -d --build — rather than pinning it in .env, where the
-      # value outlives the release it names and the app then reports a
-      # version it is not running. Unset builds report "dev".
+      # CalVer). Export it in the shell that builds — export
+      # VERSION=v2026.7.4 — rather than pinning it in .env, where the value
+      # outlives the release it names and the app then reports a version it
+      # is not running. Unset builds report "dev".
       VERSION: ${VERSION:-dev}
   image: sharespences
   environment:
@@ -31,10 +33,10 @@ x-backend: &backend
     # shared with the `db` service below so the two can never drift apart.
     DATABASE_URL: postgres://${POSTGRES_USER:-sharespences}:${POSTGRES_PASSWORD:?set it in .env, see .env.example}@db:5432/${POSTGRES_DB:-sharespences}
     # ⚠️ Defaults to TRUE, and must stay that way. This same file is the
-    # production deployment descriptor (`git pull` + `docker compose up -d
-    # --build`), so a `:-false` default here silently ships a session cookie
-    # without the Secure flag to a real deployment — the variable is injected
-    # unconditionally, which overrides the binary's own secure-by-default.
+    # production deployment descriptor, so a `:-false` default here silently
+    # ships a session cookie without the Secure flag to a real deployment —
+    # the variable is injected unconditionally, which overrides the binary's
+    # own secure-by-default.
     # For local http, where Safari refuses to store a Secure cookie and login
     # then fails with no visible error, opt out per-machine instead:
     #   echo COOKIE_SECURE=false >> .env

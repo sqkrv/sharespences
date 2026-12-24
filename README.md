@@ -133,6 +133,31 @@ one-shots, and the rest of the stack waits on them reporting completion.
 Restarts follow process exit, so a container whose healthcheck reports
 unhealthy while its process keeps running is not one of them.
 
+### Updating a deployment
+
+`docker compose up -d --build` is for a first start. On a running deployment
+it removes the app before the migrations and the seed have run, so a failure
+in either leaves the site down. These steps keep the old version serving
+until the new one is ready:
+
+```sh
+docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/sharespences-before-update.dump
+git fetch --tags && git checkout <tag>
+export VERSION=<tag>
+docker compose build
+docker compose run --rm migrate
+docker compose run --rm --no-deps seed
+docker compose up -d --no-deps app admin   # only if both runs succeeded
+```
+
+Keep the dump outside the repository, which does not ignore it. Afterwards
+`GET /api/v1/version` answers with the new tag.
+
+To go back, check out the old tag and repeat `export VERSION`, `build` and the
+last line: every service runs the one `sharespences` image, so the old one no
+longer exists until it is built again. Migrations are not undone by this. If
+the old version cannot work with the new schema, restore the dump.
+
 Builds identify themselves. Pass the version at build time and it is served
 at `GET /api/v1/version` and shown in «Сервисы» → «О приложении»:
 
