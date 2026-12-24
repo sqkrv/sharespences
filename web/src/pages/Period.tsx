@@ -738,7 +738,7 @@ export default function Period() {
             joined the slot counter. A quarter (МКБ) is the case the header
             cannot name, and the dates here are what answer it. */}
         <span className="text-[13px] font-bold">{fmtRange(p.period_start, p.period_end)}</span>
-        <span className="flex flex-none items-center gap-2">
+        <span className="flex flex-none items-center gap-2 has-[form]:shrink has-[form]:flex-wrap has-[form]:justify-end">
           <ScreenshotsChip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
           <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} />
         </span>
