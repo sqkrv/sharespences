@@ -182,7 +182,7 @@ export default function PartnerNew() {
             <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="10% баллами в Лавке" />
           </Field>
 
-          <Field label="Где действует">
+          <Field label="Где действует" group>
             <div className="flex gap-2">
               <span className="flex flex-none overflow-hidden rounded-xl border border-brd2">
                 {(
@@ -238,7 +238,7 @@ export default function PartnerNew() {
             <Field label="Ставка">
               <Input inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="10" />
             </Field>
-            <Field label="Начисляется">
+            <Field label="Начисляется" group>
               <span className="flex overflow-hidden rounded-xl border border-brd2">
                 {(
                   [

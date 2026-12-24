@@ -102,13 +102,18 @@ export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone
 // min-width:auto refuses to shrink below its content — an iOS
 // input[type=date] is wider than its box, so the column would overflow
 // the card (see the input rule in index.css).
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block min-w-0">
+//
+// group: several buttons instead of one input. A <label> hands a tap on its
+// caption to the first control inside, which here would change the choice.
+export function Field({ label, group, children }: { label: string; group?: boolean; children: ReactNode }) {
+  const body = (
+    <>
       <span className="mb-1 block text-[10px] font-medium uppercase tracking-[.06em] text-tx4">{label}</span>
       {children}
-    </label>
+    </>
   );
+  if (group) return <div role="group" aria-label={label} className="min-w-0">{body}</div>;
+  return <label className="block min-w-0">{body}</label>;
 }
 
 // The browser's own constraint bubbles («Please fill out this field») follow
