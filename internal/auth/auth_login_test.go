@@ -57,8 +57,9 @@ func TestLoginHashesForUnknownEmails(t *testing.T) {
 	}()
 	var early bool
 	select {
-	case <-done:
+	case err := <-done:
 		early = true
+		done <- err
 	case <-time.After(300 * time.Millisecond):
 	}
 	for range cap(hashSlots) {
