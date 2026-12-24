@@ -408,8 +408,11 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 		Path: "/api/v1/auth/me", Summary: "Current user", Tags: []string{"auth"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body UserDTO }, error) {
 		u, err := svc.Q.GetUserByID(ctx, auth.UserID(ctx))
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, huma.Error401Unauthorized("нужно войти")
+		}
+		if err != nil {
+			return nil, err
 		}
 		return &struct{ Body UserDTO }{userDTO(u)}, nil
 	})
