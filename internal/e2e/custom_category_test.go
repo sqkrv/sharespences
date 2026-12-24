@@ -115,6 +115,20 @@ func TestCustomCategoryE2E(t *testing.T) {
 		t.Fatalf("blank emoji stored as %v, want null", blank.Emoji)
 	}
 
+	// --- a title the catalog holds but does not offer ---
+	// The picker lists active rows only, so a switched-off one must not
+	// block recording its title; an active one still does.
+	for title, want := range map[string]int{
+		"Фастфуд, кафе и рестораны": http.StatusCreated,
+		"Кафе и рестораны":          http.StatusConflict,
+	} {
+		if got := owner.do("POST", "/api/v1/cashback/bank-categories", map[string]any{
+			"bank_id": alfaID, "title": title,
+		}, nil); got != want {
+			t.Fatalf("own row «%s»: %d, want %d", title, got, want)
+		}
+	}
+
 	// --- editing one's own row ---
 	var cats []struct {
 		ID    int64  `json:"id"`
