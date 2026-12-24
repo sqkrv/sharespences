@@ -33,13 +33,24 @@ const (
 	saltLen      = 16
 )
 
+// Each argon2 run holds argonMemory (64 MiB) until it finishes, and sign-in is
+// open to anyone: a burst of attempts would otherwise take as much memory as
+// it has requests. The rest wait their turn, about a tenth of a second each.
+var hashSlots = make(chan struct{}, 4)
+
+func deriveKey(password string, salt []byte, t, mem uint32, p uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2.IDKey([]byte(password), salt, t, mem, p, keyLen)
+}
+
 // HashPassword produces a PHC-formatted argon2id hash.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := deriveKey(password, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -65,7 +76,7 @@ func VerifyPassword(password, phc string) bool {
 	if err != nil {
 		return false
 	}
-	got := argon2.IDKey([]byte(password), salt, t, mem, p, uint32(len(want)))
+	got := deriveKey(password, salt, t, mem, p, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 

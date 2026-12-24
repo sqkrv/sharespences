@@ -28,3 +28,28 @@ func TestLoginTimingIsFlatForUnknownEmails(t *testing.T) {
 		t.Fatalf("wrong password %v vs unknown email %v: ratio %.2f, want within 4x", wrongPassword, unknownEmail, ratio)
 	}
 }
+
+// Every hash in progress holds 64 MiB, so the number in progress is bounded.
+func TestPasswordHashingIsBounded(t *testing.T) {
+	for range cap(hashSlots) {
+		hashSlots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		VerifyPassword("nope", dummyHash)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("a hash ran with every slot taken")
+	case <-time.After(300 * time.Millisecond):
+	}
+	for range cap(hashSlots) {
+		<-hashSlots
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiting hash never ran")
+	}
+}
