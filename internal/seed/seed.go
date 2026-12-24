@@ -701,9 +701,9 @@ var aliases = []struct{ bank, raw, slug string }{
 
 // Seeded titles that were later renamed/retired: the refresh upsert keys on
 // (bank, title), so a rename leaves the old row behind — this list removes
-// it from existing DBs. Deleting is safe: offers keep their raw_title
-// snapshot (FK nulls out), MCC memberships cascade and re-land on the new
-// title via the seed CSV.
+// it from existing DBs. A row some recorded menu cites cannot be deleted
+// (00039); it is deactivated instead, which keeps it out of the picker while
+// the menu goes on reading and ranking as recorded.
 var retiredBankCategories = []struct{ bank, title string }{
 	{"Альфа-Банк", "Супермаркеты"}, // → «Продукты»
 	{"Т-Банк", "Бензин в городе"},  // → «Топливо в Городе»
@@ -1656,13 +1656,21 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 	// Retired titles go first, so a rename never leaves both spellings behind.
 	for _, r := range retiredBankCategories {
 		if _, err := pool.Exec(ctx, `
-			delete from bank_category bc
-			using bank b
-			where b.id = bc.bank_id
-			  and b.name = $1
-			  and bc.title = $2
-			  and bc.created_by is null
-			  and not bc.is_custom`, r.bank, r.title); err != nil {
+			with retired as (
+				select bc.id,
+				       exists (select from category_offer co where co.bank_category_id = bc.id) as cited
+				from bank_category bc
+				         join bank b on b.id = bc.bank_id
+				where b.name = $1
+				  and bc.title = $2
+				  and bc.created_by is null
+				  and not bc.is_custom
+			), hidden as (
+				update bank_category set active = false
+				where id in (select id from retired where cited)
+			)
+			delete from bank_category
+			where id in (select id from retired where not cited)`, r.bank, r.title); err != nil {
 			return fmt.Errorf("seed retire bank category %s/%s: %w", r.bank, r.title, err)
 		}
 	}
