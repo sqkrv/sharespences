@@ -205,6 +205,25 @@ where a.id = $1
   and not exists (select 1 from offer_period_attachment where attachment_id = $1)
   and not exists (select 1 from partner_offer_attachment where attachment_id = $1);
 
+-- LockOfferPeriod queues writers of one month's menu, so that a check and the
+-- write it allows are not interleaved with another request's.
+-- name: LockOfferPeriod :exec
+select id
+from offer_period
+where id = $1
+for no key update;
+
+-- HasSameOffer: does the month already hold this category under the same type
+-- and percent? exclude_id is the row being edited, 0 for a new one.
+-- name: HasSameOffer :one
+select exists(select 1
+              from category_offer
+              where offer_period_id = @offer_period_id
+                and bank_category_id = @bank_category_id
+                and kind = @kind
+                and percent is not distinct from sqlc.narg('percent')::numeric
+                and id <> @exclude_id);
+
 -- name: CreateCategoryOffer :one
 insert into category_offer (offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value)
 values ($1, $2, $3, $4, $5, $6, $7, $8)

@@ -49,20 +49,42 @@ import "./index.css";
 // 15s once already offline). Re-probing on such a failure is what makes the
 // chip — and with it the link to the status page — appear at the moment the
 // user hits the outage, instead of on their next app switch.
-const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: (err) => recheckNetwork(err) }),
-  mutationCache: new MutationCache({ onError: (err) => recheckNetwork(err) }),
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (err, query) => {
+      recheckNetwork(err);
+      if (query.queryKey[0] !== "me") recheckSession(err);
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (err) => {
+      recheckNetwork(err);
+      recheckSession(err);
+    },
+  }),
   defaultOptions: {
     queries: {
       networkMode: "always",
       // 'always' also flips this default to false, which would leave
       // cache-served data on screen after the network returns.
       refetchOnReconnect: true,
-      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+      // Nor is a timeout worth repeating: each attempt costs its full length.
+      retry: (count, err) =>
+        !(err instanceof ApiError && err.status < 500) &&
+        !(err instanceof DOMException) &&
+        count < 2,
     },
     mutations: { networkMode: "always" },
   },
 });
+
+// A session ends in the middle of use: its lifetime is fixed, not extended by
+// visits. Any request can be the first to learn of it, so a 401 re-reads the
+// account, and RequireAuth takes a signed-out user to /login. A 401 that means
+// something else (a wrong password on /login) changes nothing here.
+function recheckSession(err: unknown) {
+  if (err instanceof ApiError && err.status === 401) void queryClient.invalidateQueries({ queryKey: ["me"] });
+}
 
 // The retired /lookup URL, kept as a redirect for cached shells/bookmarks.
 function LegacyLookup() {

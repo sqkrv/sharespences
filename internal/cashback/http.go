@@ -74,7 +74,8 @@ func httpErr(err error) error {
 		return huma.Error404NotFound("не найдено")
 	case errors.Is(err, ErrSlotsExhausted),
 		errors.Is(err, ErrAlreadySelected),
-		errors.Is(err, ErrPeriodOverlap):
+		errors.Is(err, ErrPeriodOverlap),
+		errors.Is(err, ErrOfferRepeated):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrBankCategoryExists), errors.Is(err, ErrBankCategoryInUse):
 		return huma.Error409Conflict(err.Error())

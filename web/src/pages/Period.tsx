@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, unwrap, uploadAttachment, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
+import { api, ApiError, isNetworkError, isServerError, unwrap, uploadAttachment, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
 import { useBankCategories, useBanks, useCards, useCategories, useClients, useTierMap } from "../hooks";
 import { BackButton, BankBadge, Btn, Card, CheckDot, ErrMsg, errorText, Field, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
@@ -81,24 +81,39 @@ function AddOfferForm({
   const [cap, setCap] = useState("");
   const [kind, setKind] = useState<"regular" | "super" | "special">("regular");
 
+  // The previous attempt got no answer, so its row may already be written.
+  const unanswered = useRef(false);
   const create = useMutation({
     mutationFn: async () => {
       if (!picked) return;
-      return unwrap(
-        await api.POST("/api/v1/cashback/category-offers", {
-          body: {
-            offer_period_id: periodID,
-            raw_title: picked.title,
-            bank_category_id: picked.bankCategoryID!,
-            ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
-            ...(percent ? { percent } : {}),
-            ...(cap ? { cap_value: cap } : {}),
-            kind,
-          },
-        }),
-      );
+      try {
+        unwrap(
+          await api.POST("/api/v1/cashback/category-offers", {
+            body: {
+              offer_period_id: periodID,
+              raw_title: picked.title,
+              bank_category_id: picked.bankCategoryID!,
+              ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
+              ...(percent ? { percent } : {}),
+              ...(cap ? { cap_value: cap } : {}),
+              kind,
+            },
+          }),
+        );
+      } catch (e) {
+        // «Already there» after such an attempt means that it was written.
+        if (!(unanswered.current && e instanceof ApiError && e.status === 409)) throw e;
+      }
+    },
+    onError: (err) => {
+      unanswered.current = isNetworkError(err) || isServerError(err);
+      // A browser may resend a request by itself, so the row a refusal speaks
+      // of can be missing from the list on screen. Not after a request without
+      // an answer: a read that hangs too would hold up the next one.
+      if (err instanceof ApiError && err.status === 409) qc.invalidateQueries({ queryKey: ["period", periodID] });
     },
     onSuccess: () => {
+      unanswered.current = false;
       setPicked(null);
       setPercent("");
       setCap("");
@@ -429,11 +444,15 @@ function SlotsEditor({
   used,
   max,
   override,
+  onError,
 }: {
   periodID: number;
   used: number;
   max?: number | null;
   override?: number | null;
+  // The counter shares its line with the dates, so a failed save is shown by
+  // the page, below that line.
+  onError: (err: unknown) => void;
 }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -447,6 +466,8 @@ function SlotsEditor({
           body: { value: v },
         }),
       ),
+    onMutate: () => onError(null),
+    onError,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["period", periodID] });
       qc.invalidateQueries({ queryKey: ["helper", periodID] });
@@ -473,7 +494,10 @@ function SlotsEditor({
             Сброс
           </Btn>
         )}
-        <Btn type="button" variant="ghost" className="!px-2.5 !py-1.5 text-xs" onClick={() => setEditing(false)}>
+        <Btn type="button" variant="ghost" className="!px-2.5 !py-1.5 text-xs" onClick={() => {
+          onError(null);
+          setEditing(false);
+        }}>
           ✕
         </Btn>
       </form>
@@ -509,6 +533,7 @@ export default function Period() {
   const banks = useBanks();
   const bankCats = useBankCategories(period.data?.bank_id);
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
+  const [slotsError, setSlotsError] = useState<unknown>(null);
   const [editingID, setEditingID] = useState<number | null>(null);
   // 2d: neighbor comparisons and collision details live behind a tap on the
   // row — the list stays scannable, the sticky bar still counts collisions.
@@ -743,9 +768,10 @@ export default function Period() {
         <span className="text-[13px] font-bold">{fmtRange(p.period_start, p.period_end)}</span>
         <span className="flex flex-none items-center gap-2 has-[form]:shrink has-[form]:flex-wrap has-[form]:justify-end">
           <ScreenshotsChip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
-          <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} />
+          <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} onError={setSlotsError} />
         </span>
       </div>
+      <ErrMsg error={slotsError} />
 
       <div className="space-y-1.5">
         {(p.offers ?? []).length === 0 && (
