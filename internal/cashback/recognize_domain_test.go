@@ -496,8 +496,19 @@ func TestBuildDraftGrantedRowKeepsKindOverCatalog(t *testing.T) {
 // A row without a printed limit sometimes comes back with its own percent as
 // one, and «3 тыс.» parses as 3: neither may be saved as a limit in rubles.
 func TestBuildDraftImplausibleCap(t *testing.T) {
-	for _, c := range []string{"30", "3 тыс."} {
-		draft := BuildDraft([]RecognizedImage{menuImage(vision.Row{Percent: "30", Title: "Такси", Cap: c})}, nil, nil, "", nil)
+	build := func(percent, limit string) RecognitionDraftDTO {
+		return BuildDraft([]RecognizedImage{menuImage(vision.Row{Percent: percent, Title: "Такси", Cap: limit})}, nil, nil, "", nil)
+	}
+	for _, c := range []string{"5000", "до 5 000 кешбэка", "10 000 ₽", "1500,50 ₽"} {
+		if r := build("30", c).Rows[0]; r.CapValue == nil || r.NeedsReview {
+			t.Errorf("cap %q: row = %+v, want the limit without a note", c, r)
+		}
+	}
+	if r := build("100", "100").Rows[0]; r.CapValue != nil || !r.NeedsReview {
+		t.Errorf("a limit repeating the percent: row = %+v, want no limit and a note", r)
+	}
+	for _, c := range []string{"30", "3 тыс.", "до 100 тыс. ₽", "150к", "200 к ₽", "300 млн", "100.000 ₽", "100,000"} {
+		draft := build("30", c)
 		if r := draft.Rows[0]; r.CapValue != nil || !r.NeedsReview || !hasNote(r.ReviewNotes, "не похоже на лимит") {
 			t.Errorf("cap %q: row = %+v, want no limit and a note", c, r)
 		}

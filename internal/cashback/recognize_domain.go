@@ -137,6 +137,18 @@ func percentInRange(s string) bool {
 // read twice, or «3 тыс.» cut down to 3.
 var minPlausibleCap = decimal.NewFromInt(100)
 
+// shortenedCapRe finds a figure that parseExtractedNumber reads as far too
+// small: thousands or millions in words («100 тыс.», «100к», «1 млн»), or a dot
+// or comma that groups digits («100.000»).
+var shortenedCapRe = regexp.MustCompile(`(?i)тыс|млн|\d\s*[кk](?:[^\p{L}]|$)|(?:^|\D)\d{1,3}[.,]\d{3}(?:\D|$)`)
+
+// plausibleCap reports whether a limit read off a screenshot may prefill the
+// row; anything else stays empty with a note.
+func plausibleCap(raw, value string, percents []string) bool {
+	v, err := decimal.NewFromString(value)
+	return err == nil && !v.LessThan(minPlausibleCap) && !shortenedCapRe.MatchString(raw) && !containsStr(percents, value)
+}
+
 // slotIsRemaining classifies the slot reading's grammar: «Выберите ещё 5
 // категорий» / «Select 4 more» state what REMAINS, so the effective total
 // adds the already-checked rows (spec §6; run-4 measured the model can
@@ -353,7 +365,7 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			}
 		case 1:
 			c := dr.caps[0]
-			if v, err := decimal.NewFromString(c); err == nil && v.LessThan(minPlausibleCap) {
+			if !plausibleCap(row.RawCap, c, dr.percents) {
 				row.NeedsReview = true
 				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит прочитан как «%s» — это не похоже на лимит, впиши его, если он есть на скриншоте", row.RawCap))
 				break
