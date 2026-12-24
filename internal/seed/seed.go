@@ -1341,6 +1341,7 @@ var bankCategories = []bankCategory{
 	{bank: "МТС Деньги", title: "Рестораны", slug: "restaurants"},
 	{bank: "МТС Деньги", title: "Спортивные товары", slug: "sport-goods"},
 	{bank: "МТС Деньги", title: "Стоматология", slug: "medicine"},
+	{bank: "МТС Деньги", title: "Сувениры", slug: "souvenirs"},
 	{bank: "МТС Деньги", title: "Супермаркеты", slug: "supermarkets"},
 	{bank: "МТС Деньги", title: "Такси", slug: "taxi"},
 	{bank: "МТС Деньги", title: "Такси, каршеринг и аренда авто", slug: "taxi"},
@@ -1358,10 +1359,10 @@ var bankCategories = []bankCategory{
 	// and QR-channel rows — a canonical would make the lookup promise their
 	// rate at an ordinary merchant.
 	{bank: "МТС Деньги", title: "Налоги и штрафы", emoji: "🏛️"},
+	// A donation by the bank, no cashback.
 	{bank: "МТС Деньги", title: "Благотворительность", emoji: "🤝"},
 	{bank: "МТС Деньги", title: "Бренды из-за рубежа", emoji: "📦"},
 	{bank: "МТС Деньги", title: "Канцтовары", emoji: "✏️"},
-	{bank: "МТС Деньги", title: "Сувениры", emoji: "🎁"},
 	{bank: "МТС Деньги", title: "Шик-блеск-красота", emoji: "✨"},
 	{bank: "МТС Деньги", title: "Сбер", emoji: "🟢"},
 	{bank: "МТС Деньги", title: "Экосистема", emoji: "🔗"},
