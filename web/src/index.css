@@ -102,7 +102,7 @@ body {
  * iOS renders input[type=date] as a native control whose intrinsic width
  * exceeds the field; with the default min-width:auto a grid column cannot
  * shrink below it, so the «Начало»/«Конец» pair spilled past the card's
- * right edge (owner report 2026-07-28, review screen and the plain period
+ * right edge (2026-07-28, review screen and the plain period
  * form alike — the markup is shared). The appearance reset is what lets
  * width:100% actually win in WebKit. Field carries the matching min-w-0.
  */

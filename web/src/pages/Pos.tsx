@@ -26,8 +26,8 @@ import { pushRecent } from "../recent";
 // without ingested MCC memberships fall to the «Кешбэк на всё» fold —
 // approximate ranking on an MCC screen was rejected outright (2026-08-27).
 //
-// The board ranks by the nominal percent across currencies (owner decision
-// 2026-08-27): ordering is not conversion, so invariant 5 stands — the
+// The board ranks by the nominal percent across currencies
+// (2026-08-27): ordering is not conversion, so invariant 5 stands — the
 // lilac percent and «баллами» wording carry the currency.
 //
 // The category context (?cat=, from the feed's base row and search) keeps

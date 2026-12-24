@@ -297,7 +297,7 @@ export function maskEmoji(next: string, prev: string): string {
 // the feed's dashed rows, the lookup's «Можно выбрать» section and the
 // lookup boards' «В меню, но не выбрано» block. The commonest verdict —
 // free, right now — says nothing at all: the dashed style already means
-// «можно выбрать», so only the exceptions get words (feedback 2026-08-25).
+// «можно выбрать», so only the exceptions get words (2026-08-25).
 // The two blocked verdicts do carry words: their rows are dim and reasonless
 // otherwise (2026-08-28; the feed still never receives them).
 export function verdictNote(e: { verdict: string; kind?: string; activation?: string }): string {
@@ -381,7 +381,7 @@ export function pctNum(p?: string | null): number {
 // The row's displayed winner: the best rate the row can honestly show —
 // 9a's own rule, «передний логотип — банк с максимальным процентом, ему и
 // принадлежит цифра». A friend's 9% must not front a row that has a
-// still-pickable 10% below it (feedback 2026-08-28). Ties resolve by the
+// still-pickable 10% below it (2026-08-28). Ties resolve by the
 // least action needed: an own selected card already pays, a friend's needs
 // asking, a «свободный слот» needs picking first.
 export function winnerOf(g: CategoryGroup, friendsOn: boolean): { entry: LookupEntry; state: "friend" | "own" | "available" | "friend-available" } | null {

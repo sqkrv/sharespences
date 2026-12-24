@@ -261,7 +261,7 @@ func TestValidateSelection(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			name: "special selection never consumes slots (owner decision)",
+			name: "special selection never consumes slots",
 			check: SelectionCheck{
 				Period:               july2026,
 				SelectedAt:           Date(2026, time.July, 10),

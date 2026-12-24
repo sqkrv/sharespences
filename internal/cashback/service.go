@@ -1940,7 +1940,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	// By canonical, WITHIN THE SAME BANK, for a row whose own catalog entry
 	// has no code list — a custom category, or one the bank's document does
 	// not cover: requiring a list made it invisible here no matter how well
-	// it mapped (report 2026-08-28: «for every PoS it showed no cards»). If
+	// it mapped (2026-08-28). If
 	// the bank counts 5411 in its «Продукты», and the user's selected row IS
 	// «Продукты» by canonical identity, the bank's answer for that code is
 	// known. Staying inside one bank is what keeps this honest: it never

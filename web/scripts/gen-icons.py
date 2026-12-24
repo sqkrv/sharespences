@@ -3,8 +3,7 @@
 
     python3 web/scripts/gen-icons.py ../path/to/ss-draft-logo.png
 
-Source lives in the private meta-repo (`docs/raw/ss-draft-logo.png`), which is
-why it isn't committed here — only the derived PNGs are.
+The source logo is not committed here — only the derived PNGs are.
 
 Why PNG and not SVG: `apple-touch-icon` is PNG-only (Safari ignores SVG), and
 Chromium's install/splash pipeline rasterizes manifest icons — SVG there is
