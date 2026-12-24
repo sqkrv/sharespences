@@ -492,3 +492,14 @@ func TestBuildDraftGrantedRowKeepsKindOverCatalog(t *testing.T) {
 		t.Fatalf("row = %+v, the catalog kind must not overwrite a granted row", r)
 	}
 }
+
+// A row without a printed limit sometimes comes back with its own percent as
+// one, and «3 тыс.» parses as 3: neither may be saved as a limit in rubles.
+func TestBuildDraftImplausibleCap(t *testing.T) {
+	for _, c := range []string{"30", "3 тыс."} {
+		draft := BuildDraft([]RecognizedImage{menuImage(vision.Row{Percent: "30", Title: "Такси", Cap: c})}, nil, nil, "", nil)
+		if r := draft.Rows[0]; r.CapValue != nil || !r.NeedsReview || !hasNote(r.ReviewNotes, "не похоже на лимит") {
+			t.Errorf("cap %q: row = %+v, want no limit and a note", c, r)
+		}
+	}
+}

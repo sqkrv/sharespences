@@ -132,6 +132,11 @@ func percentInRange(s string) bool {
 	return !d.IsNegative() && d.LessThanOrEqual(decimal.NewFromInt(100))
 }
 
+// minPlausibleCap is the smallest monthly limit worth prefilling. Banks state
+// limits in thousands of rubles; a smaller figure is the row's own percent
+// read twice, or «3 тыс.» cut down to 3.
+var minPlausibleCap = decimal.NewFromInt(100)
+
 // slotIsRemaining classifies the slot reading's grammar: «Выберите ещё 5
 // категорий» / «Select 4 more» state what REMAINS, so the effective total
 // adds the already-checked rows (spec §6; run-4 measured the model can
@@ -348,6 +353,11 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			}
 		case 1:
 			c := dr.caps[0]
+			if v, err := decimal.NewFromString(c); err == nil && v.LessThan(minPlausibleCap) {
+				row.NeedsReview = true
+				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит прочитан как «%s» — это не похоже на лимит, впиши его, если он есть на скриншоте", row.RawCap))
+				break
+			}
 			row.CapValue = &c
 		default:
 			row.NeedsReview = true
