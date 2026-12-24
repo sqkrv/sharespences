@@ -125,10 +125,11 @@ from bank_category_mcc bcm
 where bcm.bank_category_id = $1
 order by bcm.mcc_code;
 
+-- Without a note the stored one stays; an empty string clears it.
 -- name: AdminUpsertBankCategoryMCC :exec
 insert into bank_category_mcc (bank_category_id, mcc_code, note)
 values ($1, $2, $3)
-on conflict (bank_category_id, mcc_code) do update set note = excluded.note;
+on conflict (bank_category_id, mcc_code) do update set note = nullif(coalesce(excluded.note, bank_category_mcc.note), '');
 
 -- name: AdminDeleteBankCategoryMCC :execrows
 delete

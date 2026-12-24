@@ -44,6 +44,11 @@ function LinksDrawer({ row, onDone }: { row: BankCategory; onDone: () => void })
           )}
         </div>
       ))}
+      {!row.is_custom && (
+        <p className="text-xs text-tx3">
+          Правки здесь временные: следующий mcc-import вернёт список банка.
+        </p>
+      )}
       {!data.seed_managed && (
         <form
           className="flex items-end gap-2"
