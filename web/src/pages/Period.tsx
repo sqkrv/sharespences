@@ -460,7 +460,7 @@ function SlotsEditor({
           save.mutate(value === "" ? null : Number(value));
         }}
       >
-        <Input type="number" min={1} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} className="w-16 !py-1.5" placeholder="—" />
+        <Input type="number" min={1} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} className="!w-16 !py-1.5" placeholder="—" />
         <Btn type="submit" disabled={save.isPending} className="!px-2.5 !py-1.5 text-xs">
           ОК
         </Btn>
@@ -681,7 +681,7 @@ export default function Period() {
                 <p className="truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
                 {/* The tier is a fact, not the headline: it changes once a
                     year, and the bank is what has to be recognised. */}
-                <p className="mt-0.5 truncate text-[11px] font-semibold" style={bankColor ? { color: bankColor } : undefined}>
+                <p className="mt-0.5 truncate text-[11px] font-semibold text-tx3">
                   {[client?.label ?? "Я", tierInfo.tier.name].filter(Boolean).join(" · ")}
                 </p>
               </div>
