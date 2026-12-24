@@ -678,34 +678,46 @@ func (q *Queries) AdminSetUserRole(ctx context.Context, arg AdminSetUserRolePara
 }
 
 const adminUpdateCustomBankCategory = `-- name: AdminUpdateCustomBankCategory :one
-update bank_category
-set title                 = $2,
-    canonical_category_id = $3,
-    kind                  = $4,
-    emoji                 = $5,
-    active                = $6
-where id = $1
-  and is_custom
-returning id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by
+with prev as (select old.id, old.canonical_category_id
+              from bank_category old
+              where old.id = $6
+                and old.is_custom),
+     followed as (
+         update category_offer co
+             set canonical_category_id = $2
+             from prev
+             where co.bank_category_id = prev.id
+                 and (co.canonical_category_id is null
+                     or co.canonical_category_id = prev.canonical_category_id))
+update bank_category bc
+set title                 = $1,
+    canonical_category_id = $2,
+    kind                  = $3,
+    emoji                 = $4,
+    active                = $5
+where bc.id = $6
+  and bc.is_custom
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
 `
 
 type AdminUpdateCustomBankCategoryParams struct {
-	ID                  int64
 	Title               string
 	CanonicalCategoryID *int64
 	Kind                CashbackOfferKind
 	Emoji               *string
 	Active              bool
+	ID                  int64
 }
 
+// Recorded menus follow a remap by the same rule as UpdateOwnBankCategory.
 func (q *Queries) AdminUpdateCustomBankCategory(ctx context.Context, arg AdminUpdateCustomBankCategoryParams) (BankCategory, error) {
 	row := q.db.QueryRow(ctx, adminUpdateCustomBankCategory,
-		arg.ID,
 		arg.Title,
 		arg.CanonicalCategoryID,
 		arg.Kind,
 		arg.Emoji,
 		arg.Active,
+		arg.ID,
 	)
 	var i BankCategory
 	err := row.Scan(
