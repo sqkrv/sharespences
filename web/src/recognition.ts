@@ -235,17 +235,23 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
   };
   const rows = (s.rows ?? []).filter((r) => r.bankCategoryID != null);
 
-  const periods =
-    unwrap(await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(s.clientID) } } })) ?? [];
-  if (s.createdID != null && !periods.some((p) => p.id === s.createdID)) {
+  let month = s.createdID != null ? await readMonth(s.createdID) : null;
+  if (s.createdID != null && month == null) {
     // Deleted since the last attempt: start the month over.
     save({ createdID: undefined, slotsDone: undefined, offersDone: undefined });
   }
-  const existing = periods.find((p) => p.period_start <= s.end && p.period_end >= s.start);
+  let existing: { id: number; offer_count: number; max_categories_override?: number | null } | undefined;
+  if (month == null) {
+    const periods =
+      unwrap(
+        await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(s.clientID) } }, ...fresh }),
+      ) ?? [];
+    existing = periods.find((p) => p.period_start <= s.end && p.period_end >= s.start);
+  }
 
   // Checked before anything is written: the server would refuse the first
   // extra pick only after the whole menu is in.
-  const slots = s.slots ?? existing?.max_categories_override ?? tierSlots;
+  const slots = s.slots ?? (month ?? existing)?.max_categories_override ?? tierSlots;
   const picks = rows.filter((r) => r.picked && r.kind === "regular").length;
   if (slots != null && picks > slots) {
     throw new UserError(`Отмечено категорий: ${picks}, а выбрать можно ${slots}. Сними лишние отметки или исправь «Категорий можно выбрать»`);
@@ -267,7 +273,8 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
   }
 
   const path = { id: periodID };
-  const month = unwrap(await api.GET("/api/v1/cashback/offer-periods/{id}", { params: { path } }));
+  month ??= await readMonth(periodID);
+  if (month == null) throw new UserError("Месяц удалён, пока сохранялся черновик. Нажми ещё раз — он создастся заново");
   for (const aid of s.attachmentIDs) {
     if ((month.attachment_ids ?? []).includes(aid)) continue;
     try {
@@ -275,7 +282,7 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
     } catch (e) {
       // A screenshot is gone once the month it hung on is deleted; the menu
       // is still worth saving without it.
-      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      if (!isGone(e)) throw e;
     }
   }
 
@@ -285,7 +292,12 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
   // Rows taken out of the draft after they were written.
   for (const [key, id] of Object.entries(done)) {
     if (rows.some((r) => r.key === Number(key))) continue;
-    if (written.delete(id)) unwrap(await api.DELETE("/api/v1/cashback/category-offers/{id}", { params: { path: { id } } }));
+    written.delete(id);
+    try {
+      unwrap(await api.DELETE("/api/v1/cashback/category-offers/{id}", { params: { path: { id } } }));
+    } catch (e) {
+      if (!isGone(e)) throw e;
+    }
     delete done[Number(key)];
     save({ offersDone: { ...done } });
   }
@@ -293,15 +305,13 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
   // Unticked rows go first: they free the slots the new ticks need.
   const claimed = new Set(Object.values(done));
   for (const row of rows) {
-    if (done[row.key] == null || !written.has(done[row.key])) {
+    if (done[row.key] == null) {
       const twin = [...written.values()]
         .filter((o) => !claimed.has(o.id) && o.bank_category_id === row.bankCategoryID)
         .sort((a, b) => Number(sameNumber(b.percent, row.percent)) - Number(sameNumber(a.percent, row.percent)))[0];
       if (twin) {
         done[row.key] = twin.id;
         claimed.add(twin.id);
-      } else {
-        delete done[row.key];
       }
     }
     const offer = written.get(done[row.key]);
@@ -329,18 +339,30 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
       ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
     };
     const offer = written.get(done[row.key]);
-    if (!offer) {
+    if (
+      offer &&
+      offer.raw_title === body.raw_title &&
+      offer.bank_category_id === row.bankCategoryID &&
+      offer.kind === row.kind &&
+      sameNumber(offer.percent, row.percent) &&
+      sameNumber(offer.cap_value, row.cap)
+    ) {
+      continue;
+    }
+    let stored = done[row.key] != null;
+    if (stored) {
+      // Only the server's own «not found» makes a stored row a new one.
+      try {
+        unwrap(await api.PUT("/api/v1/cashback/category-offers/{id}", { params: { path: { id: done[row.key] } }, body }));
+      } catch (e) {
+        if (!isGone(e)) throw e;
+        stored = false;
+      }
+    }
+    if (!stored) {
       const created = unwrap(await api.POST("/api/v1/cashback/category-offers", { body: { ...body, offer_period_id: periodID } }));
       done[row.key] = created.id;
       save({ offersDone: { ...done } });
-    } else if (
-      offer.raw_title !== body.raw_title ||
-      offer.bank_category_id !== row.bankCategoryID ||
-      offer.kind !== row.kind ||
-      !sameNumber(offer.percent, row.percent) ||
-      !sameNumber(offer.cap_value, row.cap)
-    ) {
-      unwrap(await api.PUT("/api/v1/cashback/category-offers/{id}", { params: { path: { id: offer.id } }, body }));
     }
   }
 
@@ -356,6 +378,22 @@ export async function commitDraft(jobID: string, state: JobState, tierSlots: num
     );
   }
   return periodID;
+}
+
+const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+// The service worker answers a slow read with its stored copy (vite.config.ts),
+// which may be older than the previous attempt. What to write is decided from
+// the server's own answer or not at all.
+const fresh = { cache: "no-store" } as const;
+
+async function readMonth(id: number) {
+  try {
+    return unwrap(await api.GET("/api/v1/cashback/offer-periods/{id}", { params: { path: { id } }, ...fresh }));
+  } catch (e) {
+    if (isGone(e)) return null;
+    throw e;
+  }
 }
 
 // Poll a job until its draft is captured. Shared by the review screen and
