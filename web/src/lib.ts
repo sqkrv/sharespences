@@ -65,6 +65,11 @@ export function coversToday(start: string, end: string): boolean {
   return start <= t && t <= end;
 }
 
+// Keeps a decision button busy a little longer than its request. The next item
+// moves under the finger the moment the list reloads, and the reload is faster
+// than a double tap. Awaited in a mutation's onSuccess.
+export const afterDecision = () => new Promise<void>((done) => setTimeout(done, 600));
+
 // Currency badge text: ₽ or the program's points label (invariant 5: badge
 // only, never cross-currency math).
 export function currencyBadge(kind?: string, pointsLabel?: string): string {
@@ -177,6 +182,15 @@ export function normalizeUsername(s: string): string {
   return s.trim().replace(/^@/, "").toLowerCase();
 }
 
+// This moment with the device's own offset, for a timestamp the server judges
+// by its calendar date: on the 1st a UTC one still belongs to last month.
+export function nowISO(): string {
+  const d = new Date();
+  const off = -d.getTimezoneOffset();
+  const hhmm = (min: number) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+  return `${todayISO()}T${hhmm(d.getHours() * 60 + d.getMinutes())}:${pad2(d.getSeconds())}${off < 0 ? "-" : "+"}${hhmm(Math.abs(off))}`;
+}
+
 // Mid-month ISO — the ?date= value the overview API samples a month by.
 export function midMonthISO(year: number, month0: number): string {
   return `${year}-${pad2(month0 + 1)}-15`;
@@ -283,7 +297,7 @@ export function maskEmoji(next: string, prev: string): string {
 // the feed's dashed rows, the lookup's «Можно выбрать» section and the
 // lookup boards' «В меню, но не выбрано» block. The commonest verdict —
 // free, right now — says nothing at all: the dashed style already means
-// «можно выбрать», so only the exceptions get words (feedback 2026-08-25).
+// «можно выбрать», so only the exceptions get words (2026-08-25).
 // The two blocked verdicts do carry words: their rows are dim and reasonless
 // otherwise (2026-08-28; the feed still never receives them).
 export function verdictNote(e: { verdict: string; kind?: string; activation?: string }): string {
@@ -367,7 +381,7 @@ export function pctNum(p?: string | null): number {
 // The row's displayed winner: the best rate the row can honestly show —
 // 9a's own rule, «передний логотип — банк с максимальным процентом, ему и
 // принадлежит цифра». A friend's 9% must not front a row that has a
-// still-pickable 10% below it (feedback 2026-08-28). Ties resolve by the
+// still-pickable 10% below it (2026-08-28). Ties resolve by the
 // least action needed: an own selected card already pays, a friend's needs
 // asking, a «свободный слот» needs picking first.
 export function winnerOf(g: CategoryGroup, friendsOn: boolean): { entry: LookupEntry; state: "friend" | "own" | "available" | "friend-available" } | null {

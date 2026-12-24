@@ -385,7 +385,7 @@ type PartnerOfferDTO struct {
 // partnerOfferDTO maps the shared columns. Callers add BankName, the
 // canonical/holder/points joins and AttachmentIDs, which come from joins
 // the write queries do not return.
-func partnerOfferDTO(p db.PartnerOffer) PartnerOfferDTO {
+func partnerOfferDTO(p db.PartnerOffer, today time.Time) PartnerOfferDTO {
 	dto := PartnerOfferDTO{
 		ID: p.ID, BankID: p.BankID, BankClientID: p.BankClientID,
 		MerchantTitle: p.MerchantTitle, Percent: decToStr(p.Percent),
@@ -395,7 +395,7 @@ func partnerOfferDTO(p db.PartnerOffer) PartnerOfferDTO {
 		ScopeKind: string(p.ScopeKind), CanonicalCategoryID: p.CanonicalCategoryID,
 		RequiresActivation: p.RequiresActivation,
 		ActivatedAt:        fmtTimePtr(p.ActivatedAt), EndedAt: fmtTimePtr(p.EndedAt),
-		Status: PartnerStatus(time.Now(), p.ValidFrom, p.ValidTo, p.EndedAt),
+		Status: PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
 	}
 	if p.MerchantKind.Valid {
 		mk := string(p.MerchantKind.PointOfSaleType)
@@ -419,7 +419,7 @@ func fmtTimePtr(t *time.Time) *string {
 // partnerRowDTO decorates the shared columns with the list/get joins
 // (bank name, canonical, держатель, points label). Get and List return the
 // same column set; sqlc merely names the row types differently.
-func partnerRowDTO(p db.ListPartnerOffersForUserRow) PartnerOfferDTO {
+func partnerRowDTO(p db.ListPartnerOffersForUserRow, today time.Time) PartnerOfferDTO {
 	dto := partnerOfferDTO(db.PartnerOffer{
 		ID: p.ID, UserID: p.UserID, BankID: p.BankID, MerchantTitle: p.MerchantTitle,
 		Percent: p.Percent, ValidFrom: p.ValidFrom, ValidTo: p.ValidTo, CapValue: p.CapValue,
@@ -427,7 +427,7 @@ func partnerRowDTO(p db.ListPartnerOffersForUserRow) PartnerOfferDTO {
 		ScopeKind: p.ScopeKind, CanonicalCategoryID: p.CanonicalCategoryID,
 		MerchantKind: p.MerchantKind, CurrencyKind: p.CurrencyKind,
 		RequiresActivation: p.RequiresActivation, ActivatedAt: p.ActivatedAt, EndedAt: p.EndedAt,
-	})
+	}, today)
 	dto.BankName = p.BankName
 	dto.CanonicalSlug = p.CanonicalSlug
 	dto.CanonicalTitleRu = p.CanonicalTitleRu
@@ -1146,7 +1146,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			SelectedAt      time.Time `json:"selected_at"`
 		}
 	}, error) {
-		at := time.Now()
+		at := s.today()
 		if in.Body.SelectedAt != nil {
 			at = *in.Body.SelectedAt
 		}
@@ -1277,7 +1277,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := s.today()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1400,7 +1400,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := s.today()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1457,7 +1457,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Message         string               `json:"message,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := s.today()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1566,7 +1566,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err := s.attachToPartner(ctx, auth.UserID(ctx), p.ID, in.Body.AttachmentIDs); err != nil {
 			return nil, err
 		}
-		out := partnerOfferDTO(p)
+		out := partnerOfferDTO(p, s.today())
 		out.AttachmentIDs = in.Body.AttachmentIDs
 		return &struct{ Body PartnerOfferDTO }{out}, nil
 	})
@@ -1583,7 +1583,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpErr(notFound(err))
 		}
-		out := partnerRowDTO(db.ListPartnerOffersForUserRow(row))
+		out := partnerRowDTO(db.ListPartnerOffersForUserRow(row), s.today())
 		atts, err := s.Q.ListPartnerOfferAttachments(ctx, in.ID)
 		if err != nil {
 			return nil, err
@@ -1644,7 +1644,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpErr(notFound(err))
 		}
-		return &struct{ Body PartnerOfferDTO }{partnerOfferDTO(p)}, nil
+		return &struct{ Body PartnerOfferDTO }{partnerOfferDTO(p, s.today())}, nil
 	})
 
 	// «Завершить» / «Вернуть»: a dated event pair — valid_to is never
@@ -1698,7 +1698,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Matches []LookupEntryDTO `json:"matches,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := s.today()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1764,7 +1764,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		out := make([]PartnerOfferDTO, len(rows))
 		for i, p := range rows {
-			out[i] = partnerRowDTO(p)
+			out[i] = partnerRowDTO(p, s.today())
 		}
 		return &struct{ Body []PartnerOfferDTO }{out}, nil
 	})
@@ -1828,7 +1828,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Friends []FriendCashbackDTO `json:"friends"`
 		}
 	}, error) {
-		views, err := s.FriendsOffers(ctx, auth.UserID(ctx), time.Now())
+		views, err := s.FriendsOffers(ctx, auth.UserID(ctx), s.today())
 		if err != nil {
 			return nil, httpErr(err)
 		}

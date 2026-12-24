@@ -142,15 +142,15 @@ export default function BankNew() {
             </div>
 
             {bankID != null && program && tiers.length > 0 && (
-              <Field label="Тариф">
-                <div className="flex overflow-hidden rounded-xl border border-brd2">
+              <Field label="Тариф" group>
+                <div className="flex flex-wrap gap-1.5">
                   {tiers.map(({ tier }) => (
                     <button
                       key={tier.id}
                       type="button"
                       onClick={() => setTierID(tierID === tier.id ? null : tier.id)}
-                      className={`flex-1 px-1 py-2.5 text-center text-xs font-semibold whitespace-nowrap ${
-                        tierID === tier.id ? "grad-acc text-white" : "bg-srf2 text-tx3"
+                      className={`rounded-xl border px-3 py-2.5 text-center text-xs font-semibold ${
+                        tierID === tier.id ? "grad-acc border-transparent text-white" : "border-brd2 bg-srf2 text-tx3"
                       }`}
                     >
                       {tier.name}

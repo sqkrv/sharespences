@@ -160,6 +160,15 @@ func TestModerationE2E(t *testing.T) {
 			t.Errorf("moderation row leaks a submitter-shaped key: %q", key)
 		}
 	}
+	var authorID struct {
+		ID string `json:"id"`
+	}
+	author.must("GET", "/api/v1/auth/me", nil, &authorID, 200)
+	for _, who := range []string{authorID.ID, "avtor", `"Автор"`} {
+		if strings.Contains(string(body), who) {
+			t.Errorf("the queue names the submitter (%s): %s", who, body)
+		}
+	}
 	if page.Items[0]["name"] != "Лавка у Автора" || page.Items[0]["origin"] != "user_manual" {
 		t.Fatalf("queue row: %+v", page.Items[0])
 	}
@@ -219,6 +228,12 @@ func TestModerationE2E(t *testing.T) {
 	mod.must("POST", "/api/v1/moderation/pos/"+created.ID+"/reject", nil, nil, 204)
 	if n := merchantHits(t, author, "Лавка у Автора"); n != 0 {
 		t.Fatalf("pruned row still visible: %d hits", n)
+	}
+
+	// --- an administrator moderates too ---
+	operator.must("PUT", "/api/users/moder/role", map[string]any{"role": "admin"}, &role, 200)
+	if got := mod.do("GET", "/api/v1/moderation/pos", nil, nil); got != 200 {
+		t.Fatalf("moderation as administrator: %d, want 200", got)
 	}
 
 	// --- demotion is effective on the next request, no re-login ---

@@ -261,7 +261,7 @@ func TestValidateSelection(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			name: "special selection never consumes slots (owner decision)",
+			name: "special selection never consumes slots",
 			check: SelectionCheck{
 				Period:               july2026,
 				SelectedAt:           Date(2026, time.July, 10),
@@ -1188,5 +1188,18 @@ func TestNormalizeEmoji(t *testing.T) {
 		if got, err := NormalizeEmoji(in); err == nil {
 			t.Errorf("NormalizeEmoji(%q) = %q, want ErrInvalidEmoji", in, got)
 		}
+	}
+}
+
+// Half past midnight in Moscow on the 1st: the new month has begun, though
+// the same instant is still the 31st in UTC.
+func TestMoscowDateOpensTheMonth(t *testing.T) {
+	at := time.Date(2026, 12, 31, 21, 30, 0, 0, time.UTC)
+	january := DateRange{Start: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), End: time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)}
+	if january.Contains(at) || !january.Contains(at.In(moscow)) {
+		t.Fatalf("UTC %v, Moscow %v — want only the latter in January", january.Contains(at), january.Contains(at.In(moscow)))
+	}
+	if _, offset := (&Service{}).today().Zone(); offset != 3*60*60 {
+		t.Fatalf("today's offset = %d, want Moscow's", offset)
 	}
 }

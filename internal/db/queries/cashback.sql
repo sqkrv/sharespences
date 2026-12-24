@@ -363,7 +363,13 @@ from category_offer co
          left join bank_category bc on bc.id = co.bank_category_id
          left join canonical_category cc on cc.id = co.canonical_category_id
          left join program_tier pt on pt.id = cl.program_tier_id
-         left join cashback_program cp on cp.id = pt.program_id
+         -- No tariff set: still the bank's program, so the currency is known.
+         left join cashback_program cp on cp.id = coalesce(pt.program_id,
+                                                           (select x.id
+                                                            from cashback_program x
+                                                            where x.bank_id = cl.bank_id
+                                                            order by x.id
+                                                            limit 1))
 where cl.user_id = $1;
 
 -- ListOffersForClients is ListUserOffers keyed by explicit client ids
@@ -420,7 +426,13 @@ from category_offer co
          left join bank_category bc on bc.id = co.bank_category_id
          left join canonical_category cc on cc.id = co.canonical_category_id
          left join program_tier pt on pt.id = cl.program_tier_id
-         left join cashback_program cp on cp.id = pt.program_id
+         -- No tariff set: still the bank's program, so the currency is known.
+         left join cashback_program cp on cp.id = coalesce(pt.program_id,
+                                                           (select x.id
+                                                            from cashback_program x
+                                                            where x.bank_id = cl.bank_id
+                                                            order by x.id
+                                                            limit 1))
 where op.bank_client_id = any (sqlc.arg(client_ids)::bigint[]);
 
 -- name: CreatePartnerOffer :one

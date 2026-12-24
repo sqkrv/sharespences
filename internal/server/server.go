@@ -62,6 +62,9 @@ type Config struct {
 	// development over plain http, where Safari (unlike Chrome and Firefox)
 	// refuses to store a Secure cookie even on localhost.
 	InsecureCookie bool
+	// Now is the clock behind «today» in the cashback module; nil = the
+	// system's. Tests set it to look at the turn of a month.
+	Now func() time.Time
 }
 
 // version reported when the binary was built without -ldflags.
@@ -126,7 +129,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 
 	authSvc := &auth.Service{Q: q}
 	store := &attach.Store{Q: q, Dir: cfg.AttachmentsDir}
-	cbSvc := &cashback.Service{Q: q, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision}
+	cbSvc := &cashback.Service{Q: q, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision, Now: cfg.Now}
 	// The auth module owns the "user" table, so the moderation gate's role
 	// read crosses that seam as an injected function value too.
 	mccSvc := &mcc.Service{Q: q, RoleOf: authSvc.RoleOf}
@@ -166,6 +169,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		}
 		return out, nil
 	}
+	cbSvc.CategoriesWithCodes = mccSvc.CategoriesWithCodes
 
 	registerVersion(api, apiVersion)
 	registerAuth(api, sm, authSvc)
@@ -331,8 +335,11 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 		}
 	}) (*struct{ Body UserDTO }, error) {
 		u, err := svc.Login(ctx, in.Body.Email, in.Body.Password)
-		if err != nil {
+		if errors.Is(err, auth.ErrInvalidCredentials) {
 			return nil, huma.Error401Unauthorized("неверная почта или пароль")
+		}
+		if err != nil {
+			return nil, err
 		}
 		if err := sm.RenewToken(ctx); err != nil {
 			return nil, err
@@ -404,8 +411,11 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 		Path: "/api/v1/auth/me", Summary: "Current user", Tags: []string{"auth"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body UserDTO }, error) {
 		u, err := svc.Q.GetUserByID(ctx, auth.UserID(ctx))
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, huma.Error401Unauthorized("нужно войти")
+		}
+		if err != nil {
+			return nil, err
 		}
 		return &struct{ Body UserDTO }{userDTO(u)}, nil
 	})

@@ -792,7 +792,7 @@ func (q *Queries) AdminUpdatePOS(ctx context.Context, arg AdminUpdatePOSParams) 
 const adminUpsertBankCategoryMCC = `-- name: AdminUpsertBankCategoryMCC :exec
 insert into bank_category_mcc (bank_category_id, mcc_code, note)
 values ($1, $2, $3)
-on conflict (bank_category_id, mcc_code) do update set note = excluded.note
+on conflict (bank_category_id, mcc_code) do update set note = nullif(coalesce(excluded.note, bank_category_mcc.note), '')
 `
 
 type AdminUpsertBankCategoryMCCParams struct {
@@ -801,6 +801,7 @@ type AdminUpsertBankCategoryMCCParams struct {
 	Note           *string
 }
 
+// Without a note the stored one stays; an empty string clears it.
 func (q *Queries) AdminUpsertBankCategoryMCC(ctx context.Context, arg AdminUpsertBankCategoryMCCParams) error {
 	_, err := q.db.Exec(ctx, adminUpsertBankCategoryMCC, arg.BankCategoryID, arg.MccCode, arg.Note)
 	return err

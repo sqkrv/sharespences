@@ -200,6 +200,38 @@ func (q *Queries) GetPointOfSale(ctx context.Context, arg GetPointOfSaleParams) 
 	return i, err
 }
 
+const listCategoriesWithCodes = `-- name: ListCategoriesWithCodes :many
+select distinct bcm.bank_category_id
+from bank_category_mcc bcm
+         join bank_category bc on bc.id = bcm.bank_category_id
+where bc.active
+  and bc.created_by is null
+`
+
+// Active rows only, like ResolveMCC above: a switched-off row resolves no
+// code, so for a menu row citing it the list might as well not exist. A user's
+// own category has no bank document behind it: a code added to it by hand is
+// one more answer, not the whole list.
+func (q *Queries) ListCategoriesWithCodes(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listCategoriesWithCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var bank_category_id int64
+		if err := rows.Scan(&bank_category_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bank_category_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCCChanges = `-- name: ListMCCChanges :many
 select mc.id,
        mc.bank_id,

@@ -24,9 +24,9 @@ type CurrencyKind string
 const (
 	CurrencyRub    CurrencyKind = "rub"
 	CurrencyPoints CurrencyKind = "points"
-	// CurrencyUnknown marks bank clients without a resolvable program (no
-	// tier set). Never compared with anything; listed as its own last group
-	// in lookups.
+	// CurrencyUnknown marks a rate whose currency nobody stated: a bank with
+	// no program, a партнёрка entered without one. Never compared with
+	// anything; listed as its own last group in lookups.
 	CurrencyUnknown CurrencyKind = "unknown"
 )
 
@@ -91,6 +91,18 @@ func PartnerStatus(now time.Time, validFrom, validTo, endedAt *time.Time) string
 	default:
 		return "active"
 	}
+}
+
+// offerWindow is the span a month view judges партнёрки by. The view names a
+// month by some date inside it, which is enough for menus — they cover whole
+// months — while an offer starts and ends on any day. In the current month
+// only today tells what works; any other month lists whatever runs in it.
+func offerWindow(viewed, now time.Time) DateRange {
+	if viewed.Year() == now.Year() && viewed.Month() == now.Month() {
+		return DateRange{Start: dateOnly(now), End: dateOnly(now)}
+	}
+	first := Date(viewed.Year(), viewed.Month(), 1)
+	return DateRange{Start: first, End: first.AddDate(0, 1, -1)}
 }
 
 // PartnerPeriod turns the nullable validity bounds into the inclusive
@@ -166,6 +178,12 @@ func dateOnly(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
+
+// moscow is where «today» is read when a caller names no date. Banks open and
+// close their months on Moscow time, while a container runs in UTC, where
+// yesterday lasts until 03:00. A fixed offset, because the
+// image need not carry a zone database and Moscow has no daylight saving.
+var moscow = time.FixedZone("MSK", 3*60*60)
 
 // Valid reports whether Start ≤ End.
 func (r DateRange) Valid() bool {
@@ -519,16 +537,6 @@ func verdictOrder(v AvailabilityVerdict) int {
 // last, bank name, client label).
 func RankAvailable(entries []AvailableEntry) []AvailableEntry {
 	out := append([]AvailableEntry(nil), entries...)
-	currencyOrder := func(k CurrencyKind) int {
-		switch k {
-		case CurrencyRub:
-			return 0
-		case CurrencyPoints:
-			return 1
-		default:
-			return 2
-		}
-	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if va, vb := verdictOrder(a.Verdict), verdictOrder(b.Verdict); va != vb {
@@ -639,16 +647,6 @@ func RankActiveSelections(onDate time.Time, entries []LookupEntry) LookupResult 
 		res.Ranked = append(res.Ranked, e)
 	}
 	res.Ranked = stackSupers(res.Ranked)
-	currencyOrder := func(k CurrencyKind) int {
-		switch k {
-		case CurrencyRub:
-			return 0
-		case CurrencyPoints:
-			return 1
-		default:
-			return 2
-		}
-	}
 	entryLess := func(s []LookupEntry) func(i, j int) bool {
 		return func(i, j int) bool {
 			a, b := s[i], s[j]
@@ -671,6 +669,18 @@ func RankActiveSelections(onDate time.Time, entries []LookupEntry) LookupResult 
 	}
 	sort.SliceStable(res.Ranked, entryLess(res.Ranked))
 	return res
+}
+
+// currencyOrder ranks the currency groups: rubles, points, unknown last.
+func currencyOrder(k CurrencyKind) int {
+	switch k {
+	case CurrencyRub:
+		return 0
+	case CurrencyPoints:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // SplitFeedWinner applies the feed's friend rule to one ranked category:

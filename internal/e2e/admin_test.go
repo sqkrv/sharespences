@@ -160,6 +160,15 @@ func TestAdminE2E(t *testing.T) {
 		map[string]any{"title": "Тестовая категория адм", "kind": "special", "emoji": "🧪", "active": true}, nil, 200)
 	c.must("PUT", fmt.Sprintf("/api/bank-categories/%d/mcc/2999", customID),
 		map[string]any{"note": "e2e link"}, nil, 204)
+	// Adding a code that is already there must not wipe its note.
+	c.must("PUT", fmt.Sprintf("/api/bank-categories/%d/mcc/2999", customID), map[string]any{}, nil, 204)
+	var linkNote *string
+	if err := pool.QueryRow(ctx, `select note from bank_category_mcc where bank_category_id = $1 and mcc_code = 2999`, customID).Scan(&linkNote); err != nil {
+		t.Fatal(err)
+	}
+	if linkNote == nil || *linkNote != "e2e link" {
+		t.Fatalf("note after a second add without one: %v, want it kept", linkNote)
+	}
 
 	// --- links: no seed guard since membership moved to the ADR-0004 import —
 	// any existing category accepts link writes, and seed_managed reads false.

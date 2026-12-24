@@ -16,7 +16,7 @@ import { useMe } from "../auth";
 import { useCategories } from "../hooks";
 import { BackButton, Btn, Empty, ErrMsg, SegTabs, Spinner } from "../components/ui";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI } from "../lib";
+import { FALLBACK_EMOJI, afterDecision } from "../lib";
 
 type Tab = "pending" | "published";
 type Row = Schemas["ModerationRowDTO"];
@@ -204,9 +204,10 @@ export default function Moderation() {
               body: note ? { note } : {},
             }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
       setRejecting(null);
-      qc.invalidateQueries({ queryKey: ["moderation"] });
+      await qc.invalidateQueries({ queryKey: ["moderation"] });
+      return afterDecision();
     },
   });
 

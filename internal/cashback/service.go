@@ -64,7 +64,22 @@ type Service struct {
 	// empty.
 	MCCMemberships func(ctx context.Context, userID uuid.UUID, code int16) ([]MembershipRow, error)
 
+	// CategoriesWithCodes lists the catalog rows that have a code list of
+	// their own, over the same seam. Nil = none are known to.
+	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
+
+	// Now is the clock; nil = the system's.
+	Now func() time.Time
+
 	recognitions recognitionStore
+}
+
+// today is the current moment on Moscow's calendar.
+func (s *Service) today() time.Time {
+	if s.Now != nil {
+		return s.Now().In(moscow)
+	}
+	return time.Now().In(moscow)
 }
 
 // MembershipRow is one bank catalog row holding an MCC — the value shape the
@@ -1108,7 +1123,7 @@ type OverviewResult struct {
 }
 
 // fallbackEntries picks the selected rows that answer «а если категория не
-// выбрана нигде?»: ordinary regular rows mapped to canonical all-purchases
+// выбрана нигде?»: regular rows and барабаны mapped to canonical all-purchases
 // («За все покупки» — a category like any other, 2026-07-09; it pays
 // only when no other selected category matches, which is why it doubles as
 // the «Остальное» display). exceptCat skips rows already listed as the
@@ -1119,8 +1134,8 @@ func fallbackEntries(offers []db.ListUserOffersRow, allPurposesID *int64, except
 		if !o.Selected || allPurposesID == nil || o.CanonicalCategoryID == nil {
 			continue
 		}
-		if *o.CanonicalCategoryID != *allPurposesID || OfferKind(o.Kind) != OfferRegular {
-			continue
+		if *o.CanonicalCategoryID != *allPurposesID || OfferKind(o.Kind) == OfferSpecial {
+			continue // pays under a condition the app does not model
 		}
 		if exceptCat != nil && *o.CanonicalCategoryID == *exceptCat {
 			continue
@@ -1382,9 +1397,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	}
 	sort.SliceStable(res.Categories, func(i, j int) bool {
 		a, b := winnerOf(res.Categories[i]), winnerOf(res.Categories[j])
-		ca := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[a.CurrencyKind]
-		cb := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[b.CurrencyKind]
-		if ca != cb {
+		if ca, cb := currencyOrder(a.CurrencyKind), currencyOrder(b.CurrencyKind); ca != cb {
 			return ca < cb
 		}
 		if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
@@ -1462,9 +1475,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	// Same order as the category list: rubles before points, then percent.
 	sort.SliceStable(res.SingleBank, func(i, j int) bool {
 		a, b := res.SingleBank[i].headline(), res.SingleBank[j].headline()
-		ca := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[a.CurrencyKind]
-		cb := map[CurrencyKind]int{CurrencyRub: 0, CurrencyPoints: 1}[b.CurrencyKind]
-		if ca != cb {
+		if ca, cb := currencyOrder(a.CurrencyKind), currencyOrder(b.CurrencyKind); ca != cb {
 			return ca < cb
 		}
 		if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
@@ -1480,6 +1491,8 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	if err != nil {
 		return OverviewResult{}, err
 	}
+	today := s.today()
+	window := offerWindow(onDate, today)
 	partnerByID := make(map[int64]db.ListPartnerOffersForUserRow, len(partners))
 	var partnerEntries []LookupEntry
 	for _, p := range partners {
@@ -1487,14 +1500,17 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			continue
 		}
 		partnerByID[p.ID] = p
-		partnerEntries = append(partnerEntries, partnerEntryOf(p))
+		if e, ok := partnerEntryIn(p, window); ok {
+			partnerEntries = append(partnerEntries, e)
+		}
 	}
-	for _, e := range RankActiveSelections(onDate, partnerEntries).Ranked {
+	for _, e := range RankActiveSelections(window.Start, partnerEntries).Ranked {
 		p := partnerByID[e.PartnerID]
+		e.Period = PartnerPeriod(p.ValidFrom, p.ValidTo)
 		res.Partners = append(res.Partners, OverviewPartnerRow{
 			Entry:   e,
 			ValidTo: p.ValidTo,
-			Status:  PartnerStatus(onDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+			Status:  PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
 		})
 	}
 
@@ -1518,9 +1534,9 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			firstClientOfBank[c.BankID] = c.ID
 		}
 	}
-	// Programs by bank: the ритуал date belongs to the bank's program, not to
-	// the client's tier, so a client with no tier set still gets its «выбор с
-	// 25-го» and its unfilled-menu mark (CB-09.b).
+	// Programs by bank: the currency, the rules and the ритуал date belong to
+	// the bank's program, not to the client's tier, so a client with no tier
+	// set still gets them, «выбор с 25-го» and its unfilled-menu mark (CB-09.b).
 	programs, err := s.Q.ListPrograms(ctx)
 	if err != nil {
 		return OverviewResult{}, err
@@ -1563,18 +1579,14 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			oc.CapScope = CapScope(tier.CapScope)
 			oc.CapPerCat = tier.CapPerCategory
 			oc.MaxCategories = tier.MaxCategories
-			program, err := s.Q.GetProgram(ctx, tier.ProgramID)
-			if err != nil {
-				return OverviewResult{}, err
-			}
+		}
+		if program, ok := programByBank[client.BankID]; ok {
 			oc.CurrencyKind = CurrencyKind(program.CurrencyKind)
 			if program.PointsLabel != nil {
 				oc.PointsLabel = *program.PointsLabel
 			}
 			oc.MidPeriodAdd = string(program.MidPeriodAdd)
 			oc.Activation = string(program.Activation)
-		}
-		if program, ok := programByBank[client.BankID]; ok {
 			oc.SelectionOpensDay = program.SelectionOpensDay
 			if program.SelectionOpensDay != nil &&
 				(res.SelectionOpensDay == nil || *program.SelectionOpensDay < *res.SelectionOpensDay) {
@@ -1583,7 +1595,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			// The mark is about today, not about the month being viewed: a
 			// user browsing July must still see that September is open and
 			// empty (owner 2026-08-27).
-			oc.Pending = PendingMenu(time.Now(), PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
+			oc.Pending = PendingMenu(today, PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
 		}
 		// Invariant 4 guarantees at most one period per client covers a date.
 		for _, p := range periods {
@@ -1626,7 +1638,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			chip := OverviewPartnerChip{
 				ID: p.ID, MerchantTitle: p.MerchantTitle, Percent: p.Percent,
 				CurrencyKind: CurrencyUnknown, ValidTo: p.ValidTo,
-				Status: PartnerStatus(onDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+				Status: PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
 			}
 			if p.CurrencyKind.Valid {
 				chip.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)
@@ -1694,6 +1706,16 @@ func alivePartner(p db.ListPartnerOffersForUserRow) bool {
 	return p.EndedAt == nil
 }
 
+// partnerEntryIn is partnerEntryOf for a view of window: the entry's period
+// becomes the window itself, so that ranking on any day of it keeps an offer
+// that runs on only some of its days. ok is false when it runs on none.
+func partnerEntryIn(p db.ListPartnerOffersForUserRow, window DateRange) (e LookupEntry, ok bool) {
+	e = partnerEntryOf(p)
+	ok = e.Period.Overlaps(window)
+	e.Period = window
+	return e, ok
+}
+
 func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug string, onDate time.Time) (LookupResultView, error) {
 	cat, err := s.Q.GetCanonicalCategoryBySlug(ctx, categorySlug)
 	if err != nil {
@@ -1723,13 +1745,28 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 	if err != nil {
 		return LookupResultView{}, err
 	}
+	// A date in the current month is taken as that day; another month is
+	// answered whole, as its feed is.
+	window := DateRange{Start: dateOnly(onDate), End: dateOnly(onDate)}
+	if today := s.today(); onDate.Year() != today.Year() || onDate.Month() != today.Month() {
+		window = offerWindow(onDate, today)
+	}
+	partnerPeriods := make(map[int64]DateRange)
 	for _, p := range partners {
 		if !alivePartner(p) || p.CanonicalCategoryID == nil || *p.CanonicalCategoryID != cat.ID {
 			continue
 		}
-		entries = append(entries, partnerEntryOf(p))
+		if e, ok := partnerEntryIn(p, window); ok {
+			partnerPeriods[p.ID] = PartnerPeriod(p.ValidFrom, p.ValidTo)
+			entries = append(entries, e)
+		}
 	}
 	ranked := RankActiveSelections(onDate, entries)
+	for i, e := range ranked.Ranked {
+		if period, ok := partnerPeriods[e.PartnerID]; ok {
+			ranked.Ranked[i].Period = period
+		}
+	}
 
 	// S3b «Можно выбрать»: menu rows of this category sitting in an active
 	// period WITHOUT a selection. regular+super only (special never ranks);
@@ -1792,10 +1829,7 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 		if !alivePartner(p) || p.CanonicalCategoryID != nil {
 			continue
 		}
-		if p.ValidFrom != nil && dateOnly(onDate).Before(dateOnly(*p.ValidFrom)) {
-			continue
-		}
-		if p.ValidTo != nil && dateOnly(onDate).After(dateOnly(*p.ValidTo)) {
+		if !PartnerPeriod(p.ValidFrom, p.ValidTo).Overlaps(window) {
 			continue
 		}
 		hay := NormalizeTitle(p.MerchantTitle)
@@ -1875,7 +1909,7 @@ type MCCBoard struct {
 	// friend can still pick it if asked. Kept apart from Available because
 	// the viewer cannot pick it themselves — no offer id travels with it.
 	FriendAvailable []AvailableEntry
-	Base            []LookupEntry // clients whose only answer is the selected base row
+	Base            []LookupEntry // selected base rows of the clients with no picked category for the code
 }
 
 // friendRowKey collapses a friend's same menu row across the two periods the
@@ -1903,14 +1937,16 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	// row (bank_category_id) that carries the code. That is the strong form
 	// and stays the primary one.
 	//
-	// By canonical, WITHIN THE SAME BANK: a row entered by title — a custom
-	// category, a bank whose catalog the picker had to fall back from, an
-	// import — has no catalog link, and requiring one made it invisible here
-	// no matter how well it mapped (report 2026-08-28: «for every PoS it
-	// showed no cards»). If the bank counts 5411 in its «Продукты», and the
-	// user's selected row IS «Продукты» by canonical identity, the bank's
-	// answer for that code is known. Staying inside one bank is what keeps
-	// this honest: it never borrows another bank's category set.
+	// By canonical, WITHIN THE SAME BANK, for a row whose own catalog entry
+	// has no code list — a custom category, or one the bank's document does
+	// not cover: requiring a list made it invisible here no matter how well
+	// it mapped (2026-08-28). If
+	// the bank counts 5411 in its «Продукты», and the user's selected row IS
+	// «Продукты» by canonical identity, the bank's answer for that code is
+	// known. Staying inside one bank is what keeps this honest: it never
+	// borrows another bank's category set. A row that does have a list has
+	// already answered: «Рестораны» is not «Фастфуд», though one canonical
+	// may group both, and the bank pays by the code.
 	matched := make(map[int64]bool, len(members))
 	matchedCanon := make(map[int32]map[int64]bool)
 	for _, m := range members {
@@ -1923,11 +1959,21 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		matchedCanon[m.BankID][*m.CanonicalCategoryID] = true
 	}
+	hasCodes := make(map[int64]bool)
+	if s.CategoriesWithCodes != nil {
+		ids, err := s.CategoriesWithCodes(ctx)
+		if err != nil {
+			return board, err
+		}
+		for _, id := range ids {
+			hasCodes[id] = true
+		}
+	}
 	// countsForCode reports whether this menu row is the bank's category for
 	// the looked-up code, by either route.
-	countsForCode := func(bankID int32, bankCategoryID, canonicalID *int64) bool {
-		if bankCategoryID != nil && matched[*bankCategoryID] {
-			return true
+	countsForCode := func(bankID int32, bankCategoryID int64, canonicalID *int64) bool {
+		if hasCodes[bankCategoryID] || matched[bankCategoryID] {
+			return matched[bankCategoryID]
 		}
 		return canonicalID != nil && matchedCanon[bankID][*canonicalID]
 	}
@@ -1945,9 +1991,12 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 
 	var entries []LookupEntry
 	var avail, blocked []AvailableEntry
-	covered := make(map[int64]bool) // client ids answering above the base fold
+	// Clients whose picked category pays for this code, so their base rate
+	// does not. A row merely on the menu covers nothing: until it is picked,
+	// the base rate is what the card pays.
+	covered := make(map[int64]bool)
 	for _, o := range offers {
-		if !countsForCode(o.BankID, &o.BankCategoryID, o.CanonicalCategoryID) {
+		if !countsForCode(o.BankID, o.BankCategoryID, o.CanonicalCategoryID) {
 			continue
 		}
 		if !rowRange(o.PeriodStart, o.PeriodEnd).Contains(onDate) {
@@ -1955,7 +2004,9 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		if o.Selected {
 			entries = append(entries, entryOf(o))
-			covered[o.BankClientID] = true
+			if OfferKind(o.Kind) != OfferSpecial {
+				covered[o.BankClientID] = true
+			}
 			continue
 		}
 		if OfferKind(o.Kind) == OfferSpecial {
@@ -1980,13 +2031,11 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		}
 		if !verdict.Pickable() {
 			// The bank does count this code — in a category this period can
-			// no longer take. Shown apart, and deliberately NOT «covered»:
-			// the client's honest answer here stays its base row.
+			// no longer take.
 			blocked = append(blocked, row)
 			continue
 		}
 		avail = append(avail, row)
-		covered[o.BankClientID] = true
 	}
 
 	friends, rows, err := s.sharedRows(ctx, userID)
@@ -1994,7 +2043,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		return board, err
 	}
 	if len(rows) > 0 {
-		window := FriendShareWindow(time.Now())
+		window := FriendShareWindow(s.today())
 		owner := make(map[int64]*SharedFriend)
 		for i := range friends {
 			for _, id := range friends[i].BankClientIDs {
@@ -2011,7 +2060,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 			}
 		}
 		for _, r := range rows {
-			if !countsForCode(r.BankID, &r.BankCategoryID, r.CanonicalCategoryID) {
+			if !countsForCode(r.BankID, r.BankCategoryID, r.CanonicalCategoryID) {
 				continue
 			}
 			// Same conjunction the feed path uses (friends.go): the window

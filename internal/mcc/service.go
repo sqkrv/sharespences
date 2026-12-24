@@ -95,6 +95,13 @@ func SearchPatterns(query string) []string {
 	return patterns
 }
 
+// CategoriesWithCodes lists the catalog rows whose bank publishes a code
+// list for them — the other half of the board's question: a row in here and
+// not in Memberships does not count the code.
+func (s *Service) CategoriesWithCodes(ctx context.Context) ([]int64, error) {
+	return s.Q.ListCategoriesWithCodes(ctx)
+}
+
 // Memberships lists the bank catalog rows holding a code — the value the
 // cashback module's MCC board consumes across the seam (10b variant 3:
 // each bank is judged by its OWN category for the code).

@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -129,7 +129,9 @@ function AddOfferForm({
               value={picked}
               onChange={(v) => {
                 setPicked(v);
-                if (v.kind) setKind(v.kind);
+                // An ordinary catalog row takes back only a type an earlier
+              // pick set, never «барабан» or «спец» chosen by hand.
+              if (v.kind && (v.kind !== "regular" || picked?.kind === kind)) setKind(v.kind);
               }}
             />
           </Field>
@@ -270,7 +272,9 @@ function EditOfferForm({
             value={picked}
             onChange={(v) => {
               setPicked(v);
-              if (v.kind) setKind(v.kind);
+              // An ordinary catalog row takes back only a type an earlier
+              // pick set, never «барабан» or «спец» chosen by hand.
+              if (v.kind && (v.kind !== "regular" || picked?.kind === kind)) setKind(v.kind);
             }}
           />
         </Field>
@@ -543,7 +547,7 @@ export default function Period() {
     mutationFn: async (offerID: number) =>
       unwrap(
         await api.POST("/api/v1/cashback/selections", {
-          body: { category_offer_id: offerID, ...(backfill ? { backfill_override: true } : {}) },
+          body: { category_offer_id: offerID, selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
         }),
       ),
     onSuccess: (_, offerID) => {
@@ -603,11 +607,14 @@ export default function Period() {
 
   const client = (clients.data ?? []).find((c) => c.id === p.bank_client_id);
   const tierInfo = client?.program_tier_id != null ? tierMap.data?.get(client.program_tier_id) : undefined;
-  const currency = tierInfo ? tierInfo.program.currency_kind : undefined;
+  // The currency and the re-pick rule are the bank's: a client without a
+  // tariff has them too.
+  const program = tierInfo?.program ?? [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === p.bank_id)?.program;
+  const currency = program?.currency_kind;
   // 2j: a one-shot bank fixes the selection at the first confirm — later
   // edits are real only if the bank's app already shows them, so a toggle
   // asks first. Re-pick banks never see the sheet.
-  const oneShotLocked = tierInfo?.program.mid_period_add === "locked_after_first" && h.slots_used > 0;
+  const oneShotLocked = program?.mid_period_add === "locked_after_first" && h.slots_used > 0;
   const runToggle = (offer: CategoryOffer) =>
     offer.selection_id != null
       ? unselect.mutate({ selectionID: offer.selection_id, offerID: offer.id })
@@ -734,7 +741,7 @@ export default function Period() {
             joined the slot counter. A quarter (МКБ) is the case the header
             cannot name, and the dates here are what answer it. */}
         <span className="text-[13px] font-bold">{fmtRange(p.period_start, p.period_end)}</span>
-        <span className="flex flex-none items-center gap-2">
+        <span className="flex flex-none items-center gap-2 has-[form]:shrink has-[form]:flex-wrap has-[form]:justify-end">
           <ScreenshotsChip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
           <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} />
         </span>

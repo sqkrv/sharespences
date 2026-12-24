@@ -43,3 +43,37 @@ func TestLoopbackOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestSameOriginWrites(t *testing.T) {
+	h, err := New(Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name    string
+		method  string
+		headers map[string]string
+		refused bool
+	}{
+		{"the panel itself", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin"}, false},
+		{"another site", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site"}, true},
+		{"another local port", http.MethodDelete, map[string]string{"Sec-Fetch-Site": "same-site"}, true},
+		{"browser without fetch metadata", http.MethodPost, map[string]string{"Origin": "https://attacker.example"}, true},
+		{"command line", http.MethodPost, nil, false},
+		{"link from another site", http.MethodGet, map[string]string{"Sec-Fetch-Site": "cross-site"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(c.method, "/api/no-such-route", nil)
+			req.Host = "localhost:8081"
+			for k, v := range c.headers {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if refused := rec.Code == http.StatusForbidden; refused != c.refused {
+				t.Fatalf("refused = %v (%d), want %v", refused, rec.Code, c.refused)
+			}
+		})
+	}
+}

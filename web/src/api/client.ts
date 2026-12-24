@@ -35,7 +35,11 @@ export type PerkSnapshot = Schemas["PerkSnapshotDTO"];
 // huma error body (ErrorModel)
 type ErrorBody = { title?: string; detail?: string; errors?: { message?: string; location?: string }[] };
 
-export class ApiError extends Error {
+// An error written for the reader. Any other Error is a fault, and its text
+// stays in the console.
+export class UserError extends Error {}
+
+export class ApiError extends UserError {
   status: number;
   body?: ErrorBody;
   constructor(status: number, body?: unknown) {

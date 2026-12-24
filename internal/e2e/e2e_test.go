@@ -870,7 +870,7 @@ func TestCashbackE2E(t *testing.T) {
 	// even though it has no tier. The mark itself is computed from *today*,
 	// not from the requested month: the July fixture leaves the current
 	// period unfilled, so every client has one pending.
-	thisMonth := time.Now().UTC().Format("2006-01") + "-01"
+	thisMonth := time.Now().In(time.FixedZone("MSK", 3*60*60)).Format("2006-01") + "-01"
 	seenAlfa, seenVTB := false, false
 	for _, c := range overview.Clients {
 		if c.PendingFrom == nil || *c.PendingFrom != thisMonth {

@@ -38,6 +38,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -156,6 +157,10 @@ func run() error {
 			if arg == "--dry-run" || arg == "-n" {
 				dryRun = true
 				continue
+			}
+			// A mistyped --dry-run must not turn into a real import.
+			if strings.HasPrefix(arg, "-") || path != "" {
+				return fmt.Errorf("mcc-import: unexpected argument %q; usage: sharespences mcc-import <snapshot.json> [--dry-run]", arg)
 			}
 			path = arg
 		}

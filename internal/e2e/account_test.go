@@ -51,6 +51,23 @@ func TestAccountE2E(t *testing.T) {
 	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
 	defer srv.Close()
 
+	t.Run("a failed lookup of the signed-in user is not a sign-out", func(t *testing.T) {
+		c := newClient(t, srv.URL)
+		c.must("POST", "/api/v1/auth/register", map[string]any{
+			"username": "lookup", "display_name": "L", "email": "lookup@example.com", "password": "correct horse",
+		}, nil, http.StatusCreated)
+		if _, err := pool.Exec(ctx, `alter table "user" rename to user_away`); err != nil {
+			t.Fatal(err)
+		}
+		got := c.do("GET", "/api/v1/auth/me", nil, nil)
+		if _, err := pool.Exec(ctx, `alter table user_away rename to "user"`); err != nil {
+			t.Fatal(err)
+		}
+		if got != http.StatusInternalServerError {
+			t.Fatalf("me without the user table: %d, want 500", got)
+		}
+	})
+
 	type userJSON struct {
 		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`

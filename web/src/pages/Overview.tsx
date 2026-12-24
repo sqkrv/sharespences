@@ -20,7 +20,7 @@ import {
   todayISO,
   verdictNote,
 } from "../lib";
-import { rememberMonth, viewedMonth } from "../month";
+import { useViewedMonth } from "../month";
 
 type CategoryGroup = Schemas["OverviewCategoryDTO"];
 type LookupEntry = Schemas["LookupEntryDTO"];
@@ -183,6 +183,9 @@ function EntryRows({
                 <span className="flex-none">
                   <Chip tone="gold">партнёрка{e.partner_scope === "merchant" ? ` · только в «${e.raw_title}»` : ""}</Chip>
                 </span>
+              )}
+              {!avail && e.kind === "partner" && e.needs_activation && (
+                <span className="flex-none"><Chip tone="gold">требует активации</Chip></span>
               )}
               {e.currency_kind === "points" && <span className="flex-none"><Chip tone="points">{e.points_label || "баллы"}</Chip></span>}
               {!avail && !e.friend_name && e.kind !== "partner" && capNote(e) && (
@@ -347,7 +350,13 @@ function PartnerFeedRow({ p, onOpen }: { p: PartnerFeed; onOpen: () => void }) {
       title={
         <>
           {p.raw_title}
-          {p.valid_to && <span className="ml-1.5 align-[1px]"><Chip tone="gold">по {fmtDate(p.valid_to)}</Chip></span>}
+          {(p.status === "scheduled" || p.valid_to) && (
+            <span className="ml-1.5 align-[1px]">
+              <Chip tone="gold">
+                {[p.status === "scheduled" && `с ${fmtDate(p.period_start)}`, p.valid_to && `по ${fmtDate(p.valid_to)}`].filter(Boolean).join(" ")}
+              </Chip>
+            </span>
+          )}
           {p.needs_activation && <span className="ml-1.5 align-[1px]"><Chip tone="gold">требует активации</Chip></span>}
         </>
       }
@@ -471,11 +480,7 @@ export default function Overview() {
   const [catsSort, setCatsSortState] = useState<CatsSort>(storedCatsSort);
   // Shared with CB-09 (web/src/month.ts): the picked month survives the
   // CB-01 ↔ CB-09 hop instead of snapping back to the current one.
-  const [monthDate, setMonthDateState] = useState(viewedMonth);
-  const setMonthDate = (iso: string) => {
-    rememberMonth(iso);
-    setMonthDateState(iso);
-  };
+  const [monthDate, setMonthDate] = useViewedMonth();
   const overview = useOverview(monthDate);
   const clientsQ = useClients();
   const periods = usePeriods();

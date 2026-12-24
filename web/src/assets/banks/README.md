@@ -40,8 +40,8 @@ and is keyed by the seeded `bank.name`; add banks there when the seed grows.
 
 ## What the file must be
 
-The badge renders the logo **as-is, with no plaque behind it** (owner decision
-2026-07-27), at **22–33 px** on a dark-first surface. That makes the file
+The badge renders the logo **as-is, with no plaque behind it**
+(2026-07-27), at **22–33 px** on a dark-first surface. That makes the file
 requirements narrow:
 
 - **The app-icon / avatar version of the mark**, i.e. self-contained: the mark

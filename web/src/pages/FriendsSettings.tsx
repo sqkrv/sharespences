@@ -5,7 +5,7 @@ import { api, unwrap, ApiError, type Friend, type FriendRequest } from "../api/c
 import { useMe } from "../auth";
 import { useClients, useInvalidateFriends, useIncomingRequests } from "../hooks";
 import { BankBadge, Btn, Card, Empty, ErrMsg, Input, SegTabs, Spinner } from "../components/ui";
-import { USERNAME_MAX, normalizeUsername } from "../lib";
+import { USERNAME_MAX, afterDecision, normalizeUsername } from "../lib";
 
 // CB-07 «Друзья и шэринг» (redesign 4e, 2026-08-12): two cuts instead of
 // three — друзья (per-friend grant toggles + unfriend) and «Заявки и
@@ -192,7 +192,10 @@ function RequestsCut() {
       if (action === "accept") return unwrap(await api.POST("/api/v1/friends/requests/{id}/accept", path));
       return unwrap(await api.POST("/api/v1/friends/requests/{id}/decline", path));
     },
-    onSuccess: invalidate,
+    onSuccess: async () => {
+      await invalidate();
+      return afterDecision();
+    },
   });
 
   const reqRow = (r: FriendRequest, actions: React.ReactNode) => (

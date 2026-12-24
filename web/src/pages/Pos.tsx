@@ -26,8 +26,8 @@ import { pushRecent } from "../recent";
 // without ingested MCC memberships fall to the «Кешбэк на всё» fold —
 // approximate ranking on an MCC screen was rejected outright (2026-08-27).
 //
-// The board ranks by the nominal percent across currencies (owner decision
-// 2026-08-27): ordering is not conversion, so invariant 5 stands — the
+// The board ranks by the nominal percent across currencies
+// (2026-08-27): ordering is not conversion, so invariant 5 stands — the
 // lilac percent and «баллами» wording carry the currency.
 //
 // The category context (?cat=, from the feed's base row and search) keeps
@@ -54,8 +54,27 @@ function capShort(e: LookupEntry): string {
 
 // The state vocabulary of a board row (2b v3 / 12a).
 function stateOf(e: LookupEntry): { dot: string; word: string; tone: string } {
+  if (e.kind === "partner") return { dot: "bg-gold", word: "партнёрка", tone: "text-gold" };
   if (e.kind === "super" || e.kind === "special") return { dot: "bg-gold", word: "выдано банком", tone: "text-gold" };
   return { dot: "bg-mint", word: "выбрана", tone: "text-mint" };
+}
+
+// A партнёрка for one shop ranks in its category as a lead, not as the answer:
+// the screen does not know the shop, so it cannot headline.
+const isOneShop = (e: LookupEntry) => e.kind === "partner" && e.partner_scope !== "category";
+
+// What stands between a партнёрка and its percent: where, and whether it is on.
+function PartnerConditions({ e }: { e: LookupEntry }) {
+  return (
+    <>
+      <span className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-[1px] font-bold text-gold">
+        {isOneShop(e) ? `только в «${e.raw_title}»` : `партнёрка · «${e.raw_title}»`}
+      </span>
+      {e.needs_activation && (
+        <span className="rounded-md border border-warn/30 bg-warn/10 px-1.5 py-[1px] font-bold text-warn">требует активации</span>
+      )}
+    </>
+  );
 }
 
 const CHEVRON = (
@@ -375,7 +394,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                 <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[9px] bg-gold/15 text-xs font-extrabold text-gold">★</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-semibold text-gold">{m.raw_title}</p>
-                  <p className="truncate text-[10px] font-medium text-tx4">
+                  <p className="text-[10px] font-medium text-tx4">
                     {[m.bank_name, "совпадение по названию", m.needs_activation && "требует активации"].filter(Boolean).join(" · ")}
                   </p>
                 </div>
@@ -402,7 +421,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">свободный слот</span>
+                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(a)].filter(Boolean).join(" · ")}</span>
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}«{a.raw_title}»</span>
                   </p>
                 </div>
@@ -607,8 +626,8 @@ function CategoryScreen({ slug }: { slug: string }) {
   const friendAvailable = withFriends ? (lookup.data?.friend_available ?? []) : [];
   const hasFriendCards = rankedAll.some((e) => e.friend_name) || (lookup.data?.friend_available ?? []).length > 0;
   const ranked = withFriends ? rankedAll : rankedAll.filter((e) => !e.friend_name);
-  const best = ranked[0];
-  const others = ranked.slice(1);
+  const best = ranked.find((e) => !isOneShop(e));
+  const others = ranked.filter((e) => e !== best);
   const available = lookup.data?.available ?? [];
   const blocked = lookup.data?.blocked ?? [];
   const baseClients = (lookup.data?.fallback ?? []).filter((e) => !e.friend_name);
@@ -661,6 +680,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                       {stackShort(best) || (best.kind === "super" ? "барабан" : `спец · «${best.raw_title}»`)}
                     </span>
                   )}
+                  {best.kind === "partner" && <PartnerConditions e={best} />}
                   {capShort(best) && <span className="text-tx4">{capShort(best)}</span>}
                   {best.currency_kind === "points" && (
                     <span className="rounded-md bg-lilac/15 px-1.5 py-[1px] font-bold text-lilac">
@@ -709,7 +729,9 @@ function CategoryScreen({ slug }: { slug: string }) {
           {/* Guarded like its twin above: with nothing to list it used to head
               an empty div. */}
           {others.length > 0 && (
-            <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Остальные банки</p>
+            <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
+              {best ? "Остальные банки" : "Только в отдельных магазинах"}
+            </p>
           )}
           <div className="space-y-1.5" data-sid="CB-11.c">
             {/* Prefixed: the available list below keys by offer_id, and a
@@ -741,8 +763,12 @@ function CategoryScreen({ slug }: { slug: string }) {
                     </p>
                     {(e.raw_title || e.friend_name) && (
                       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
-                        {e.raw_title && (
-                          <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">«{e.raw_title}»</span>
+                        {e.kind === "partner" ? (
+                          <PartnerConditions e={e} />
+                        ) : (
+                          e.raw_title && (
+                            <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">«{e.raw_title}»</span>
+                          )
                         )}
                         {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
                       </p>
@@ -753,6 +779,9 @@ function CategoryScreen({ slug }: { slug: string }) {
                 </button>
               );
             })}
+            {!best && others.length > 0 && available.length > 0 && (
+              <p className="mx-0.5 pt-1 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Можно выбрать</p>
+            )}
             {available.map((e) => (
               <button
                 key={e.offer_id}
@@ -768,7 +797,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">свободный слот</span>
+                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(e)].filter(Boolean).join(" · ")}</span>
                     <span className="text-tx4">«{e.raw_title}»</span>
                   </p>
                 </div>

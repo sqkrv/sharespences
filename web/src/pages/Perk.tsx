@@ -69,6 +69,44 @@ function focusLabel(q: PerkHistoryQuota, months: PerkHistoryQuota[]): string {
   return name.replace(/^./, (m) => m.toUpperCase());
 }
 
+// The months of one year. A past year shows them too: what was recorded in
+// them has no other way in.
+function MonthChips({ months, focusID, onPick }: { months: PerkHistoryQuota[]; focusID?: number; onPick: (id: number) => void }) {
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5" data-sid="PV-02.c">
+      {months.map((m) => {
+        // Two windows can legitimately fall in one month — ВТБ moved
+        // its window mid-2026 — and a repeat tap makes it by accident.
+        // Either way, chips that read the same cannot be told apart,
+        // so an ambiguous one shows its dates instead of its name.
+        const name = monthNameOf(m.window_start);
+        const ambiguous = months.filter((o) => monthNameOf(o.window_start) === name).length > 1;
+        const active = m.id === focusID;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => onPick(m.id)}
+            className={`relative min-w-[64px] flex-1 rounded-[10px] px-1 py-[7px] text-center ${
+              active ? "border border-acc/50 bg-acc/10" : "border border-brd2 bg-srf2"
+            }`}
+          >
+            {m.discrepancy && <span className="absolute right-1.5 top-[5px] h-[5px] w-[5px] rounded-full bg-warn" />}
+            <span className={`block text-[12.5px] ${active ? "font-extrabold text-tx" : "font-bold text-tx3"}`}>
+              {m.remaining}/{m.size}
+            </span>
+            <span className={`mt-px block text-[9.5px] font-semibold ${active ? "text-accl" : "text-tx4"}`}>
+              {ambiguous
+                ? `${fmtDate(m.window_start).slice(0, 5)}–${fmtDate(m.window_end).slice(0, 5)}`
+                : name}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function plural(n: number, one: string, few: string, many: string): string {
   const t = n % 10;
   const h = n % 100;
@@ -843,6 +881,13 @@ export default function Perk() {
     snapshots: (history.data?.snapshots ?? []).filter((sn) => sn.quota_id === id).length,
     children: (history.data?.quotas ?? []).filter((q) => q.parent_quota_id === id).length,
   });
+  // What goes with a window when it is deleted: its months take their own
+  // events and сверки along.
+  const cascadeOf = (id: number) =>
+    mine
+      .filter((q) => q.parent_quota_id === id)
+      .map((q) => countsOf(q.id))
+      .reduce((a, c) => ({ ...a, events: a.events + c.events, snapshots: a.snapshots + c.snapshots }), countsOf(id));
   const hasHistory = (id: number) => {
     const c = countsOf(id);
     return c.events > 0 || c.snapshots > 0;
@@ -862,6 +907,11 @@ export default function Perk() {
   // сверки годового счётчика) has no way in once a month exists.
   const focus =
     mine.find((q) => q.id === focusID) ?? months.find((m) => m.active) ?? months[months.length - 1] ?? hero;
+
+  const focusYear = pools.find((p) => p.id === (focus?.parent_quota_id ?? focus?.id));
+  const focusMonths = mine
+    .filter((q) => q.parent_quota_id === focusYear?.id)
+    .sort((a, b) => a.window_start.localeCompare(b.window_start));
 
   // The feed of one window, newest first, with a сверка row carrying its own
   // resolution button when it disagrees.
@@ -965,40 +1015,7 @@ export default function Perk() {
           {hero.note && <p className="mt-1 text-[10.5px] font-medium text-tx4">{hero.note}</p>}
           <QuotaBar q={hero} className="mt-2.5 h-[7px]" />
 
-          {months.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5" data-sid="PV-02.c">
-
-              {months.map((m) => {
-                // Two windows can legitimately fall in one month — ВТБ moved
-                // its window mid-2026 — and a repeat tap makes it by accident.
-                // Either way, chips that read the same cannot be told apart,
-                // so an ambiguous one shows its dates instead of its name.
-                const name = monthNameOf(m.window_start);
-                const ambiguous = months.filter((o) => monthNameOf(o.window_start) === name).length > 1;
-                const active = m.id === focus?.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setFocus(m.id)}
-                    className={`relative min-w-[64px] flex-1 rounded-[10px] px-1 py-[7px] text-center ${
-                      active ? "border border-acc/50 bg-acc/10" : "border border-brd2 bg-srf2"
-                    }`}
-                  >
-                    {m.discrepancy && <span className="absolute right-1.5 top-[5px] h-[5px] w-[5px] rounded-full bg-warn" />}
-                    <span className={`block text-[12.5px] ${active ? "font-extrabold text-tx" : "font-bold text-tx3"}`}>
-                      {m.remaining}/{m.size}
-                    </span>
-                    <span className={`mt-px block text-[9.5px] font-semibold ${active ? "text-accl" : "text-tx4"}`}>
-                      {ambiguous
-                        ? `${fmtDate(m.window_start).slice(0, 5)}–${fmtDate(m.window_end).slice(0, 5)}`
-                        : name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {months.length > 0 && <MonthChips months={months} focusID={focus?.id} onPick={setFocus} />}
 
           <div className="mt-3 flex items-center gap-2">
             {!exhausted && leaf && (
@@ -1023,7 +1040,7 @@ export default function Perk() {
         <>
           <div className="flex items-center justify-between px-0.5">
             <p className="text-[10px] font-semibold uppercase tracking-[.1em] text-tx4">
-              История · {focus.parent_quota_id ? focusLabel(focus, months).toLowerCase() : focus.id === hero?.id ? "период" : focus.window_start.slice(0, 4)}
+              История · {focus.parent_quota_id ? `${focusLabel(focus, focusMonths).toLowerCase()}${focusYear?.id === hero?.id ? "" : ` ${focus.window_start.slice(0, 4)}`}` : focus.id === hero?.id ? "период" : focus.window_start.slice(0, 4)}
             </p>
             <span className="flex items-center gap-2.5">
               <button
@@ -1081,7 +1098,9 @@ export default function Perk() {
                   <button
                     type="button"
                     className="flex-none text-[11px] font-bold text-warn"
-                    onClick={() => delEvent.mutate(row.e.id)}
+                    onClick={() =>
+                      confirm(`Удалить запись «${KIND_LABEL[row.e.kind]}» от ${fmtDate(row.e.event_date)}?`) && delEvent.mutate(row.e.id)
+                    }
                   >
                     ✕
                   </button>
@@ -1109,7 +1128,7 @@ export default function Perk() {
                     <button
                       type="button"
                       className="flex-none text-[11px] font-bold text-warn"
-                      onClick={() => delSnapshot.mutate(row.s.id)}
+                      onClick={() => confirm(`Удалить сверку от ${fmtDate(row.s.observed_on)}?`) && delSnapshot.mutate(row.s.id)}
                     >
                       ✕
                     </button>
@@ -1142,20 +1161,24 @@ export default function Perk() {
           </button>
           {pastOpen &&
             past.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setFocus(p.id)}
-                className={`w-full rounded-xl border px-3 py-2 text-left ${
-                  focus?.id === p.id ? "border-acc/35 bg-acc/[.06]" : "border-brd bg-srf/50"
-                }`}
-              >
-                <p className={`text-[11.5px] font-bold ${focus?.id === p.id ? "text-accl" : "text-tx2"}`}>{windowTitle(p)}</p>
-                <p className="text-[10.5px] font-semibold text-tx4">
-                  использовано {p.used} из {p.size} · осталось {p.remaining}
-                  {p.note && ` · ${p.note}`}
-                </p>
-              </button>
+              <div key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => setFocus(p.id)}
+                  className={`w-full rounded-xl border px-3 py-2 text-left ${
+                    focus?.id === p.id ? "border-acc/35 bg-acc/[.06]" : "border-brd bg-srf/50"
+                  }`}
+                >
+                  <p className={`text-[11.5px] font-bold ${focus?.id === p.id ? "text-accl" : "text-tx2"}`}>{windowTitle(p)}</p>
+                  <p className="text-[10.5px] font-semibold text-tx4">
+                    использовано {p.used} из {p.size} · осталось {p.remaining}
+                    {p.note && ` · ${p.note}`}
+                  </p>
+                </button>
+                {focusYear?.id === p.id && focusMonths.length > 0 && (
+                  <MonthChips months={focusMonths} focusID={focus?.id} onPick={setFocus} />
+                )}
+              </div>
             ))}
         </div>
       )}
@@ -1193,7 +1216,7 @@ export default function Perk() {
           quota={editingQuota}
           locked={hasHistory(editingQuota.id)}
           context={context}
-          counts={countsOf(editingQuota.id)}
+          counts={cascadeOf(editingQuota.id)}
           onResize={() => {
             setAddingEvent({ id: editingQuota.id, context, kind: "resize" });
             setEditingQuota(null);
@@ -1210,8 +1233,8 @@ export default function Perk() {
         <SyncSheet
           context={context}
           targets={[
-            ...(hero ? [{ q: hero, label: `Год · до ${fmtDate(hero.window_end)}` }] : []),
-            ...(focus.id !== hero?.id ? [{ q: focus, label: focusLabel(focus, months) }] : []),
+            ...(focusYear ? [{ q: focusYear, label: `Год · до ${fmtDate(focusYear.window_end)}` }] : []),
+            ...(focus.id !== focusYear?.id ? [{ q: focus, label: focusLabel(focus, focusMonths) }] : []),
           ]}
           onClose={() => setSyncing(false)}
         />

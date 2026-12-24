@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, unwrap, type RecognitionDraft } from "./api/client";
+import { ApiError, UserError, api, unwrap, type RecognitionDraft } from "./api/client";
+import { coversToday, monthNameOf, nowISO } from "./lib";
 
 // Client-side state for screenshot-recognition jobs (spec:
 // cashback-recognizer.md). Two jobs of its own:
@@ -57,10 +58,17 @@ export type JobState = {
   // 7a: some screenshots were skipped and the user chose to continue with
   // what was read — the partial-result gate doesn't ask twice.
   ackPartial?: boolean;
+} & Progress;
+
+// What an unfinished save has already written. slotsWritten and offersWritten
+// are the draft's own last confirmed values: a difference between them and
+// the month is a correction made elsewhere, which a second attempt keeps.
+type Progress = {
   createdID?: number;
-  slotsDone?: boolean;
+  slotsDone?: boolean; // the number was sent at least once
+  slotsWritten?: number | null;
   offersDone?: Record<number, number>; // row key → created offer id
-  selectedDone?: number[]; // row keys whose selection is written
+  offersWritten?: Record<number, { body: string; picked: boolean }>;
 };
 
 export type Recognition = { id: string; startedAt: number; state: JobState };
@@ -219,6 +227,239 @@ export function draftRows(d: RecognitionDraft): ReviewRow[] {
     conflictPercents: r.conflict_percents ?? [],
     conflictCaps: r.conflict_caps ?? [],
   }));
+}
+
+const sameNumber = (a: string | null | undefined, b: string) => (a ?? "") === b.trim() || (!!a && !!b.trim() && Number(a) === Number(b));
+
+// Writes the reviewed draft into its month, one run per draft at a time: a
+// run outlives the screen that started it, and the same draft may be open in
+// another tab. The draft is read inside the lock, so a run that had to wait
+// carries on from what the previous one wrote. Browsers offer the lock on
+// https and localhost only.
+export async function commitDraft(jobID: string, tierSlots: number | null): Promise<number> {
+  const run = async () => {
+    const draft = loadJob(jobID);
+    if (draft == null) {
+      const id = committed.get(jobID);
+      if (id == null) throw new UserError("Черновик уже сохранён или удалён");
+      return id;
+    }
+    const id = await writeDraft(jobID, draft, tierSlots);
+    committed.set(jobID, id);
+    clearJob(jobID);
+    return id;
+  };
+  return navigator.locks ? navigator.locks.request(stateKey(jobID), run) : run();
+}
+
+const committed = new Map<string, number>(); // drafts saved by this page → their month
+
+// The month on the server is read first and only the difference is written,
+// so a request whose answer was lost is not repeated. A second attempt after
+// a failure carries over what was corrected in the draft in between, and
+// leaves alone what was corrected on the month itself.
+async function writeDraft(jobID: string, draft: JobState, tierSlots: number | null): Promise<number> {
+  let progress: Progress = {
+    createdID: draft.createdID,
+    slotsDone: draft.slotsDone,
+    slotsWritten: draft.slotsWritten,
+    offersDone: draft.offersDone,
+    offersWritten: draft.offersWritten,
+  };
+  const save = (patch: Progress) => {
+    progress = { ...progress, ...patch };
+    const stored = loadJob(jobID); // edited meanwhile, or discarded
+    if (stored) saveJob(jobID, { ...stored, ...progress });
+  };
+  const rows = (draft.rows ?? []).filter((r) => r.bankCategoryID != null);
+
+  let month = progress.createdID != null ? await readMonth(progress.createdID) : null;
+  if (progress.createdID != null && month == null) {
+    // Deleted since the last attempt: start the month over. Not stored until
+    // there is a new month, because another account's month reads the same.
+    progress = { createdID: undefined, slotsDone: undefined, slotsWritten: undefined, offersDone: undefined, offersWritten: undefined };
+  }
+  let existing: { id: number; offer_count: number; max_categories_override?: number | null } | undefined;
+  if (month == null) {
+    const periods =
+      unwrap(
+        await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(draft.clientID) } }, ...fresh }),
+      ) ?? [];
+    existing = periods.find((p) => p.period_start <= draft.start && p.period_end >= draft.end);
+    const inTheWay = periods.filter((p) => p.period_start <= draft.end && p.period_end >= draft.start);
+    if (!existing && inTheWay.length > 0) {
+      const months = inTheWay.map((p) => monthNameOf(p.period_start)).reverse().join(", ");
+      throw new UserError(
+        `Отдельно уже записано: ${months}. Меню на весь срок поверх не сохранить: удали эти записи и нажми ещё раз или заполни оставшиеся месяцы вручную`,
+      );
+    }
+  }
+
+  // The number is sent when the draft has one of its own, or had one and
+  // dropped it.
+  const slots = draft.slots ?? null;
+  const monthSlots = (month ?? existing)?.max_categories_override ?? null;
+  const sendSlots = slots !== monthSlots && slots !== progress.slotsWritten && (slots != null || progress.slotsDone === true);
+
+  // Checked before anything is written: the server would refuse the first
+  // extra pick only after the whole menu is in.
+  const limit = (sendSlots ? slots : monthSlots) ?? tierSlots;
+  const picks = rows.filter((r) => r.picked && r.kind === "regular").length;
+  if (limit != null && picks > limit) {
+    throw new UserError(`Отмечено категорий: ${picks}, а выбрать можно ${limit}. Сними лишние отметки или исправь «Категорий можно выбрать»`);
+  }
+
+  let periodID = progress.createdID;
+  if (periodID == null) {
+    if (existing && existing.offer_count > 0) {
+      throw new UserError("Меню этого месяца уже записано. Открой его из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
+    }
+    periodID =
+      existing?.id ??
+      unwrap(
+        await api.POST("/api/v1/cashback/offer-periods", {
+          body: { bank_client_id: Number(draft.clientID), period_start: draft.start, period_end: draft.end },
+        }),
+      ).id;
+    save({ createdID: periodID });
+  }
+
+  const path = { id: periodID };
+  month ??= await readMonth(periodID);
+  if (month == null) throw new UserError("Месяц удалён, пока сохранялся черновик. Нажми ещё раз — он создастся заново");
+  for (const aid of draft.attachmentIDs) {
+    if ((month.attachment_ids ?? []).includes(aid)) continue;
+    try {
+      unwrap(await api.POST("/api/v1/cashback/offer-periods/{id}/attachments", { params: { path }, body: { attachment_id: aid } }));
+    } catch (e) {
+      // A screenshot is gone once the month it hung on is deleted; the menu
+      // is still worth saving without it.
+      if (!isGone(e)) throw e;
+    }
+  }
+
+  const offers = new Map((month.offers ?? []).map((o) => [o.id, o]));
+  const done = { ...progress.offersDone };
+  const written = { ...progress.offersWritten };
+  const saveRows = () => save({ offersDone: { ...done }, offersWritten: { ...written } });
+
+  // Rows taken out of the draft after they were written.
+  for (const [k, id] of Object.entries(done)) {
+    const key = Number(k);
+    if (rows.some((r) => r.key === key)) continue;
+    offers.delete(id);
+    try {
+      unwrap(await api.DELETE("/api/v1/cashback/category-offers/{id}", { params: { path: { id } } }));
+    } catch (e) {
+      if (!isGone(e)) throw e;
+    }
+    delete done[key];
+    delete written[key];
+    saveRows();
+  }
+
+  // Unticked rows go first: they free the slots the new ticks need.
+  const claimed = new Set(Object.values(done));
+  for (const row of rows) {
+    if (done[row.key] == null) {
+      const twin = [...offers.values()]
+        .filter((o) => !claimed.has(o.id) && o.bank_category_id === row.bankCategoryID)
+        .sort((a, b) => Number(sameNumber(b.percent, row.percent)) - Number(sameNumber(a.percent, row.percent)))[0];
+      if (twin) {
+        done[row.key] = twin.id;
+        claimed.add(twin.id);
+      }
+    }
+    const offer = offers.get(done[row.key]);
+    if (offer?.selection_id != null && !row.picked && written[row.key]?.picked !== false) {
+      unwrap(await api.DELETE("/api/v1/cashback/selections/{id}", { params: { path: { id: offer.selection_id } } }));
+      offer.selection_id = undefined;
+    }
+    if (!row.picked && written[row.key]) written[row.key] = { ...written[row.key], picked: false };
+  }
+  saveRows();
+
+  if (sendSlots) {
+    save({ slotsDone: true });
+    unwrap(await api.PUT("/api/v1/cashback/offer-periods/{id}/max-categories", { params: { path }, body: { value: slots } }));
+  }
+  if (sendSlots || (slots != null && slots === monthSlots)) save({ slotsDone: true, slotsWritten: slots });
+
+  const removed = new Set<number>(); // rows deleted on the month page: they stay deleted
+  for (const row of rows) {
+    const body = {
+      raw_title: row.title.trim(),
+      ...(row.percent.trim() ? { percent: row.percent.trim() } : {}),
+      ...(row.cap.trim() ? { cap_value: row.cap.trim() } : {}),
+      ...(row.subtitle.trim() ? { notes: row.subtitle.trim() } : {}),
+      kind: row.kind,
+      bank_category_id: row.bankCategoryID!,
+      ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
+    };
+    const text = JSON.stringify(body);
+    const offer = offers.get(done[row.key]);
+    if (written[row.key]?.body === text) {
+      if (!offer) removed.add(row.key);
+      continue;
+    }
+    const same =
+      offer &&
+      offer.raw_title === body.raw_title &&
+      offer.bank_category_id === row.bankCategoryID &&
+      offer.kind === row.kind &&
+      sameNumber(offer.percent, row.percent) &&
+      sameNumber(offer.cap_value, row.cap);
+    let stored = done[row.key] != null;
+    if (stored && !same) {
+      // Only the server's own «not found» makes a stored row a new one.
+      try {
+        unwrap(await api.PUT("/api/v1/cashback/category-offers/{id}", { params: { path: { id: done[row.key] } }, body }));
+      } catch (e) {
+        if (!isGone(e)) throw e;
+        stored = false;
+      }
+    }
+    if (!stored) {
+      const created = unwrap(await api.POST("/api/v1/cashback/category-offers", { body: { ...body, offer_period_id: periodID } }));
+      done[row.key] = created.id;
+      delete written[row.key];
+    }
+    written[row.key] = { body: text, picked: written[row.key]?.picked ?? offers.get(done[row.key])?.selection_id != null };
+    saveRows();
+  }
+
+  // A pick dated today would fall outside a month filled in later — the same
+  // «задним числом» rule the month page applies.
+  const backfill = !coversToday(draft.start, draft.end);
+  for (const row of rows) {
+    if (!row.picked || removed.has(row.key)) continue;
+    if (offers.get(done[row.key])?.selection_id == null && !written[row.key]?.picked) {
+      unwrap(
+        await api.POST("/api/v1/cashback/selections", {
+          body: { category_offer_id: done[row.key], selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
+        }),
+      );
+    }
+    written[row.key] = { ...written[row.key], picked: true };
+    saveRows();
+  }
+  return periodID;
+}
+
+const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+// The service worker answers a slow read with its stored copy (vite.config.ts),
+// which may be older than the previous attempt. What to write is decided from
+// the server's own answer or not at all.
+const fresh = { cache: "no-store" } as const;
+
+async function readMonth(id: number) {
+  try {
+    return unwrap(await api.GET("/api/v1/cashback/offer-periods/{id}", { params: { path: { id } }, ...fresh }));
+  } catch (e) {
+    if (isGone(e)) return null;
+    throw e;
+  }
 }
 
 // Poll a job until its draft is captured. Shared by the review screen and

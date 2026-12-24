@@ -42,6 +42,17 @@ where bcm.mcc_code = sqlc.arg(mcc_code)
   and (bc.created_by is null or bc.created_by = sqlc.arg(user_id)::uuid)
 order by b.name, bc.title;
 
+-- Active rows only, like ResolveMCC above: a switched-off row resolves no
+-- code, so for a menu row citing it the list might as well not exist. A user's
+-- own category has no bank document behind it: a code added to it by hand is
+-- one more answer, not the whole list.
+-- name: ListCategoriesWithCodes :many
+select distinct bcm.bank_category_id
+from bank_category_mcc bcm
+         join bank_category bc on bc.id = bcm.bank_category_id
+where bc.active
+  and bc.created_by is null;
+
 -- name: SearchMerchants :many
 -- Pending user submissions are visible to their author only (5e): the общий
 -- каталог serves approved rows. Rejected rows are invisible to everyone,

@@ -102,9 +102,12 @@ export default defineConfig({
             // are heavy and personal — excluded. The recognition poll is
             // excluded too: a job status answered by yesterday's cache would
             // spin the review screen forever. ignoreVary because scs adds
-            // Vary: Cookie (see docs/specs/pwa.md trap list).
-            urlPattern: ({ url, sameOrigin }) =>
+            // Vary: Cookie (see docs/specs/pwa.md trap list). A no-store read
+            // asks for the server's own answer, which workbox does not honor
+            // by itself.
+            urlPattern: ({ url, sameOrigin, request }) =>
               sameOrigin &&
+              request.cache !== "no-store" &&
               url.pathname.startsWith("/api/v1/") &&
               !url.pathname.startsWith("/api/v1/attachments/") &&
               !url.pathname.startsWith("/api/v1/cashback/recognitions"),
