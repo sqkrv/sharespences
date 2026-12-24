@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -543,7 +543,7 @@ export default function Period() {
     mutationFn: async (offerID: number) =>
       unwrap(
         await api.POST("/api/v1/cashback/selections", {
-          body: { category_offer_id: offerID, ...(backfill ? { backfill_override: true } : {}) },
+          body: { category_offer_id: offerID, selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
         }),
       ),
     onSuccess: (_, offerID) => {

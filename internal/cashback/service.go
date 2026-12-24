@@ -1579,7 +1579,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			// The mark is about today, not about the month being viewed: a
 			// user browsing July must still see that September is open and
 			// empty (owner 2026-08-27).
-			oc.Pending = PendingMenu(time.Now(), PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
+			oc.Pending = PendingMenu(localNow(), PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
 		}
 		// Invariant 4 guarantees at most one period per client covers a date.
 		for _, p := range periods {
@@ -2005,7 +2005,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		return board, err
 	}
 	if len(rows) > 0 {
-		window := FriendShareWindow(time.Now())
+		window := FriendShareWindow(localNow())
 		owner := make(map[int64]*SharedFriend)
 		for i := range friends {
 			for _, id := range friends[i].BankClientIDs {

@@ -177,6 +177,15 @@ export function normalizeUsername(s: string): string {
   return s.trim().replace(/^@/, "").toLowerCase();
 }
 
+// This moment with the device's own offset, for a timestamp the server judges
+// by its calendar date: on the 1st a UTC one still belongs to last month.
+export function nowISO(): string {
+  const d = new Date();
+  const off = -d.getTimezoneOffset();
+  const hhmm = (min: number) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+  return `${todayISO()}T${hhmm(d.getHours() * 60 + d.getMinutes())}:${pad2(d.getSeconds())}${off < 0 ? "-" : "+"}${hhmm(Math.abs(off))}`;
+}
+
 // Mid-month ISO — the ?date= value the overview API samples a month by.
 export function midMonthISO(year: number, month0: number): string {
   return `${year}-${pad2(month0 + 1)}-15`;

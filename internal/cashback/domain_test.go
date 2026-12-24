@@ -1190,3 +1190,16 @@ func TestNormalizeEmoji(t *testing.T) {
 		}
 	}
 }
+
+// Half past midnight in Moscow on the 1st: the new month has begun, though
+// the same instant is still the 31st in UTC.
+func TestMoscowDateOpensTheMonth(t *testing.T) {
+	at := time.Date(2026, 12, 31, 21, 30, 0, 0, time.UTC)
+	january := DateRange{Start: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), End: time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)}
+	if january.Contains(at) || !january.Contains(at.In(moscow)) {
+		t.Fatalf("UTC %v, Moscow %v — want only the latter in January", january.Contains(at), january.Contains(at.In(moscow)))
+	}
+	if _, offset := localNow().Zone(); offset != 3*60*60 {
+		t.Fatalf("localNow offset = %d, want Moscow's", offset)
+	}
+}

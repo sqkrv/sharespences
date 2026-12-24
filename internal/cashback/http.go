@@ -395,7 +395,7 @@ func partnerOfferDTO(p db.PartnerOffer) PartnerOfferDTO {
 		ScopeKind: string(p.ScopeKind), CanonicalCategoryID: p.CanonicalCategoryID,
 		RequiresActivation: p.RequiresActivation,
 		ActivatedAt:        fmtTimePtr(p.ActivatedAt), EndedAt: fmtTimePtr(p.EndedAt),
-		Status: PartnerStatus(time.Now(), p.ValidFrom, p.ValidTo, p.EndedAt),
+		Status: PartnerStatus(localNow(), p.ValidFrom, p.ValidTo, p.EndedAt),
 	}
 	if p.MerchantKind.Valid {
 		mk := string(p.MerchantKind.PointOfSaleType)
@@ -1146,7 +1146,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			SelectedAt      time.Time `json:"selected_at"`
 		}
 	}, error) {
-		at := time.Now()
+		at := localNow()
 		if in.Body.SelectedAt != nil {
 			at = *in.Body.SelectedAt
 		}
@@ -1277,7 +1277,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := localNow()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1400,7 +1400,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := localNow()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1457,7 +1457,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Message         string               `json:"message,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := localNow()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1698,7 +1698,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Matches []LookupEntryDTO `json:"matches,omitempty"`
 		}
 	}, error) {
-		onDate := time.Now()
+		onDate := localNow()
 		if in.Date != "" {
 			var err error
 			if onDate, err = parseDate(in.Date, "дата"); err != nil {
@@ -1828,7 +1828,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Friends []FriendCashbackDTO `json:"friends"`
 		}
 	}, error) {
-		views, err := s.FriendsOffers(ctx, auth.UserID(ctx), time.Now())
+		views, err := s.FriendsOffers(ctx, auth.UserID(ctx), localNow())
 		if err != nil {
 			return nil, httpErr(err)
 		}

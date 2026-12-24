@@ -18,7 +18,7 @@ import {
   type ReviewRow,
 } from "../recognition";
 import ProgressRing from "../components/ProgressRing";
-import { isoDate, monthGenOf, monthNameOf, monthRange, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, isoDate, monthGenOf, monthNameOf, monthRange, nowISO, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Меню месяца» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -461,10 +461,7 @@ function RecognizeReview({
 
   // A selection dated today would fall outside a backfilled period —
   // mirror the Period screen's «задним числом» switch automatically.
-  const backfill = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    return !(state.start <= today && today <= state.end);
-  }, [state.start, state.end]);
+  const backfill = !coversToday(state.start, state.end);
 
   // Commit replays the four existing endpoints (the recognizer has no
   // write path of its own). Every step records itself in the store, so a
@@ -525,7 +522,7 @@ function RecognizeReview({
         if (!row.picked || offerID == null || selectedDone.has(row.key)) continue;
         unwrap(
           await api.POST("/api/v1/cashback/selections", {
-            body: { category_offer_id: offerID, ...(backfill ? { backfill_override: true } : {}) },
+            body: { category_offer_id: offerID, selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
           }),
         );
         selectedDone.add(row.key);

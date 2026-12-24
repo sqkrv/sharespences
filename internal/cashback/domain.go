@@ -167,6 +167,14 @@ func dateOnly(t time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
+// moscow is where «today» is read when a caller names no date. Banks open and
+// close their months on Moscow time, while a container runs in UTC, where
+// yesterday lasts until 03:00. A fixed offset, because the
+// image need not carry a zone database and Moscow has no daylight saving.
+var moscow = time.FixedZone("MSK", 3*60*60)
+
+func localNow() time.Time { return time.Now().In(moscow) }
+
 // Valid reports whether Start ≤ End.
 func (r DateRange) Valid() bool {
 	return !dateOnly(r.End).Before(dateOnly(r.Start))
