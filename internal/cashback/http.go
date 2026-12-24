@@ -1818,6 +1818,19 @@ func RegisterHTTP(api huma.API, s *Service) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "cashback-recognition-cancel", Method: http.MethodPost,
+		Path: "/api/v1/cashback/recognitions/{id}/cancel", Summary: "Stop a recognition job, keeping the screenshots already read", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		ID uuid.UUID `path:"id"`
+	}) (*struct{ Body RecognitionJobDTO }, error) {
+		job, err := s.CancelRecognition(ctx, auth.UserID(ctx), in.ID)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{ Body RecognitionJobDTO }{job}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "cashback-friends", Method: http.MethodGet,
 		Path: "/api/v1/cashback/friends", Summary: "Кешбэк друзей: shared clients' window (current + next month)", Tags: []string{"cashback"},
 		// No date parameter on purpose (invariant 8): the shared window is

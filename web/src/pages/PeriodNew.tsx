@@ -12,6 +12,7 @@ import {
   phaseCaption,
   saveJob,
   startJob,
+  stopJob,
   useRecognition,
   useRecognitionPoll,
   type JobState,
@@ -276,6 +277,14 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
     clearJob(jobID);
     backToForm();
   };
+  // What was read before the stop goes to review; with nothing read there is
+  // no draft to keep.
+  const stop = useMutation({
+    mutationFn: () => stopJob(jobID),
+    onSuccess: (kept) => {
+      if (!kept) discard();
+    },
+  });
 
   // What is being recognized — the wait is minutes long and the chip can
   // bring you back to it from anywhere, so the screen has to say which bank
@@ -309,7 +318,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
   }
 
   if (state.rows == null) {
-    const failed = poll.data?.status === "failed";
+    const failed = poll.data?.status === "failed" || poll.data?.status === "cancelled";
     const notFound = poll.error instanceof ApiError && poll.error.status === 404;
     return (
       <>
@@ -324,7 +333,15 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
                   : (poll.data?.error ?? errorText(poll.error))}
               </p>
               <p className="mt-1 text-[12px] font-medium text-tx3">Период всегда можно заполнить вручную — скриншоты уже загружены.</p>
-              <Btn variant="soft" className="mt-3 w-full" onClick={discard}>
+              <Btn
+                variant="soft"
+                className="mt-3 w-full"
+                onClick={() => {
+                  // The status is unknown, not final: the job may still run.
+                  if (!failed && !notFound) stopJob(jobID).catch(() => {});
+                  discard();
+                }}
+              >
                 Заполнить вручную
               </Btn>
             </>
@@ -343,9 +360,19 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
                   Локальная модель читает меню ≈30 секунд на скриншот. Можно уйти с экрана — плашка внизу покажет, когда будет
                   готово. Если закрыть приложение совсем, результат ждёт на сервере 30 минут.
                 </p>
-                <button type="button" className="mt-1.5 text-[11.5px] font-semibold text-tx4 underline" onClick={discard}>
-                  Отменить и заполнить вручную
+                <button
+                  type="button"
+                  disabled={stop.isPending}
+                  className="mt-1.5 text-[11.5px] font-semibold text-tx4 underline"
+                  onClick={() => stop.mutate()}
+                >
+                  {stop.isPending
+                    ? "Останавливаем…"
+                    : (poll.data?.done ?? 0) > 0
+                      ? "Остановить и проверить, что уже прочитано"
+                      : "Остановить распознавание"}
                 </button>
+                <ErrMsg error={stop.error} />
               </div>
             </div>
           )}
@@ -365,6 +392,12 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
   if (skippedIdx.length > 0 && !state.ackPartial) {
     const readCount = (state.rows ?? []).filter((r) => r.title.trim()).length;
     const list = skippedIdx.map((i) => i + 1).join(" и ");
+    const skippedNotes = new Map<string, number[]>();
+    for (const i of skippedIdx) {
+      const note = state.meta?.images[i].note ?? "";
+      skippedNotes.set(note, [...(skippedNotes.get(note) ?? []), i + 1]);
+    }
+    const allUnlike = skippedIdx.every((i) => state.meta?.images[i].screenType === "not_relevant");
     return (
       <>
         {header}
@@ -395,8 +428,9 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
             ))}
           </div>
           <p className="text-[12px] leading-snug font-medium text-tx2">
-            {skippedIdx.length === 1 ? `Скрин ${list} не похож` : `Скрины ${list} не похожи`} на меню банка — возможно, это не
-            тот экран или текст размыт.{" "}
+            {allUnlike
+              ? `${skippedIdx.length === 1 ? `Скрин ${list} не похож` : `Скрины ${list} не похожи`} на меню банка — возможно, это не тот экран или текст размыт. `
+              : [...skippedNotes].map(([note, ns]) => `${ns.length === 1 ? "Скрин" : "Скрины"} ${ns.join(", ")}: ${note}. `)}
             {readCount > 0
               ? `Из остальных ${readCount === 1 ? "прочитана 1 категория" : `прочитано ${readCount} ${plural(readCount, "категория", "категории", "категорий")}`}, черновик сохранён.`
               : "Прочитать не удалось ничего."}

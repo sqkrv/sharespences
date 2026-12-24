@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	// PerCallTimeout bounds one backend completion. Hitting it fails the
-	// whole job — askJSON returns the deadline error rather than advancing
+	// PerCallTimeout bounds one backend completion. Hitting it gives up on
+	// the screenshot — askJSON returns the deadline error rather than advancing
 	// a rung — so it is a hard stop, not a retry trigger. That is why it is
 	// derived from a measured WORST case rather than an average, with
 	// enough headroom left for a cold model load. Re-measure before
@@ -93,8 +93,10 @@ type Reading struct {
 
 // Read extracts one screenshot. rawImage is the uploaded bytes (any
 // supported format); catalog is the bank's known titles for the
-// constrained vocabulary. ErrBadImage means skip this image with a note;
-// ErrUnavailable / ErrFailed fail the job.
+// constrained vocabulary. Any error means this image was not read and the
+// caller skips it; after ErrUnavailable or a cancelled ctx there is no point
+// in trying the next one. A ctx cancelled during the second pass returns the
+// rows together with the error.
 func (r *Recognizer) Read(ctx context.Context, rawImage []byte, catalog []string) (Reading, error) {
 	img, err := Prepare(rawImage, DefaultLongEdge)
 	if err != nil {

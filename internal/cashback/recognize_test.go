@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -269,5 +270,183 @@ func TestStartRecognitionRequiresBackend(t *testing.T) {
 	_, err := svc.StartRecognition(context.Background(), uuid.New(), 1, []uuid.UUID{uuid.New()})
 	if !errors.Is(err, vision.ErrUnavailable) {
 		t.Fatalf("want ErrUnavailable, got %v", err)
+	}
+}
+
+// menuBackend reads every screenshot as a menu with one row named after its
+// width, except where on says otherwise. It counts the calls it gets.
+type menuBackend struct {
+	calls int
+	on    func(ctx context.Context, call int, slots bool) error
+}
+
+func (b *menuBackend) Name() string { return "menu" }
+func (b *menuBackend) Complete(ctx context.Context, req vision.Request) (vision.Response, error) {
+	b.calls++
+	slots := strings.Contains(req.Prompt, "How many categories")
+	if err := b.on(ctx, b.calls, slots); err != nil {
+		return vision.Response{}, err
+	}
+	if slots {
+		return vision.Response{Content: `{"source_text":"","slot_count":0}`}, nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(req.ImageJPEG))
+	if err != nil {
+		return vision.Response{}, err
+	}
+	return vision.Response{Content: fmt.Sprintf(`{"screen_type":"menu","bank":"","rows":[{"percent":"5","title":"Строка %d","state":"unchecked"}]}`, cfg.Width)}, nil
+}
+
+// menuJob prepares a job over n distinct screenshots, 300, 301, … px wide.
+func menuJob(t *testing.T, b vision.Backend, n int) (*Service, *recognitionJob, []uuid.UUID) {
+	t.Helper()
+	files := map[uuid.UUID][]byte{}
+	ids := make([]uuid.UUID, n)
+	for i := range ids {
+		ids[i] = uuid.New()
+		files[ids[i]] = pngBytes(t, 300+i, 200)
+	}
+	svc := &Service{Vision: b, ReadAttachmentFile: func(id uuid.UUID) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(files[id])), nil
+	}}
+	job, err := svc.recognitions.start(uuid.New(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, job, ids
+}
+
+func draftTitles(d *RecognitionDraftDTO) string {
+	var out []string
+	for _, r := range d.Rows {
+		out = append(out, r.RawTitle)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestRunRecognitionKeepsTheRestWhenOneScreenshotFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err   error
+		rows  string
+		notes [3]string
+		calls int
+	}{
+		"this screenshot only": {
+			err:   &vision.BackendError{Backend: "menu", Status: 400, Detail: "bad request"},
+			rows:  "Строка 300, Строка 302",
+			notes: [3]string{"", noteUnreadable, ""},
+			calls: 5,
+		},
+		"timed out": {
+			err:   context.DeadlineExceeded,
+			rows:  "Строка 300, Строка 302",
+			notes: [3]string{"", noteUnreadable, ""},
+			calls: 5,
+		},
+		"the backend went away": {
+			err:   vision.ErrUnavailable,
+			rows:  "Строка 300",
+			notes: [3]string{"", noteUnavailable, noteUnavailable},
+			calls: 3,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := &menuBackend{on: func(_ context.Context, call int, _ bool) error {
+				if call == 3 { // rows of the second screenshot
+					return tc.err
+				}
+				return nil
+			}}
+			svc, job, ids := menuJob(t, b, 3)
+			svc.runRecognition(job.id, ids, nil, nil, nil, "", nil)
+			dto, _ := svc.recognitions.get(job.userID, job.id)
+			if dto.Status != "done" || dto.Draft == nil {
+				t.Fatalf("job = %+v, want done with a draft", dto)
+			}
+			if got := draftTitles(dto.Draft); got != tc.rows {
+				t.Errorf("rows = %q, want %q", got, tc.rows)
+			}
+			for i, im := range dto.Draft.Images {
+				if im.Note != tc.notes[i] || im.Skipped != (tc.notes[i] != "") {
+					t.Errorf("screenshot %d = %+v, want note %q", i+1, im, tc.notes[i])
+				}
+			}
+			if b.calls != tc.calls {
+				t.Errorf("backend called %d times, want %d", b.calls, tc.calls)
+			}
+		})
+	}
+}
+
+func TestCancelRecognition(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stopAt int // backend call during which the user stops the job
+		status string
+		rows   string
+		notes  []string
+	}{
+		"nothing read yet":            {1, "cancelled", "", nil},
+		"counting the first one":      {2, "done", "Строка 300", []string{"", noteCancelled, noteCancelled}},
+		"reading the second one":      {3, "done", "Строка 300", []string{"", noteCancelled, noteCancelled}},
+		"counting the last one, done": {6, "done", "Строка 300, Строка 301, Строка 302", []string{"", "", ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reached := make(chan struct{})
+			b := &menuBackend{on: func(ctx context.Context, call int, _ bool) error {
+				if call != tc.stopAt {
+					return nil
+				}
+				close(reached)
+				<-ctx.Done() // only a real stop gets past this
+				return ctx.Err()
+			}}
+			svc, job, ids := menuJob(t, b, 3)
+			go svc.runRecognition(job.id, ids, nil, nil, nil, "", nil)
+			<-reached
+
+			if _, err := svc.CancelRecognition(context.Background(), uuid.New(), job.id); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("another user's stop = %v, want not found", err)
+			}
+			dto, err := svc.CancelRecognition(context.Background(), job.userID, job.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dto.Status != tc.status || b.calls != tc.stopAt {
+				t.Fatalf("job = %+v after %d calls, want %s after %d", dto, b.calls, tc.status, tc.stopAt)
+			}
+			if tc.status == "cancelled" {
+				if dto.Draft != nil || dto.Error == "" {
+					t.Fatalf("job = %+v, want a message and no draft", dto)
+				}
+			} else {
+				if got := draftTitles(dto.Draft); got != tc.rows {
+					t.Errorf("rows = %q, want %q", got, tc.rows)
+				}
+				for i, im := range dto.Draft.Images {
+					if im.Note != tc.notes[i] {
+						t.Errorf("screenshot %d note = %q, want %q", i+1, im.Note, tc.notes[i])
+					}
+				}
+			}
+			// Stopping again changes nothing, and the next job may start.
+			if again, err := svc.CancelRecognition(context.Background(), job.userID, job.id); err != nil || again.Status != tc.status {
+				t.Fatalf("second stop = %+v, %v", again, err)
+			}
+			if _, err := svc.recognitions.start(job.userID, 1); err != nil {
+				t.Fatalf("start after a stop: %v", err)
+			}
+		})
+	}
+}
+
+func TestCancelRecognitionBeforeTheRunStarts(t *testing.T) {
+	b := &menuBackend{on: func(ctx context.Context, _ int, _ bool) error { return ctx.Err() }}
+	svc, job, ids := menuJob(t, b, 2)
+	if _, ok := svc.recognitions.stop(job.userID, job.id); !ok {
+		t.Fatal("job not found")
+	}
+	svc.runRecognition(job.id, ids, nil, nil, nil, "", nil)
+	if dto, _ := svc.recognitions.get(job.userID, job.id); dto.Status != "cancelled" || b.calls != 0 {
+		t.Fatalf("job = %+v after %d calls, want cancelled without one", dto, b.calls)
 	}
 }

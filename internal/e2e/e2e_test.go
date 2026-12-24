@@ -1892,6 +1892,9 @@ func TestCashbackE2E(t *testing.T) {
 	if got := other.do("GET", "/api/v1/cashback/recognitions/"+recogJob.ID, nil, nil); got != http.StatusNotFound {
 		t.Fatalf("foreign job poll = %d, want 404", got)
 	}
+	if got := other.do("POST", "/api/v1/cashback/recognitions/"+recogJob.ID+"/cancel", nil, nil); got != http.StatusNotFound {
+		t.Fatalf("foreign job cancel = %d, want 404", got)
+	}
 
 	pollDeadline := time.Now().Add(15 * time.Second)
 	for recogJob.Status == "running" {
@@ -1903,6 +1906,13 @@ func TestCashbackE2E(t *testing.T) {
 	}
 	if recogJob.Status != "done" || recogJob.Draft == nil {
 		t.Fatalf("job = %+v (error %q), want done with draft", recogJob, recogJob.Error)
+	}
+	// Stopping a finished job answers with it, draft included.
+	recogID := recogJob.ID
+	recogJob = recogJobJSON{}
+	owner.must("POST", "/api/v1/cashback/recognitions/"+recogID+"/cancel", nil, &recogJob, http.StatusOK)
+	if recogJob.Status != "done" || recogJob.Draft == nil {
+		t.Fatalf("cancel after the end = %+v, want the finished job", recogJob)
 	}
 	draft := recogJob.Draft
 
