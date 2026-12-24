@@ -6,45 +6,49 @@
 //
 // Idempotent: safe to run repeatedly (natural-key upserts). Knowledge-
 // derived reference facts (program policy, program tiers, emoji, brand colors,
-// seeded bank_category rows) are refreshed on existing rows; user-created
-// custom bank_category rows are never touched — a custom row with the same
-// (bank, title) always wins over the seed.
+// seeded bank_category rows) are refreshed on existing rows. User-created
+// custom bank_category rows are left alone, except when a shared row with the
+// same title first arrives: see foldOwnRows.
 package seed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sqkrv/sharespences/internal/cashback"
 )
 
 const asOf = "as of 2025-05; re-verify in the bank app"
 
-// ВТБ's «Мультибонус» rules, read 2026-08-26. Таблица 2 gives the caps per
-// package; Таблица 3.1 (in force from 26.08.2026) gives the slot counts.
-const vtbAsOf = "as of 2026-08-26, официальные Условия ПЛ «Мультибонус» (Таблица 2 — лимиты, Таблица 3.1 — слоты, действует с 26.08.2026)"
+// ВТБ's «Мультибонус» rules, edition 21.12.2026. Таблица 2 gives the caps per
+// package; Таблица 3 gives the slot counts.
+const vtbAsOf = "as of 2026-12-21, официальные Условия ПЛ «Мультибонус» (Таблица 2 — лимиты, Таблица 3 — слоты)"
 
-// СберСпасибо rules, редакция 28.07.2026, Таблица 2 — sixteen priority rungs
+// СберСпасибо rules, редакция 20.12.2026, Таблица 2 — sixteen priority rungs
 // keyed on package/subscription/card, each with its own slot count and cap.
-const sberAsOf = "as of 2026-07-28, официальные Правила «СберСпасибо», Таблица 2"
+const sberAsOf = "as of 2026-12-20, официальные Правила «СберСпасибо», Таблица 2"
 
 // Ozon Банк Ultra levels, from the bank's own pages (finance.ozon.ru/promo/ultra
 // and its blog explainer, published 2026-05-26, «действительна на май 2026»).
 const ozonUltraAsOf = "as of 2026-05, first-party finance.ozon.ru (промо Ultra + блог)"
 
-const otpAsOf = "as of 2026-09, официальная инструкция ОТП по МСС (матрица категорий × уровней привилегий)"
-const gpbAsOf = "as of 2026-08-01, официальные Правила ПЛ Газпромбанка (пп. 18–19)"
-const ubrrAsOf = "as of 2026-08-01, официальные Правила ПЛ «Моя жизнь» (пп. 3.2–3.12 + Приложение №1)"
-const sovcomAsOf = "as of 2026-04-21 (перекройка ПЛ и запуск подписки «Оптима»)"
+const otpAsOf = "as of 2026-12, официальные Правила бонусной программы ОТП (от 24.09.2026) и инструкция по МСС"
+const gpbAsOf = "as of 2026-12-17, официальная Программа лояльности Газпромбанка (Приложение №1, таблицы 1 и 3)"
+const ubrrAsOf = "as of 2026-12-01, официальные Правила ПЛ «Моя жизнь» (пп. 3.2–3.12 + Приложение №1)"
+const sovcomAsOf = "as of 2026-09-24, официальная ПЛ «Дебетовая карта с кешбэком на категории», версия 13.0"
 const mtsAsOf = "as of 2026-08"
-const pskbAsOf = "as of 2026-04"
-const sinaraAsOf = "as of 2026-03"
+const pskbAsOf = "as of 2026-12, официальные Правила программы (с 01.10.2026) и Тарифы"
+const sinaraAsOf = "as of 2026-12-01, официальные условия «БОНУС КЛУБ», версия 5.9"
 
 // Карта Яндекс Про, from Yandex's own partner knowledge base (2025-12-17) and
 // the ПЛ at yandex.ru/legal/card_and_pay_points.
 const yandexProAsOf = "as of 2025-12-17, first-party pro.yandex.ru (база знаний Яндекс Про)"
 
-const mkbAsOf = "as of 2026-06; квартальный список категорий (III кв. 2026) лимитов и слотов не содержит"
+const mkbAsOf = "as of 2026-12, официальные Правила «МКБ Бонус» (с 08.11.2026) и Тарифы (с 22.06.2026)"
 
 // Альфа-Банк's cap ladder is read off the bank's own MCCD appendix (2026-08),
 // which states it verbatim: cards outside the Alfa Only / Максимум packages get
@@ -52,7 +56,7 @@ const mkbAsOf = "as of 2026-06; квартальный список катего
 // That supersedes the earlier 2025-05 figure of 15 000 for Alfa Only.
 const alfaAsOf = "as of 2026-08 (MCCD appendix, банковский документ)"
 
-const tbankAsOf = "as of 2026-07-31; 4 слота (в условиях программы не зафиксировано)"
+const tbankAsOf = "as of 2026-12-01, официальные условия программы лояльности Т-Банка"
 
 type tier struct {
 	name           string
@@ -116,15 +120,16 @@ var programs = []program{
 		tiers: []tier{
 			// Names are the packages the rules themselves use (Таблица 2);
 			// 00032 renames the project's earlier «Стандартный»/«Привилегия».
-			// maxCategories is the STANDARD count — Таблица 3.1 adds slots for
-			// a client's Уровень (+1 Серебряный / +2 Золотой on Мультикарта;
-			// +2 for Изумруд/Сапфир/Рубин/Бриллиант on Привилегия-Мультикарта;
-			// +2 for Private Banking on Прайм+), which is a per-period fact and
+			// maxCategories is the STANDARD count — Таблица 3 adds slots for a
+			// client's Уровень (+1 Золото / +2 Платина on Мультикарта; +2 for
+			// Private Banking on Прайм+), which is a per-period fact and
 			// belongs in offer_period.max_categories_override, not here.
+			// Привилегия-Мультикарта is the exception: all four of its Уровни
+			// carry the same +2, so its count is 5 outright.
 			{name: "Мультикарта", capValue: "3000", capScope: "total", maxCategories: 3,
-				notes: vtbAsOf + "; +1 категория для Уровня «Серебряный», +2 для «Золотой»; % варьируется до 15%"},
-			{name: "Привилегия-Мультикарта", capValue: "30000", capScope: "total", maxCategories: 3,
-				notes: vtbAsOf + "; +2 категории для Уровней «Изумруд»/«Сапфир»/«Рубин»/«Бриллиант»"},
+				notes: vtbAsOf + "; +1 категория для Уровня «Золото», +2 для «Платина»; базовый Уровень — «Серебро» (до 01.12.2026 те же ступени назывались «Базовый», «Серебряный», «Золотой»); % варьируется до 15%"},
+			{name: "Привилегия-Мультикарта", capValue: "30000", capScope: "total", maxCategories: 5,
+				notes: vtbAsOf + "; 3 стандартные категории + 2 дополнительные на любом Уровне («Изумруд», «Сапфир», «Рубин», «Бриллиант»)"},
 			{name: "Прайм+", capValue: "100000", capScope: "total", maxCategories: 3,
 				notes: vtbAsOf + "; +2 категории для Уровня «Private Banking»"},
 		},
@@ -136,8 +141,8 @@ var programs = []program{
 		notes: asOf,
 		tiers: []tier{
 			{name: "Стандартный", capValue: "3000", capScope: "both", capPerCategory: "1500", maxCategories: 4, notes: asOf},
-			{name: "Ozon Premium", paid: true, capValue: "3000", capScope: "both", capPerCategory: "1500", maxCategories: 4,
-				notes: asOf + "; подписка добавляет выбираемые категории (Кафе и Рестораны 5%, Фастфуд 5%)"},
+			{name: "Ozon Premium", paid: true, capValue: "3000", capScope: "both", capPerCategory: "1500", maxCategories: 5,
+				notes: "as of 2026-12; подписка добавляет пятую категорию, лимиты те же"},
 			// Ultra is a premium SERVICE, separate from the Ozon Premium subscription
 			// above; the two can coexist. Four levels, each raising the cap and lifting
 			// the slot count to 5. Per-category cap is deliberately unset — the
@@ -178,15 +183,26 @@ var programs = []program{
 	},
 	{
 		bank: "Газпромбанк", name: "Кешбэк", periodType: "calendar_month", selectionMode: "atomic",
-		currencyKind: "rub", opensDay: 25,
-		// п. 18: the window opens on the 25th of the preceding month and stays
-		// open «до окончания последних календарных суток» of the period itself.
-		// п. 19: a category chosen for the current period counts from the moment
-		// it is switched on, one chosen ahead from 00:00 on the 1st.
-		midPeriodAdd: "allowed", activation: "immediate",
-		notes: gpbAsOf + "; подключение категорий с 25 числа предыдущего месяца и до конца текущего Отчетного периода (п. 18); выбранная на текущий период категория действует с момента подключения, выбранная заранее — с 1 числа (п. 19)",
+		currencyKind: "points", pointsLabel: "баллы Газпромбанка", opensDay: 25,
+		// The window opens on the 25th of the preceding month and stays open
+		// until the period itself ends; a category chosen for the current period
+		// counts from the moment it is switched on, one chosen ahead from 00:00
+		// on the 1st. The pick is one-shot: it cannot be changed (п. 25) and
+		// cannot be smaller than the slot count (п. 26). Only a new subscription
+		// or client type adds slots mid-period (п. 29).
+		midPeriodAdd: "locked_after_first", activation: "immediate",
+		notes: gpbAsOf + "; подключение категорий с 25 числа предыдущего месяца и до конца текущего Отчетного периода; выбранная на текущий период категория действует с момента подключения, выбранная заранее — с 1 числа; ⚠️ выбрать нужно сразу все положенные категории, изменить выбор нельзя (пп. 25–26); ⚠️ балл — не рубль: 1 балл = 0,5 ₽ при среднемесячном остатке до 30 000 ₽, 0,8 ₽ от 30 000 ₽ и 1 ₽ с подпиской «Газпром Бонус» или у зарплатных клиентов; ставка зависит от остатка: 1% от 10 000 ₽, 3% от 30 000 ₽, 4% от 60 000 ₽, 6% от 120 000 ₽",
 		tiers: []tier{
-			{name: "Стандартный", capScope: "total", notes: "лимиты неизвестны (null = unknown)"},
+			// The cap also doubles from a 120 000 ₽ average balance, and the slot
+			// count grows with a premium or salary card. Neither is a property of
+			// the subscription, so both stay in the notes (ADR-0009) and a
+			// period's own overrides carry the actual figures.
+			{name: "Стандартный", capValue: "5000", capScope: "total", maxCategories: 5,
+				notes: gpbAsOf + "; без подписки; лимит 10 000 б при остатке от 120 000 ₽ или с премиальной картой; категорий: 6 с премиальной картой, 7 у зарплатных, 8 у зарплатных премиальных"},
+			{name: "Газпром Бонус «Плюс»", paid: true, capValue: "10000", capScope: "total", maxCategories: 6,
+				notes: gpbAsOf + "; лимит 20 000 б при остатке от 120 000 ₽; категорий: 7 с премиальной картой, 8 у зарплатных, 9 у зарплатных премиальных"},
+			{name: "Газпром Бонус «Премиум»", paid: true, capValue: "40000", capScope: "total", maxCategories: 7,
+				notes: gpbAsOf + "; лимит от остатка не зависит; категорий: 8 с премиальной картой, 9 у зарплатных, 10 у зарплатных премиальных"},
 		},
 	},
 	{
@@ -200,24 +216,30 @@ var programs = []program{
 		midPeriodAdd: "paid", activation: "immediate",
 		notes: mkbAsOf + "; баллами возвращают стоимость покупок прошлого месяца от 1 ₽ (1 б = 1 ₽), выплата до 20 числа; бонусируются покупки от 300 ₽ (кроме соц. карты); платная смена категории посреди квартала (п. 3.5), выбранная внутри квартала категория действует с момента выбора; ⚠️ с 30.06.25 банк следит, чтобы на повышенные категории приходилось не более 70% всех покупок, иначе ПЛ урезают",
 		tiers: []tier{
-			// Выгодный and Эксклюзивный are 2025-05 rungs that no 2026 source
-			// mentions. They are kept rather than deleted because bank_client rows may
-			// reference them, and their notes say the numbers are unverified.
+			// The tariffs define five loyalty levels keyed on the service package.
+			// «Стандарт» and «Выгодный» are both level 2 («any package»), kept
+			// apart because bank_client rows may reference either. A salary or
+			// pension credit adds one slot at every level — a per-period fact,
+			// so it stays in the notes.
+			{name: "Без пакета", capValue: "500", capScope: "total", maxCategories: 2,
+				notes: mkbAsOf + "; уровень 1: карта без пакета услуг, 5% в 2 категориях; +1 категория при зачислении зарплаты или пенсии"},
 			{name: "Стандарт", capValue: "3000", capScope: "total", maxCategories: 3,
-				notes: mkbAsOf + "; обычные и соц. карты, 5% в 3 категориях (было 1 500 б по таблице 2025-05)"},
-			{name: "Выгодный", capValue: "3000", capScope: "total",
-				notes: asOf + "; ⚠️ ступень не упоминается ни в одном источнике 2026 года — лимит не перепроверен"},
+				notes: mkbAsOf + "; уровень 2: любой пакет услуг, 5% в 3 категориях; +1 категория при зачислении зарплаты или пенсии"},
+			{name: "Выгодный", capValue: "3000", capScope: "total", maxCategories: 3,
+				notes: mkbAsOf + "; уровень 2, те же условия, что у «Стандарта»"},
+			{name: "Премиальный без сегмента «Премиум»", capValue: "5000", capScope: "total", maxCategories: 4,
+				notes: mkbAsOf + "; уровень 3: пакет «Премиальный» или «Зарплатная Премиум», сегмент «Премиум» не присвоен; 7% в 4 категориях; +1 категория при зачислении зарплаты или пенсии"},
 			{name: "Премиальный", capValue: "20000", capScope: "total", maxCategories: 4,
-				notes: mkbAsOf + "; 7% в 4 категориях"},
-			{name: "Эксклюзивный", capValue: "50000", capScope: "total",
-				notes: asOf + "; ⚠️ ступень не упоминается ни в одном источнике 2026 года — лимит не перепроверен"},
+				notes: mkbAsOf + "; уровень 4: тот же пакет с сегментом «Премиум» или «Премиум Плюс»; 7% в 4 категориях; +1 категория при зачислении зарплаты или пенсии"},
+			{name: "Эксклюзивный", capValue: "50000", capScope: "total", maxCategories: 4,
+				notes: mkbAsOf + "; уровень 5; 7% в 4 категориях; +1 категория при зачислении зарплаты или пенсии"},
 		},
 	},
 	{
 		// Таблица 2 is a sixteen-rung PRIORITY ladder, not a set of products: a
 		// client matching several criteria gets exactly one — the highest
 		// порядковый номер — except Детская СберКарта, which is pinned to rung 1
-		// however else the holder qualifies (п. 2.1.7). Seeded here are the ten
+		// however else the holder qualifies (п. 2.1.7). Seeded here are the
 		// distinct (slots, cap) shapes; rungs sharing a shape are listed in the
 		// notes rather than duplicated as rows.
 		bank: "СберБанк", name: "СберСпасибо", periodType: "calendar_month", selectionMode: "atomic",
@@ -244,9 +266,11 @@ var programs = []program{
 				notes: sberAsOf + "; та же ступень — ТП «Формула выгоды»"},
 			{name: "Подписка СберПрайм+", paid: true, capValue: "15000", capScope: "total", maxCategories: 5, notes: sberAsOf},
 			{name: "СберПремьер", capValue: "20000", capScope: "total", maxCategories: 5,
-				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровней 1–3; та же ступень — «СберПервый» и уровень 5"},
+				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровней 1–3; та же ступень — «СберПервый»"},
 			{name: "Премиальное обслуживание, уровень 4", capValue: "50000", capScope: "total", maxCategories: 5,
 				notes: sberAsOf + "; 20 000 бонусов для держателя дополнительной карты, а не владельца пакета"},
+			{name: "Премиальное обслуживание, уровни 5 и 6", capScope: "total", maxCategories: 6,
+				notes: sberAsOf + "; лимит не установлен; на уровне 5 держателю дополнительной карты — 20 000 бонусов"},
 			{name: "Sber Private Banking", capScope: "total", maxCategories: 6,
 				notes: sberAsOf + "; лимит не установлен; категории назначаются банком, самостоятельная активация не требуется"},
 		},
@@ -254,8 +278,8 @@ var programs = []program{
 	{
 		bank: "Т-Банк", name: "Кешбэк", periodType: "calendar_month", selectionMode: "incremental",
 		currencyKind: "rub",
-		// Filling a still-empty slot later is allowed; whether a TAKEN slot can be
-		// swapped is a different question, and stays unknown. No opensDay: the
+		// Filling a still-empty slot later is allowed; a TAKEN slot cannot be
+		// swapped. No opensDay: the
 		// help page says «выбрать категории можно в любой день в течение
 		// календарного месяца», with next month's set offered «в конце» this one
 		// — observed arriving on the 27th–28th every month since 2023, but the
@@ -267,6 +291,8 @@ var programs = []program{
 			{name: "Стандартный", capValue: "3000", capScope: "total", maxCategories: 4, notes: tbankAsOf},
 			{name: "Pro", paid: true, capValue: "5000", capScope: "total", maxCategories: 4, notes: tbankAsOf},
 			{name: "Premium", paid: true, capValue: "30000", capScope: "total", maxCategories: 4, notes: tbankAsOf},
+			{name: "Private", paid: true, capValue: "100000", capScope: "total",
+				notes: tbankAsOf + "; число категорий в условиях не указано"},
 		},
 	},
 	{
@@ -308,12 +334,12 @@ var programs = []program{
 		// accounts caps per расчетный период, which runs from each card's issue
 		// date. The start day belongs on bank_client.period_anchor_day (00033,
 		// ADR-0009 §2); this row only says how LONG a period is.
-		notes: sovcomAsOf + "; ⚠️ расчетный период у каждого клиента свой (от даты выдачи карты) — день начала задаётся в bank_client.period_anchor_day, а не здесь; «Халва» — отдельный продукт со своей ПЛ, здесь не отражён",
+		notes: sovcomAsOf + "; ⚠️ если выбрано меньше категорий, чем положено, кешбэк за период не начисляется вовсе (п. 3.11.3), а вне выбранных категорий его нет (п. 3.10.12); ⚠️ расчетный период у каждого клиента свой (от даты выдачи карты) — день начала задаётся в bank_client.period_anchor_day, а не здесь; «Халва» — отдельный продукт со своей ПЛ, здесь не отражён",
 		tiers: []tier{
 			{name: "Стандартный", capValue: "3000", capScope: "total", maxCategories: 3,
-				notes: sovcomAsOf + "; до 15% в 3 категориях, либо 1,5% на всё — режимы взаимоисключающие"},
+				notes: sovcomAsOf + "; до 15% в 3 категориях"},
 			{name: "Подписка «Оптима»", paid: true, capValue: "5000", capScope: "total", maxCategories: 5,
-				notes: sovcomAsOf + "; 399 ₽/мес; до 30% в 5 категориях, либо 3% на всё"},
+				notes: sovcomAsOf + "; 399 ₽/мес; до 30% в 5 категориях"},
 		},
 	},
 	{
@@ -330,14 +356,14 @@ var programs = []program{
 		tiers: []tier{
 			{name: "ОТП Карта", capValue: "3000", capScope: "total", maxCategories: 4,
 				notes: otpAsOf + "; кредитная карта того же уровня — 1 000 б"},
-			{name: "Зарплатный клиент", capValue: "5000", capScope: "total", maxCategories: 4,
+			{name: "Зарплатный клиент", capValue: "5000", capScope: "total", maxCategories: 5,
 				notes: otpAsOf + "; статус подтверждается зачислением от 1 ₽ до 19 числа прошлого месяца; кредитная — 1 000 б"},
-			{name: "Premium Light", capValue: "5000", capScope: "total",
-				notes: otpAsOf + "; ⚠️ число категорий не указано в документе; кредитная — 1 000 б"},
+			{name: "Premium Light", capValue: "5000", capScope: "total", maxCategories: 6,
+				notes: otpAsOf + "; кредитная — 1 000 б"},
 			{name: "Premium", paid: true, capValue: "20000", capScope: "total", maxCategories: 8,
 				notes: otpAsOf + "; ⚠️ отдельный набор категорий, а не расширенный — пять строк доступны только здесь, и восемнадцать базовых недоступны; какие именно предлагают, зависит от остатка (≥2 млн ₽ → Супермаркеты и Искусство); кредитная — 3 000 б"},
 			{name: "Private", paid: true, capValue: "100000", capScope: "total",
-				notes: otpAsOf + "; ⚠️ число категорий не указано в документе; кредитная — 3 000 б"},
+				notes: otpAsOf + "; категории не выбираются: 5% на все покупки, без округления до 100 ₽; кредитная — 3 000 б"},
 		},
 	},
 	{
@@ -363,27 +389,37 @@ var programs = []program{
 		// quite support: chosen BEFORE the period → retroactive to the 1st;
 		// chosen DURING it → from the moment of confirmation (п. 3.4). Neither
 		// `immediate` nor `next_day` says that. ADR-0009 §5 keeps it as text.
-		notes: ubrrAsOf + "; карта «Моя Жизнь»; выбор открывается 25 числа, подтверждённые категории изменению не подлежат (п. 3.5), без выбора кешбэка нет вовсе кроме Транспорта и Онлайн-покупок (п. 3.11); ⚠️ активация: выбрано до начала месяца → с 1 числа, выбрано внутри месяца → с момента подтверждения; ⚠️ кешбэк только при обороте от 5 000 ₽/мес (ЖКХ в оборот не входит) и с покупок от 200 ₽; ⚠️ у части строк условие ежедневного остатка от 10 000 ₽ в течение 20 дней, а при нехватке остатка банк выбирает оплачиваемую категорию СЛУЧАЙНО (п. 3.12)",
+		notes: ubrrAsOf + "; карта «Моя Жизнь»; выбор открывается 25 числа, подтверждённые категории изменению не подлежат (п. 3.5), без выбора кешбэка нет вовсе кроме Транспорта и Онлайн-покупок (п. 3.11); ⚠️ активация: выбрано до начала месяца → с 1 числа, выбрано внутри месяца → с момента подтверждения; ⚠️ кешбэк только при обороте от 5 000 ₽/мес (ЖКХ в оборот не входит) и с покупок от 200 ₽; ⚠️ у части строк условие ежедневного остатка от 10 000 ₽ в течение 20 дней, а при нехватке остатка оплачиваются категории с наибольшим оборотом, при равном — случайно (п. 3.12)",
 		tiers: []tier{
-			{name: "Базовый", capValue: "2100", capScope: "both", capPerCategory: "500", maxCategories: 3,
-				notes: ubrrAsOf + "; ⚠️ банк устанавливает 3 ИЛИ 4 категории на каждый расчетный месяц (пп. 3.2, 3.7) — здесь базовое значение, фактическое пишется в offer_period.max_categories_override"},
-			{name: "Подписка «Моя жизнь+»", paid: true, capValue: "4100", capScope: "both", capPerCategory: "500", maxCategories: 3,
-				notes: ubrrAsOf + "; 299 ₽/мес; открывает 10% на онлайн-покупки (до 600 ₽/мес) — эффективные 7,5% после вычета подписки"},
+			{name: "Базовый", capValue: "3000", capScope: "both", capPerCategory: "500", maxCategories: 3,
+				notes: ubrrAsOf + "; ⚠️ банк устанавливает 3 ИЛИ 4 категории на каждый расчетный месяц (пп. 3.2, 3.7) — здесь базовое значение, фактическое пишется в offer_period.max_categories_override; «Оплата ЖКУ» — не более 250 ₽"},
+			{name: "Подписка «Моя жизнь+»", paid: true, capValue: "5000", capScope: "total", maxCategories: 3,
+				notes: ubrrAsOf + "; 329 ₽/мес; открывает 10% на онлайн-покупки (до 600 ₽/мес); лимит на категорию — до 5 000 ₽ вместо 500 ₽, кроме «Оплаты ЖКУ» (250 ₽) и «Бубль Гум онлайн» (3 000 ₽)"},
 		},
 	},
 	{
 		bank: "Примсоцбанк", name: "Кешбэк", periodType: "calendar_month", selectionMode: "atomic",
 		currencyKind: "rub", opensDay: 25,
-		// The rules document states no date; the bank's monthly announcements do,
-		// identically across 2026-02…08 («с 25 февраля … категории на март»), and
-		// the 25th is what independent monthly observation shows (12 of 13 months).
+		// п. 5.1: the choice for the next month opens on the 25th.
 		midPeriodAdd: "unknown", activation: "unknown",
-		notes: pskbAsOf + "; выбор категорий открывается 25 числа на следующий месяц; выплата до 15 числа, учёт по дате покупки; ⚠️ покупки округляются до 100 ₽ (кроме общественного транспорта); ⚠️ с 2026-05 весь кешбэк умножается на 0,8 — заявленная ставка не равна выплачиваемой; список категорий ОДИНАКОВ для всех клиентов, что среди банков редкость",
+		notes: pskbAsOf + "; выбор категорий открывается 25 числа на следующий месяц (п. 5.1), подтверждённые категории не меняются (п. 5.2); выплата до 15 числа, учёт по дате покупки; ⚠️ кешбэк за каждые полные 100 ₽ покупки (п. 4.28), кроме общественного транспорта — там 4 ₽ за поездку от 25 ₽; ⚠️ если за прошлый месяц на выбранные категории пришлось 80% покупок и больше, ставки в них умножаются на 0,8 (п. 4.16), кроме общественного транспорта; список категорий одинаков для всех клиентов",
 		tiers: []tier{
 			{name: "Стандартный", capValue: "2500", capScope: "both", capPerCategory: "1000", maxCategories: 4,
-				notes: pskbAsOf + "; ставки 3–10%; соцкарта получает повышение в отдельных категориях (аптеки, супермаркеты, книги), а не общий множитель; per-category лимит действует лишь на часть строк"},
-			{name: "Премиальный", paid: true, capValue: "7000", capScope: "both", capPerCategory: "1500", maxCategories: 4,
-				notes: pskbAsOf + "; тот же лимит у зарплатных клиентов; зарплатным ежемесячно дают ещё одну категорию до 10% сверх четырёх"},
+				notes: pskbAsOf + "; лимит на категорию действует лишь на часть строк"},
+			{name: "Зарплатный", capValue: "3500", capScope: "both", capPerCategory: "1000", maxCategories: 5,
+				notes: pskbAsOf + "; зарплата в банке не менее трёх месяцев; пятая категория — из отдельного набора из трёх"},
+			{name: "Премиальный", paid: true, capValue: "5000", capScope: "both", capPerCategory: "1500", maxCategories: 4,
+				notes: pskbAsOf + "; тарифы «Персона» и «Премиум плюс Зарплатный»; зарплатным клиентам доступна ещё одна категория"},
+			{name: "Персона Мир Supreme", paid: true, capValue: "10000", capScope: "both", capPerCategory: "1500", maxCategories: 4,
+				notes: pskbAsOf + "; тот же лимит у тарифа «Мир Supreme-Зарплатный»; зарплатным клиентам доступна ещё одна категория"},
+			// «Кэш+» (299 ₽/мес) raises the monthly cap to a figure that depends on
+			// the tariff and adds one category, so each combination is a level.
+			{name: "Подписка «Кэш+»", paid: true, capValue: "5000", capScope: "both", capPerCategory: "1000", maxCategories: 5,
+				notes: pskbAsOf + "; 299 ₽/мес; действует с 1 числа месяца после подключения; тот же лимит у зарплатных клиентов, у них ещё одна категория"},
+			{name: "Премиальный с подпиской «Кэш+»", paid: true, capValue: "7000", capScope: "both", capPerCategory: "1500", maxCategories: 5,
+				notes: pskbAsOf + "; тарифы «Персона» и «Премиум плюс Зарплатный»; 299 ₽/мес"},
+			{name: "Персона Мир Supreme с подпиской «Кэш+»", paid: true, capValue: "15000", capScope: "both", capPerCategory: "1500", maxCategories: 5,
+				notes: pskbAsOf + "; 299 ₽/мес"},
 		},
 	},
 	{
@@ -391,10 +427,9 @@ var programs = []program{
 		currencyKind: "points", pointsLabel: "баллы Синары",
 		// opensDay stays unset on purpose: the published rule is relative —
 		// «за 5 календарных дней до начала нового месяца» — so the day of month
-		// moves with the month's length (27th in a 31-day month, 24th in February),
-		// which is exactly the 24th–28th spread observed month after month.
-		midPeriodAdd: "unknown", activation: "unknown",
-		notes: sinaraAsOf + "; выбор открывается за 5 календарных дней до начала месяца (наблюдения 2025–2026: 24–28 числа); карта «Та Самая», 4 категории из 11, список одинаков для всех клиентов; ⚠️ баллы меняются на рубли 1:1 ТОЛЬКО от 1 000 б — заработанное ниже порога нереализуемо; у кредитной карты своя ПЛ (1 категория с разбавлением 70/30, новые карты не выдают)",
+		// moves with the month's length (27th in a 31-day month, 24th in February).
+		midPeriodAdd: "unknown", activation: "immediate",
+		notes: sinaraAsOf + "; выбор открывается за 5 календарных дней до начала месяца (24–27 числа, по длине месяца); до начала месяца выбор можно менять, после — нет (п. 4.3); карта «Та Самая», 4 категории из 11, список одинаков для всех клиентов; ⚠️ баллы меняются на рубли 1:1 ТОЛЬКО от 1 000 б — заработанное ниже порога нереализуемо; у кредитной карты своя ПЛ (1 категория с разбавлением 70/30, новые карты не выдают)",
 		tiers: []tier{
 			{name: "Стандартный", capValue: "3000", capScope: "total", maxCategories: 4,
 				notes: sinaraAsOf + "; до 15%; первые 3 месяца +5% по всем категориям в рамках продлеваемой акции"},
@@ -705,8 +740,7 @@ var aliases = []struct{ bank, raw, slug string }{
 // (00039); it is deactivated instead, which keeps it out of the picker while
 // the menu goes on reading and ranking as recorded.
 var retiredBankCategories = []struct{ bank, title string }{
-	{"Альфа-Банк", "Супермаркеты"}, // → «Продукты»
-	{"Т-Банк", "Бензин в городе"},  // → «Топливо в Городе»
+	{"Т-Банк", "Бензин в городе"}, // → «Топливо в Городе»
 	// Titles the app renders differently from the rules documents. The
 	// right-hand side is the current wording.
 	{"Т-Банк", "Топливо в городе"},           // → «Топливо в Городе»
@@ -758,16 +792,21 @@ var bankColors = map[string]string{
 	"Яндекс Про": "#FFC806",
 }
 
+type bankCategory struct {
+	bank, title, slug, kind, emoji string
+	inactive                       bool // seeded hidden; the insert-only active flag stays an operator control afterwards
+	returned                       bool // was in retiredBankCategories once: shown again where that seed had hidden it
+}
+
 // Per-bank picker catalogs: the currently selectable menu rows. slug "" =
 // canonical-less service/channel row — still ordinary kind=regular (special
 // is for granted bonus mechanics like Пятница/колесо, never catalog rows);
 // emoji "" = inherit the canonical's.
-var bankCategories = []struct {
-	bank, title, slug, kind, emoji string
-	inactive                       bool // seeded hidden; the insert-only active flag stays an operator control afterwards
-}{
+var bankCategories = []bankCategory{
 	// Альфа-Банк
 	{bank: "Альфа-Банк", title: "Продукты", slug: "supermarkets"},
+	// A row of its own beside «Продукты», with a different MCC set.
+	{bank: "Альфа-Банк", title: "Супермаркеты", slug: "supermarkets", returned: true},
 	{bank: "Альфа-Банк", title: "Кафе и рестораны", slug: "restaurants"},
 	{bank: "Альфа-Банк", title: "Фастфуд", slug: "fastfood"},
 	{bank: "Альфа-Банк", title: "АЗС", slug: "gas-stations"},
@@ -906,12 +945,16 @@ var bankCategories = []struct {
 	{bank: "ВТБ", title: "Все покупки", slug: "all-purchases"},
 	{bank: "ВТБ", title: "Все остальные покупки", slug: "all-purchases"},
 	{bank: "ВТБ", title: "Оплата ЖКУ в ВТБ-Онлайн", emoji: "🧾"},
+	{bank: "ВТБ", title: "ЖКУ в ВТБ-Онлайн", emoji: "🧾"}, // the row above, as titled since 2026-12
 	{bank: "ВТБ", title: "Оплата сотовой связи в ВТБ-Онлайн", emoji: "📱"},
 	// Own-service row (ж/д и авиабилеты на vtb.aviakassa.ru, «дополнительно к
 	// кешбэку в сервисе») — canonical-less: it is a channel, not a spending
 	// category.
 	{bank: "ВТБ", title: "ВТБ Путешествия", emoji: "🧳"},
+	{bank: "ВТБ", title: "ВТБ Шопинг", emoji: "🛍️"},
+	{bank: "ВТБ", title: "ВТБ Афиша", emoji: "🎟️"},
 	// Merchant rows inside the ВТБ picker.
+	{bank: "ВТБ", title: "Вайлдберриз", emoji: "🛍️"},
 	{bank: "ВТБ", title: "Яндекс Лавка", emoji: "🥬"},
 	{bank: "ВТБ", title: "М.Косметик", emoji: "💄"},
 	{bank: "ВТБ", title: "Почта России", emoji: "📮"},
@@ -949,6 +992,8 @@ var bankCategories = []struct {
 	{bank: "Т-Банк", title: "Цифровые товары", slug: "digital-goods"},
 	{bank: "Т-Банк", title: "Детские товары", slug: "kids"},
 	{bank: "Т-Банк", title: "Маркетплейсы", slug: "marketplaces"},
+	{bank: "Т-Банк", title: "Медицина", slug: "medicine"},
+	{bank: "Т-Банк", title: "Ювелирные изделия и часы", slug: "jewelry"},
 	{bank: "Т-Банк", title: "Подарки и творчество", slug: "hobby"},
 	{bank: "Т-Банк", title: "Все покупки", slug: "all-purchases"},
 	// Geo-scoped «… в Городе» family — where Т-Банк's headline rates live
@@ -985,6 +1030,8 @@ var bankCategories = []struct {
 	{bank: "Яндекс Пэй", title: "Питомцы", slug: "pets"},
 	{bank: "Яндекс Пэй", title: "Книги", slug: "books"},
 	{bank: "Яндекс Пэй", title: "Красота", slug: "beauty"},
+	{bank: "Яндекс Пэй", title: "Салоны красоты", slug: "beauty"},
+	{bank: "Яндекс Пэй", title: "Парфюмерия и косметика", slug: "cosmetics"},
 	{bank: "Яндекс Пэй", title: "Образование", slug: "education"},
 	{bank: "Яндекс Пэй", title: "Одежда и обувь", slug: "clothes"},
 	{bank: "Яндекс Пэй", title: "Онлайн-кинотеатры", slug: "online-cinema"},
@@ -1074,6 +1121,7 @@ var bankCategories = []struct {
 	{bank: "МКБ", title: "Салоны красоты", slug: "beauty"},
 	{bank: "МКБ", title: "Образование", slug: "education"},
 	{bank: "МКБ", title: "Золотое Яблоко", emoji: "🍏"},
+	{bank: "МКБ", title: "Четыре лапы", emoji: "🐾"},
 	{bank: "МКБ", title: "Аптеки и оптика", slug: "pharmacies"},
 	{bank: "МКБ", title: "Кафе и рестораны", slug: "restaurants"},
 	{bank: "МКБ", title: "ЦУМ", emoji: "🏬"},
@@ -1154,6 +1202,7 @@ var bankCategories = []struct {
 	{bank: "УБРиР", title: "Библиотека ароматов онлайн", emoji: "🕯️"},
 	{bank: "УБРиР", title: "Бубль Гум онлайн", emoji: "🧸"},
 	{bank: "УБРиР", title: "Издательство «МИФ» онлайн", emoji: "📚"},
+	{bank: "УБРиР", title: "hollyshop онлайн", emoji: "🧴"},
 	{bank: "УБРиР", title: "Мегафон онлайн", emoji: "📱"},
 	{bank: "УБРиР", title: "Билайн онлайн", emoji: "📱"},
 	{bank: "УБРиР", title: "Очкарик онлайн", emoji: "👓"},
@@ -1170,6 +1219,7 @@ var bankCategories = []struct {
 	{bank: "ОТП Банк", title: "Аптеки", slug: "pharmacies"},
 	{bank: "ОТП Банк", title: "Детские товары", slug: "kids"},
 	{bank: "ОТП Банк", title: "Дом, ремонт", slug: "home-repair"},
+	{bank: "ОТП Банк", title: "Дом и ремонт", slug: "home-repair"}, // the row above, as titled since 2026-12
 	{bank: "ОТП Банк", title: "ЖКХ", slug: "utilities"},
 	{bank: "ОТП Банк", title: "Животные", slug: "pets"},
 	{bank: "ОТП Банк", title: "Здоровье и медицина", slug: "medicine"},
@@ -1212,9 +1262,9 @@ var bankCategories = []struct {
 	{bank: "ОТП Банк", title: "Tefal", emoji: "🍳"},
 
 	// Примсоцбанк — Приложение 1 of the bank's own rules («Полный перечень
-	// категорий покупок и МСС», ред. 09.06.2026), 35 rows. The picker offers the
-	// whole list to every client, who picks 4. «Весь кешбэк» is the base row (all
-	// MCC except Приложение 2 and the chosen categories).
+	// категорий покупок и МСС», ред. 30.09.2026), 35 rows. Each month the bank
+	// offers about ten of them, the same to every client. «Весь кешбэк» is the
+	// base row (all MCC except Приложение 2 and the chosen categories).
 	{bank: "Примсоцбанк", title: "Общественный транспорт", slug: "transport"},
 	{bank: "Примсоцбанк", title: "Маркетплейсы", slug: "marketplaces"},
 	{bank: "Примсоцбанк", title: "Путешествия", slug: "travel"},
@@ -1307,6 +1357,8 @@ var bankCategories = []struct {
 	// Canonical-less: umbrella mixes, ecosystem codes, own services, merchants
 	// and QR-channel rows — a canonical would make the lookup promise their
 	// rate at an ordinary merchant.
+	{bank: "МТС Деньги", title: "Налоги и штрафы", emoji: "🏛️"},
+	{bank: "МТС Деньги", title: "Благотворительность", emoji: "🤝"},
 	{bank: "МТС Деньги", title: "Бренды из-за рубежа", emoji: "📦"},
 	{bank: "МТС Деньги", title: "Канцтовары", emoji: "✏️"},
 	{bank: "МТС Деньги", title: "Сувениры", emoji: "🎁"},
@@ -1316,6 +1368,10 @@ var bankCategories = []struct {
 	{bank: "МТС Деньги", title: "Яндекс", emoji: "🟡"},
 	{bank: "МТС Деньги", title: "Билеты в кино на МТС Live", emoji: "🎟️"},
 	{bank: "МТС Деньги", title: "Гемотест", emoji: "🧪"},
+	{bank: "МТС Деньги", title: "Дом Лента", emoji: "🏠"},
+	{bank: "МТС Деньги", title: "Читай Город", emoji: "📚"},
+	{bank: "МТС Деньги", title: "CDEK.Отправления", emoji: "📦"},
+	{bank: "МТС Деньги", title: "DPD", emoji: "📦"},
 	{bank: "МТС Деньги", title: "Дринкит", emoji: "☕"},
 	{bank: "МТС Деньги", title: "Магазины напитков", emoji: "🍷"},
 	{bank: "МТС Деньги", title: "Пополнение App Store из России", emoji: "🍎"},
@@ -1335,6 +1391,7 @@ var bankCategories = []struct {
 	{bank: "МТС Деньги", title: "МТС Fog Play", emoji: "🎮"},
 	{bank: "МТС Деньги", title: "МТС Оплата", emoji: "🎮"},
 	{bank: "МТС Деньги", title: "МТС Все страховки", emoji: "🛡️"},
+	{bank: "МТС Деньги", title: "МТС Флекс", emoji: "💳"},
 	{bank: "МТС Деньги", title: "Оплата мобильной связи МТС", emoji: "📱"},
 	{bank: "МТС Деньги", title: "Оплата интернета МТС", emoji: "🌐"},
 	{bank: "МТС Деньги", title: "Спутниковое ТВ МТС", emoji: "📡"},
@@ -1352,7 +1409,7 @@ var bankCategories = []struct {
 	{bank: "Яндекс Про", title: "Все покупки", slug: "all-purchases"},
 
 	// Газпромбанк — the bank's own MCC appendix («Категории покупок и MCC», in
-	// force 01.08.2026). The picker shows 5–10 of these per client, six of them
+	// force 17.12.2026). The picker shows 5–10 of these per client, six of them
 	// «постоянные» (АЗС, ЖКХ, Транспорт и такси, Кафе и рестораны, Спортивные
 	// товары, and Маркетплейсы with a subscription). The 1/3/4/6 % rate is a
 	// property of the card balance, not of a row (ADR-0009). Catalog and MCC
@@ -1454,7 +1511,7 @@ var bankCategories = []struct {
 	{bank: "СберБанк", title: "На всё за оплату Вжух", emoji: "💫"},
 
 	// Совкомбанк — Приложение №1 of the «Дебетовая карта с кешбэком на
-	// категории» rules (версия 8.0, с 21.04.2026). The app deals 8 rows per
+	// категории» rules (версия 13.0, с 24.09.2026). The app deals 8 rows per
 	// отчётный период (one boosted, seven generated) and the client picks 3 or 5
 	// by «Оптима». Two umbrellas: «Авиа и Ж/Д билеты» → avia-tickets (rail
 	// inside), «Транспорт» → transport (the car-rental block, taxi and auto
@@ -1479,9 +1536,10 @@ var bankCategories = []struct {
 	{bank: "Совкомбанк", title: "Образование", slug: "education"},
 	{bank: "Совкомбанк", title: "Развлечения", slug: "entertainment"},
 	{bank: "Совкомбанк", title: "Спорттовары", slug: "sport-goods"},
+	{bank: "Совкомбанк", title: "На всё", slug: "all-purchases"},
 
 	// Банк Синара — Приложение №1 of «Условия бонусной программы «БОНУС КЛУБ»»
-	// (the «Та Самая» debit card, версия 5.6): the whole list, from which the
+	// (the «Та Самая» debit card, версия 5.9): the whole list, from which the
 	// app offers 11 a month and the client picks 4. «Город» is an umbrella
 	// (transit, taxi, carsharing, toll roads); «Маркетплейсы» is defined by
 	// merchant names; «На все» is the base row.
@@ -1492,6 +1550,7 @@ var bankCategories = []struct {
 	{bank: "Банк Синара", title: "Дом, ремонт", slug: "home-repair"},
 	{bank: "Банк Синара", title: "Досуг и развлечения", slug: "entertainment"},
 	{bank: "Банк Синара", title: "Животные", slug: "pets"},
+	{bank: "Банк Синара", title: "ЖКУ (жилищно-коммунальные услуги)", slug: "utilities"},
 	{bank: "Банк Синара", title: "Книги", slug: "books"},
 	{bank: "Банк Синара", title: "Красота и здоровье", slug: "beauty"},
 	{bank: "Банк Синара", title: "Маркетплейсы", slug: "marketplaces"},
@@ -1683,23 +1742,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 	// is_custom guard now only spares a pre-00019 custom row that could not be
 	// attributed to an account.
 	for _, c := range bankCategories {
-		kind := c.kind
-		if kind == "" {
-			kind = "regular"
-		}
-		if _, err := pool.Exec(ctx, `
-			insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by, active)
-			select b.id, $2,
-			       (select cc.id from canonical_category cc where cc.slug = nullif($3, '')),
-			       $4::cashback_offer_kind, nullif($5, ''), false, null, $6
-			from bank b
-			where b.name = $1
-			on conflict (bank_id, title, created_by) do update
-				set canonical_category_id = excluded.canonical_category_id,
-				    kind                  = excluded.kind,
-				    emoji                 = excluded.emoji
-			where not bank_category.is_custom`,
-			c.bank, c.title, c.slug, kind, c.emoji, !c.inactive); err != nil {
+		if err := seedBankCategory(ctx, pool, c); err != nil {
 			return fmt.Errorf("seed bank category %s/%s: %w", c.bank, c.title, err)
 		}
 	}
@@ -1718,6 +1761,100 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 	// MCC dictionary + per-bank category→MCC membership (embedded CSVs,
 	// derived from the curated source — see mcc.go).
 	return seedMCC(ctx, pool)
+}
+
+// seedBankCategory writes one shared catalog row. When that puts a title into
+// the picker that was not there before, accounts' own rows with the same title
+// are folded into it. One transaction: «was not there before» is known only
+// once.
+func seedBankCategory(ctx context.Context, pool *pgxpool.Pool, c bankCategory) error {
+	kind := c.kind
+	if kind == "" {
+		kind = "regular"
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var id int64
+		var arrived bool // xmax is 0 on a row this statement inserted
+		err := tx.QueryRow(ctx, `
+			insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by, active)
+			select b.id, $2,
+			       (select cc.id from canonical_category cc where cc.slug = nullif($3, '')),
+			       $4::cashback_offer_kind, nullif($5, ''), false, null, $6
+			from bank b
+			where b.name = $1
+			on conflict (bank_id, title, created_by) do update
+				set canonical_category_id = excluded.canonical_category_id,
+				    kind                  = excluded.kind,
+				    emoji                 = excluded.emoji
+			where not bank_category.is_custom
+			returning id, xmax = 0 and active`,
+			c.bank, c.title, c.slug, kind, c.emoji, !c.inactive).Scan(&id, &arrived)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // a pre-00019 custom row holds the title
+		}
+		if err != nil {
+			return err
+		}
+		if c.returned {
+			shown, err := tx.Exec(ctx, `update bank_category set active = true where id = $1 and not active`, id)
+			if err != nil {
+				return err
+			}
+			arrived = arrived || shown.RowsAffected() > 0
+		}
+		if !arrived {
+			return nil
+		}
+		return foldOwnRows(ctx, tx, id, c.title)
+	})
+}
+
+// foldOwnRows moves recorded menus from accounts' own rows titled like the
+// shared row to that row, and deletes the emptied ones: the picker would list
+// the title twice, and an own row has no MCC list. A row its author mapped to
+// another category or gave an icon stays, since the shared row cannot hold
+// that. raw_title, percents and existing mappings are left as recorded.
+func foldOwnRows(ctx context.Context, tx pgx.Tx, sharedID int64, title string) error {
+	// The lock keeps a menu line from citing the row while it is deleted.
+	rows, err := tx.Query(ctx, `
+		select own.id, own.title
+		from bank_category own
+		         join bank_category shared on shared.id = $1 and shared.bank_id = own.bank_id
+		where own.created_by is not null
+		  and own.is_custom
+		  and own.active
+		  and own.emoji is null
+		  and (own.canonical_category_id is null
+		    or own.canonical_category_id = shared.canonical_category_id)
+		for update of own`, sharedID)
+	if err != nil {
+		return err
+	}
+	var same []int64
+	var id int64
+	var ownTitle string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &ownTitle}, func() error {
+		if cashback.NormalizeTitle(ownTitle) == cashback.NormalizeTitle(title) {
+			same = append(same, id)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(same) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		update category_offer co
+		set bank_category_id      = shared.id,
+		    canonical_category_id = coalesce(co.canonical_category_id, shared.canonical_category_id)
+		from bank_category shared
+		where shared.id = $1
+		  and co.bank_category_id = any ($2)`, sharedID, same); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `delete from bank_category where id = any ($1)`, same)
+	return err
 }
 
 func seedBank(ctx context.Context, pool *pgxpool.Pool, name string) error {

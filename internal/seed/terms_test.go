@@ -1,0 +1,134 @@
+package seed
+
+import (
+	"testing"
+
+	"github.com/sqkrv/sharespences/internal/cashback"
+)
+
+func findProgram(t *testing.T, bank string) program {
+	t.Helper()
+	for _, p := range programs {
+		if p.bank == bank {
+			return p
+		}
+	}
+	t.Fatalf("no program for %s", bank)
+	return program{}
+}
+
+// The caps and slot counts each bank publishes, as of 2026-12. A zero slot
+// count or an empty cap means the bank sets none.
+func TestTierTermsMatchPublishedRules(t *testing.T) {
+	cases := []struct {
+		bank, tier     string
+		capValue       string
+		capPerCategory string
+		slots          int
+	}{
+		{"ВТБ", "Мультикарта", "3000", "", 3},
+		{"ВТБ", "Привилегия-Мультикарта", "30000", "", 5},
+		{"ВТБ", "Прайм+", "100000", "", 3},
+		{"Ozon Банк", "Ozon Premium", "3000", "1500", 5},
+		{"Газпромбанк", "Стандартный", "5000", "", 5},
+		{"Газпромбанк", "Газпром Бонус «Плюс»", "10000", "", 6},
+		{"Газпромбанк", "Газпром Бонус «Премиум»", "40000", "", 7},
+		{"МКБ", "Без пакета", "500", "", 2},
+		{"МКБ", "Стандарт", "3000", "", 3},
+		{"МКБ", "Выгодный", "3000", "", 3},
+		{"МКБ", "Премиальный без сегмента «Премиум»", "5000", "", 4},
+		{"МКБ", "Премиальный", "20000", "", 4},
+		{"МКБ", "Эксклюзивный", "50000", "", 4},
+		{"СберБанк", "СберПремьер", "20000", "", 5},
+		{"СберБанк", "Премиальное обслуживание, уровень 4", "50000", "", 5},
+		{"СберБанк", "Премиальное обслуживание, уровни 5 и 6", "", "", 6},
+		{"Т-Банк", "Private", "100000", "", 0},
+		{"ОТП Банк", "ОТП Карта", "3000", "", 4},
+		{"ОТП Банк", "Зарплатный клиент", "5000", "", 5},
+		{"ОТП Банк", "Premium Light", "5000", "", 6},
+		{"ОТП Банк", "Premium", "20000", "", 8},
+		{"ОТП Банк", "Private", "100000", "", 0},
+		{"УБРиР", "Базовый", "3000", "500", 3},
+		{"УБРиР", "Подписка «Моя жизнь+»", "5000", "", 3},
+		{"Примсоцбанк", "Стандартный", "2500", "1000", 4},
+		{"Примсоцбанк", "Зарплатный", "3500", "1000", 5},
+		{"Примсоцбанк", "Премиальный", "5000", "1500", 4},
+		{"Примсоцбанк", "Персона Мир Supreme", "10000", "1500", 4},
+		{"Примсоцбанк", "Подписка «Кэш+»", "5000", "1000", 5},
+		{"Примсоцбанк", "Премиальный с подпиской «Кэш+»", "7000", "1500", 5},
+		{"Примсоцбанк", "Персона Мир Supreme с подпиской «Кэш+»", "15000", "1500", 5},
+	}
+	for _, c := range cases {
+		var got *tier
+		for _, tr := range findProgram(t, c.bank).tiers {
+			if tr.name == c.tier {
+				got = &tr
+				break
+			}
+		}
+		if got == nil {
+			t.Errorf("%s / %s: tier missing", c.bank, c.tier)
+			continue
+		}
+		if got.capValue != c.capValue || got.capPerCategory != c.capPerCategory || got.maxCategories != c.slots {
+			t.Errorf("%s / %s = cap %q, per category %q, %d slots; want %q, %q, %d",
+				c.bank, c.tier, got.capValue, got.capPerCategory, got.maxCategories,
+				c.capValue, c.capPerCategory, c.slots)
+		}
+	}
+}
+
+func TestGazprombankPaysPoints(t *testing.T) {
+	p := findProgram(t, "Газпромбанк")
+	if p.currencyKind != "points" || p.pointsLabel == "" {
+		t.Errorf("currency = %q, label %q; want points with a label", p.currencyKind, p.pointsLabel)
+	}
+	if p.midPeriodAdd != "locked_after_first" {
+		t.Errorf("midPeriodAdd = %q, want locked_after_first", p.midPeriodAdd)
+	}
+}
+
+// A title on both lists would be deleted and re-created by every seed run,
+// which drops its MCC memberships and fails outright once an offer cites it.
+func TestRetiredTitlesAreNotInTheCatalog(t *testing.T) {
+	retired := map[[2]string]bool{}
+	for _, r := range retiredBankCategories {
+		retired[[2]string{r.bank, r.title}] = true
+	}
+	for _, c := range bankCategories {
+		if retired[[2]string{c.bank, c.title}] {
+			t.Errorf("%s «%s» is both retired and seeded", c.bank, c.title)
+		}
+	}
+}
+
+func TestCatalogCarriesCurrentPickerRows(t *testing.T) {
+	have := map[[2]string]bool{}
+	for _, c := range bankCategories {
+		key := [2]string{c.bank, cashback.NormalizeTitle(c.title)}
+		if have[key] {
+			t.Errorf("%s «%s» is seeded twice", c.bank, c.title)
+		}
+		have[key] = true
+	}
+	for _, w := range [][2]string{
+		{"Альфа-Банк", "Супермаркеты"},
+		{"Т-Банк", "Медицина"},
+		{"Т-Банк", "Ювелирные изделия и часы"},
+		{"Яндекс Пэй", "Салоны красоты"},
+		{"Яндекс Пэй", "Парфюмерия и косметика"},
+		{"ВТБ", "Вайлдберриз"},
+		{"ВТБ", "ЖКУ в ВТБ-Онлайн"},
+		{"МТС Деньги", "Налоги и штрафы"},
+		{"МТС Деньги", "Благотворительность"},
+		{"ОТП Банк", "Дом и ремонт"},
+		{"Совкомбанк", "На всё"},
+		{"Банк Синара", "ЖКУ (жилищно-коммунальные услуги)"},
+		{"УБРиР", "hollyshop онлайн"},
+		{"МКБ", "Четыре лапы"},
+	} {
+		if !have[[2]string{w[0], cashback.NormalizeTitle(w[1])}] {
+			t.Errorf("%s «%s» missing from the catalog", w[0], w[1])
+		}
+	}
+}
