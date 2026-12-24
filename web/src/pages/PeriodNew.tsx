@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, api, attachmentURL, unwrap, uploadAttachment } from "../api/client";
-import { useBankCategories, useCategories, useClients, useTierMap } from "../hooks";
+import { ApiError, UserError, api, attachmentURL, unwrap, uploadAttachment } from "../api/client";
+import { useBankCategories, useCategories, useClients, usePeriods, useTierMap } from "../hooks";
 import { BackButton, Badge, Btn, Card, ErrMsg, errorText, Field, Input, Select, Spinner } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import {
   clearJob,
-  loadJob,
+  commitDraft,
   phaseCaption,
   saveJob,
   startJob,
@@ -18,7 +18,7 @@ import {
   type ReviewRow,
 } from "../recognition";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, isoDate, monthGenOf, monthNameOf, monthRange, nowISO, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, isoDate, monthGenOf, monthNameOf, monthRange, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Меню месяца» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -62,17 +62,36 @@ function PeriodForm() {
 
   // The range never shows as dates: month + the program's period_type derive
   // it (МКБ → the month's whole quarter, one period covering all three).
-  const info = client?.program_tier_id != null ? tierMap.data?.get(client.program_tier_id) : undefined;
+  // The period type is the bank's, so a client without a tariff has it too.
+  const info = [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === client?.bank_id);
   const isQuarter = info?.program.period_type === "quarter";
   const range = isQuarter ? quarterRange(baseDate) : monthRange(baseDate);
   const { start, end } = range;
   const monthISO = isoDate(baseDate);
+
+  // The month may already exist: created here and left empty, or fully
+  // written. Creating it again is refused, so an empty one is filled and a
+  // written one is opened.
+  const periods = usePeriods();
+  const existing = (periods.data ?? []).find((p) => String(p.bank_client_id) === clientID && p.period_start <= end && p.period_end >= start);
+  const recorded = existing != null && existing.offer_count > 0;
 
   const create = useMutation({
     mutationFn: async () => {
       const attachmentIDs: string[] = [];
       for (const f of files) {
         attachmentIDs.push((await uploadAttachment(f)).id);
+      }
+      if (existing) {
+        for (const aid of attachmentIDs) {
+          unwrap(
+            await api.POST("/api/v1/cashback/offer-periods/{id}/attachments", {
+              params: { path: { id: existing.id } },
+              body: { attachment_id: aid },
+            }),
+          );
+        }
+        return existing;
       }
       return unwrap(
         await api.POST("/api/v1/cashback/offer-periods", {
@@ -123,7 +142,7 @@ function PeriodForm() {
   // always the fallback path.
   const recognizeError =
     recognize.error instanceof ApiError && recognize.error.status === 503
-      ? new Error("Распознавание сейчас недоступно — создай период вручную, скриншоты всё равно приложатся")
+      ? new UserError("Распознавание сейчас недоступно — создай период вручную, скриншоты всё равно приложатся")
       : recognize.error;
 
   if (clients.isPending) return <Spinner />;
@@ -188,16 +207,27 @@ function PeriodForm() {
               fallback and creates the period straight away. The recognize
               button shows even with no files picked (disabled): it IS how
               one learns the screenshots can be read automatically. */}
+          {recorded && (
+            <div className="rounded-xl border border-acc/25 bg-acc/10 px-3 py-2.5">
+              <p className="text-[11px] leading-snug font-medium text-tx2">
+                Меню {monthGenOf(monthISO)} уже записано: {existing.offer_count}{" "}
+                {plural(existing.offer_count, "категория", "категории", "категорий")}. Исправить его можно на странице месяца.
+              </p>
+              <Btn type="button" className="mt-2 w-full" onClick={() => navigate(`/periods/${existing.id}`)}>
+                Открыть меню
+              </Btn>
+            </div>
+          )}
           <Btn
             type="button"
-            disabled={create.isPending || recognize.isPending || !clientID || files.length === 0}
+            disabled={recorded || create.isPending || recognize.isPending || !clientID || files.length === 0}
             className="w-full"
             onClick={() => recognize.mutate()}
             title={files.length === 0 ? "Сначала приложи скрины меню выше" : undefined}
           >
             {recognize.isPending ? "Загрузка скриншотов…" : "Распознать со скриншотов"}
           </Btn>
-          <Btn type="submit" variant="soft" disabled={create.isPending || recognize.isPending || !clientID} className="w-full">
+          <Btn type="submit" variant="soft" disabled={recorded || create.isPending || recognize.isPending || !clientID} className="w-full">
             {create.isPending ? "Создание…" : "Заполнить вручную"}
           </Btn>
           <ErrMsg error={create.error} />
@@ -389,6 +419,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
         clearJob(jobID);
         qc.invalidateQueries({ queryKey: ["overview"] });
         qc.invalidateQueries({ queryKey: ["periods"] });
+        qc.invalidateQueries({ queryKey: ["period", periodID] });
         navigate(`/periods/${periodID}`, { replace: true });
       }}
     />
@@ -407,7 +438,7 @@ function RecognizeReview({
   state: JobState;
   persist: (s: JobState) => void;
   discard: () => void;
-  client?: { bank_id: number; bank_name?: string; label?: string | null };
+  client?: { bank_id: number; bank_name?: string; label?: string | null; program_tier_id?: number | null };
   onCommitted: (periodID: number) => void;
 }) {
   const rows = state.rows ?? [];
@@ -463,74 +494,10 @@ function RecognizeReview({
   // mirror the Period screen's «задним числом» switch automatically.
   const backfill = !coversToday(state.start, state.end);
 
-  // Commit replays the four existing endpoints (the recognizer has no
-  // write path of its own). Every step records itself in the store, so a
-  // failure or refresh mid-commit RESUMES instead of duplicating.
+  const tierMap = useTierMap();
+  const tierSlots = client?.program_tier_id != null ? (tierMap.data?.get(client.program_tier_id)?.tier.max_categories ?? null) : null;
   const commit = useMutation({
-    mutationFn: async () => {
-      let s = loadJob(jobID) ?? state;
-      let periodID = s.createdID;
-      if (periodID == null) {
-        const p = unwrap(
-          await api.POST("/api/v1/cashback/offer-periods", {
-            body: {
-              bank_client_id: Number(s.clientID),
-              period_start: s.start,
-              period_end: s.end,
-              ...(s.attachmentIDs.length ? { attachment_ids: s.attachmentIDs } : {}),
-            },
-          }),
-        );
-        periodID = p.id;
-        s = { ...s, createdID: periodID };
-        saveJob(jobID, s);
-      }
-      if (s.slots != null && !s.slotsDone) {
-        unwrap(
-          await api.PUT("/api/v1/cashback/offer-periods/{id}/max-categories", {
-            params: { path: { id: periodID } },
-            body: { value: s.slots },
-          }),
-        );
-        s = { ...s, slotsDone: true };
-        saveJob(jobID, s);
-      }
-      const offersDone = { ...(s.offersDone ?? {}) };
-      for (const row of s.rows ?? []) {
-        if (offersDone[row.key] != null || row.bankCategoryID == null) continue;
-        const offer = unwrap(
-          await api.POST("/api/v1/cashback/category-offers", {
-            body: {
-              offer_period_id: periodID,
-              raw_title: row.title.trim(),
-              ...(row.percent.trim() ? { percent: row.percent.trim() } : {}),
-              ...(row.cap.trim() ? { cap_value: row.cap.trim() } : {}),
-              ...(row.subtitle.trim() ? { notes: row.subtitle.trim() } : {}),
-              kind: row.kind,
-              bank_category_id: row.bankCategoryID,
-              ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
-            },
-          }),
-        );
-        offersDone[row.key] = offer.id;
-        s = { ...s, offersDone };
-        saveJob(jobID, s);
-      }
-      const selectedDone = new Set(s.selectedDone ?? []);
-      for (const row of s.rows ?? []) {
-        const offerID = offersDone[row.key];
-        if (!row.picked || offerID == null || selectedDone.has(row.key)) continue;
-        unwrap(
-          await api.POST("/api/v1/cashback/selections", {
-            body: { category_offer_id: offerID, selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
-          }),
-        );
-        selectedDone.add(row.key);
-        s = { ...s, selectedDone: [...selectedDone] };
-        saveJob(jobID, s);
-      }
-      return periodID;
-    },
+    mutationFn: () => commitDraft(jobID, state, tierSlots),
     onSuccess: onCommitted,
   });
 
@@ -832,10 +799,10 @@ function RecognizeReview({
         <p className="mt-1.5 text-center text-[10.5px] font-medium text-tx4">
           {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) приложатся к периоду. ` : ""}
           {backfill ? "Отметки запишутся задним числом. " : ""}
-          Ничего не сохранится, пока не нажмёшь. Черновик ждёт, даже если закрыть приложение.
+          {partial ? "" : "Ничего не сохранится, пока не нажмёшь. "}Черновик ждёт, даже если закрыть приложение.
         </p>
         {partial && commit.error != null && (
-          <p className="mt-1 text-center text-[11px] font-medium text-warn">Часть уже записана — повторная попытка продолжит с места остановки.</p>
+          <p className="mt-1 text-center text-[11px] font-medium text-warn">Часть уже записана — повторная попытка допишет остальное вместе с исправлениями.</p>
         )}
         <ErrMsg error={commit.error} />
         {/* Explicit discard: the only thing that throws the draft away —

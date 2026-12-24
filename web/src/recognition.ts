@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, unwrap, type RecognitionDraft } from "./api/client";
+import { ApiError, UserError, api, unwrap, type RecognitionDraft } from "./api/client";
+import { coversToday, nowISO } from "./lib";
 
 // Client-side state for screenshot-recognition jobs (spec:
 // cashback-recognizer.md). Two jobs of its own:
@@ -60,7 +61,6 @@ export type JobState = {
   createdID?: number;
   slotsDone?: boolean;
   offersDone?: Record<number, number>; // row key → created offer id
-  selectedDone?: number[]; // row keys whose selection is written
 };
 
 export type Recognition = { id: string; startedAt: number; state: JobState };
@@ -219,6 +219,143 @@ export function draftRows(d: RecognitionDraft): ReviewRow[] {
     conflictPercents: r.conflict_percents ?? [],
     conflictCaps: r.conflict_caps ?? [],
   }));
+}
+
+const sameNumber = (a: string | null | undefined, b: string) => (a ?? "") === b.trim() || (!!a && !!b.trim() && Number(a) === Number(b));
+
+// Writes the reviewed draft into its month. The month on the server is read
+// first and only the difference is written, so a second attempt after a
+// failure carries over what was corrected in between, and a request whose
+// answer was lost is not repeated.
+export async function commitDraft(jobID: string, state: JobState, tierSlots: number | null): Promise<number> {
+  let s = loadJob(jobID) ?? state;
+  const save = (patch: Partial<JobState>) => {
+    s = { ...s, ...patch };
+    saveJob(jobID, s);
+  };
+  const rows = (s.rows ?? []).filter((r) => r.bankCategoryID != null);
+
+  const periods =
+    unwrap(await api.GET("/api/v1/cashback/offer-periods", { params: { query: { bank_client_id: Number(s.clientID) } } })) ?? [];
+  if (s.createdID != null && !periods.some((p) => p.id === s.createdID)) {
+    // Deleted since the last attempt: start the month over.
+    save({ createdID: undefined, slotsDone: undefined, offersDone: undefined });
+  }
+  const existing = periods.find((p) => p.period_start <= s.end && p.period_end >= s.start);
+
+  // Checked before anything is written: the server would refuse the first
+  // extra pick only after the whole menu is in.
+  const slots = s.slots ?? existing?.max_categories_override ?? tierSlots;
+  const picks = rows.filter((r) => r.picked && r.kind === "regular").length;
+  if (slots != null && picks > slots) {
+    throw new UserError(`Отмечено категорий: ${picks}, а выбрать можно ${slots}. Сними лишние отметки или исправь «Категорий можно выбрать»`);
+  }
+
+  let periodID = s.createdID;
+  if (periodID == null) {
+    if (existing && existing.offer_count > 0) {
+      throw new UserError("Меню этого месяца уже записано. Открой его из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
+    }
+    periodID =
+      existing?.id ??
+      unwrap(
+        await api.POST("/api/v1/cashback/offer-periods", {
+          body: { bank_client_id: Number(s.clientID), period_start: s.start, period_end: s.end },
+        }),
+      ).id;
+    save({ createdID: periodID });
+  }
+
+  const path = { id: periodID };
+  const month = unwrap(await api.GET("/api/v1/cashback/offer-periods/{id}", { params: { path } }));
+  for (const aid of s.attachmentIDs) {
+    if ((month.attachment_ids ?? []).includes(aid)) continue;
+    try {
+      unwrap(await api.POST("/api/v1/cashback/offer-periods/{id}/attachments", { params: { path }, body: { attachment_id: aid } }));
+    } catch (e) {
+      // A screenshot is gone once the month it hung on is deleted; the menu
+      // is still worth saving without it.
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+  }
+
+  const written = new Map((month.offers ?? []).map((o) => [o.id, o]));
+  const done = { ...(s.offersDone ?? {}) };
+
+  // Rows taken out of the draft after they were written.
+  for (const [key, id] of Object.entries(done)) {
+    if (rows.some((r) => r.key === Number(key))) continue;
+    if (written.delete(id)) unwrap(await api.DELETE("/api/v1/cashback/category-offers/{id}", { params: { path: { id } } }));
+    delete done[Number(key)];
+    save({ offersDone: { ...done } });
+  }
+
+  // Unticked rows go first: they free the slots the new ticks need.
+  const claimed = new Set(Object.values(done));
+  for (const row of rows) {
+    if (done[row.key] == null || !written.has(done[row.key])) {
+      const twin = [...written.values()]
+        .filter((o) => !claimed.has(o.id) && o.bank_category_id === row.bankCategoryID)
+        .sort((a, b) => Number(sameNumber(b.percent, row.percent)) - Number(sameNumber(a.percent, row.percent)))[0];
+      if (twin) {
+        done[row.key] = twin.id;
+        claimed.add(twin.id);
+      } else {
+        delete done[row.key];
+      }
+    }
+    const offer = written.get(done[row.key]);
+    if (offer?.selection_id != null && !row.picked) {
+      unwrap(await api.DELETE("/api/v1/cashback/selections/{id}", { params: { path: { id: offer.selection_id } } }));
+    }
+  }
+  save({ offersDone: { ...done } });
+
+  if ((s.slots != null || s.slotsDone) && (month.max_categories_override ?? null) !== (s.slots ?? null)) {
+    unwrap(
+      await api.PUT("/api/v1/cashback/offer-periods/{id}/max-categories", { params: { path }, body: { value: s.slots ?? null } }),
+    );
+  }
+  save({ slotsDone: s.slots != null });
+
+  for (const row of rows) {
+    const body = {
+      raw_title: row.title.trim(),
+      ...(row.percent.trim() ? { percent: row.percent.trim() } : {}),
+      ...(row.cap.trim() ? { cap_value: row.cap.trim() } : {}),
+      ...(row.subtitle.trim() ? { notes: row.subtitle.trim() } : {}),
+      kind: row.kind,
+      bank_category_id: row.bankCategoryID!,
+      ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
+    };
+    const offer = written.get(done[row.key]);
+    if (!offer) {
+      const created = unwrap(await api.POST("/api/v1/cashback/category-offers", { body: { ...body, offer_period_id: periodID } }));
+      done[row.key] = created.id;
+      save({ offersDone: { ...done } });
+    } else if (
+      offer.raw_title !== body.raw_title ||
+      offer.bank_category_id !== row.bankCategoryID ||
+      offer.kind !== row.kind ||
+      !sameNumber(offer.percent, row.percent) ||
+      !sameNumber(offer.cap_value, row.cap)
+    ) {
+      unwrap(await api.PUT("/api/v1/cashback/category-offers/{id}", { params: { path: { id: offer.id } }, body }));
+    }
+  }
+
+  // A pick dated today would fall outside a month filled in later — the same
+  // «задним числом» rule the month page applies.
+  const backfill = !coversToday(s.start, s.end);
+  for (const row of rows) {
+    if (!row.picked || written.get(done[row.key])?.selection_id != null) continue;
+    unwrap(
+      await api.POST("/api/v1/cashback/selections", {
+        body: { category_offer_id: done[row.key], selected_at: nowISO(), ...(backfill ? { backfill_override: true } : {}) },
+      }),
+    );
+  }
+  return periodID;
 }
 
 // Poll a job until its draft is captured. Shared by the review screen and

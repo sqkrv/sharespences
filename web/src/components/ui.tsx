@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError } from "../api/client";
+import { UserError } from "../api/client";
 import { POS_TYPE_RU, STATUS_URL } from "../lib";
 
 // Components mirror the Claude Design «Кэшбеки - Модуль» idiom: srf cards
@@ -460,7 +460,7 @@ export function GradientCard({ children, className = "", ...rest }: React.HTMLAt
   );
 }
 
-// The API answers in Russian (internal/i18n), so an ApiError is shown as-is.
+// The API answers in Russian (internal/i18n), so an ApiError is a UserError and is shown as-is.
 // What reaches here in English is the transport layer — a dropped connection
 // surfaces as the browser's own «Failed to fetch»/«Load failed» TypeError —
 // and genuine JS bugs, which get a neutral line while the original goes to
@@ -473,7 +473,7 @@ export function isNetworkError(error: unknown): boolean {
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof UserError) return error.message;
   if (isNetworkError(error)) return "Сервер не отвечает — проверь интернет.";
   if (error instanceof Error) {
     console.error(error);
