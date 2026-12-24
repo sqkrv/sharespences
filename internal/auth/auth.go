@@ -36,7 +36,7 @@ const (
 
 // Each argon2 run holds argonMemory (64 MiB) until it finishes, and sign-in is
 // open to anyone: a burst of attempts would otherwise take as much memory as
-// it has requests. The rest wait their turn, about a tenth of a second each.
+// it has requests. The rest wait their turn.
 var hashSlots = make(chan struct{}, 4)
 
 func deriveKey(password string, salt []byte, t, mem uint32, p uint8, keyLen uint32) []byte {
