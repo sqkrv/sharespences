@@ -7,7 +7,7 @@ import { BackButton, Badge, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, P
 import { MonthPicker } from "../components/MonthPicker";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { capNote, monthKey, monthNameOf, quarterNote } from "../lib";
-import { rememberMonth, viewedMonth } from "../month";
+import { useViewedMonth } from "../month";
 
 // CB-09 «Банки и карты» — the fleet screen split out of the old CB-01
 // «Банки» cut (redesign 2026-08-06). The monthly ritual has its address
@@ -446,11 +446,7 @@ export default function Banks() {
   const initialMonth = params.get("month");
   // The month follows the feed's pick (web/src/month.ts) — CB-01 ↔ CB-09
   // hops must not snap a backfilling user to the current month.
-  const [monthDate, setMonthDateState] = useState(initialMonth ? `${initialMonth}-15` : viewedMonth());
-  const setMonthDate = (iso: string) => {
-    rememberMonth(iso);
-    setMonthDateState(iso);
-  };
+  const [monthDate, setMonthDate] = useViewedMonth(initialMonth ? `${initialMonth}-15` : undefined);
   const [grouping, setGroupingState] = useState<BanksGrouping>(storedGrouping);
   const [addingCard, setAddingCard] = useState(false);
   const [filter, setFilter] = useState("");

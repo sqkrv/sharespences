@@ -20,7 +20,7 @@ import {
   todayISO,
   verdictNote,
 } from "../lib";
-import { rememberMonth, viewedMonth } from "../month";
+import { useViewedMonth } from "../month";
 
 type CategoryGroup = Schemas["OverviewCategoryDTO"];
 type LookupEntry = Schemas["LookupEntryDTO"];
@@ -472,11 +472,7 @@ export default function Overview() {
   const [catsSort, setCatsSortState] = useState<CatsSort>(storedCatsSort);
   // Shared with CB-09 (web/src/month.ts): the picked month survives the
   // CB-01 ↔ CB-09 hop instead of snapping back to the current one.
-  const [monthDate, setMonthDateState] = useState(viewedMonth);
-  const setMonthDate = (iso: string) => {
-    rememberMonth(iso);
-    setMonthDateState(iso);
-  };
+  const [monthDate, setMonthDate] = useViewedMonth();
   const overview = useOverview(monthDate);
   const clientsQ = useClients();
   const periods = usePeriods();

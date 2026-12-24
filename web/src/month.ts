@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { midMonthISO } from "./lib";
 
 // The viewed month, shared by the feed (CB-01) and «Банки» (CB-09): both
@@ -5,14 +6,39 @@ import { midMonthISO } from "./lib";
 // a backfilling user to the current month. Module state, not storage — the
 // choice is a view preference for one visit, and privacy.html §3.2
 // enumerates every persisted key, so it deliberately does not earn one.
-let viewed: string | null = null;
+//
+// The pick lasts for the calendar month it was made in. An app left open, or
+// resumed from the Home Screen, over a change of month would otherwise go on
+// showing the old one as if it were current.
+let viewed: { month: string; pickedIn: string } | null = null;
 
-export function viewedMonth(): string {
-  if (viewed) return viewed;
+function currentMonth(): string {
   const now = new Date();
   return midMonthISO(now.getFullYear(), now.getMonth());
 }
 
-export function rememberMonth(iso: string) {
-  viewed = iso;
+export function useViewedMonth(initial?: string): [string, (iso: string) => void] {
+  const [shown, setShown] = useState(() => {
+    const now = currentMonth();
+    return { month: initial ?? (viewed?.pickedIn === now ? viewed.month : now), pickedIn: now };
+  });
+
+  useEffect(() => {
+    const roll = () => {
+      const now = currentMonth();
+      setShown((s) => (s.pickedIn === now ? s : { month: now, pickedIn: now }));
+    };
+    document.addEventListener("visibilitychange", roll);
+    const timer = setInterval(roll, 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", roll);
+      clearInterval(timer);
+    };
+  }, []);
+
+  const pick = (iso: string) => {
+    viewed = { month: iso, pickedIn: currentMonth() };
+    setShown(viewed);
+  };
+  return [shown.month, pick];
 }
