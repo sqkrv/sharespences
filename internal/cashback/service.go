@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
 	"github.com/sqkrv/sharespences/internal/db"
@@ -37,6 +38,11 @@ var ErrBankCategoryInUse = errors.New("категория записана в м
 // bank than the offer period's.
 var ErrBankCategoryWrongBank = errors.New("категория из каталога другого банка")
 
+// ErrOfferRepeated — the month already holds this category with the same type
+// and percent. Another type or percent is a different offer: a bank can list
+// one category twice, as a choice and as a benefit already granted.
+var ErrOfferRepeated = errors.New("категория с таким же типом и процентом уже есть в этом месяце")
+
 // Service wires the domain rules to storage. Reference reads of bank /
 // bank_client are the seam decided at skeleton time (00003_cashback.sql,
 // re-keyed card→client in 00006). RemoveAttachmentFile is injected at
@@ -44,6 +50,7 @@ var ErrBankCategoryWrongBank = errors.New("категория из катало�
 // orphaned attachment row is deleted.
 type Service struct {
 	Q                    *db.Queries
+	Pool                 *pgxpool.Pool // transactions only; everything else goes through Q
 	RemoveAttachmentFile func(id uuid.UUID) error
 	// ReadAttachmentFile opens an attachment's stored bytes — injected
 	// like RemoveAttachmentFile so this module never imports the
@@ -596,6 +603,34 @@ func (s *Service) resolveBankCategory(ctx context.Context, userID uuid.UUID, ban
 	return bc.CanonicalCategoryID, nil
 }
 
+// writeOffer runs write unless the month already holds the same offer. The
+// month stays locked in between: a browser resends a request whose connection
+// dropped, and the copy may arrive while the first is still being written.
+func (s *Service) writeOffer(ctx context.Context, periodID int64, title string, same db.HasSameOfferParams, write func(*db.Queries) (db.CategoryOffer, error)) (db.CategoryOffer, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return db.CategoryOffer{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.Q.WithTx(tx)
+	if err := q.LockOfferPeriod(ctx, periodID); err != nil {
+		return db.CategoryOffer{}, err
+	}
+	same.OfferPeriodID = periodID
+	repeated, err := q.HasSameOffer(ctx, same)
+	if err != nil {
+		return db.CategoryOffer{}, err
+	}
+	if repeated {
+		return db.CategoryOffer{}, fmt.Errorf("«%s»: %w", title, ErrOfferRepeated)
+	}
+	offer, err := write(q)
+	if err != nil {
+		return db.CategoryOffer{}, err
+	}
+	return offer, tx.Commit(ctx)
+}
+
 // CreateCategoryOffer records one menu row. A provided canonical mapping is
 // remembered as a bank alias (S1: unknown titles create the mapping inline).
 func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, offerPeriodID int64, rawTitle string, canonicalID *int64, percent *decimal.Decimal, kind OfferKind, notes *string, bankCategoryID *int64, capValue *decimal.Decimal) (db.CategoryOffer, error) {
@@ -607,15 +642,21 @@ func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 	if err != nil {
 		return db.CategoryOffer{}, err
 	}
-	offer, err := s.Q.CreateCategoryOffer(ctx, db.CreateCategoryOfferParams{
-		OfferPeriodID:       offerPeriodID,
-		RawTitle:            rawTitle,
-		CanonicalCategoryID: firstNonNil(canonicalID, inherited),
-		Percent:             percent,
-		Kind:                db.CashbackOfferKind(kind),
-		Notes:               notes,
-		BankCategoryID:      *bankCategoryID,
-		CapValue:            capValue,
+	offer, err := s.writeOffer(ctx, offerPeriodID, rawTitle, db.HasSameOfferParams{
+		BankCategoryID: *bankCategoryID,
+		Kind:           db.CashbackOfferKind(kind),
+		Percent:        percent,
+	}, func(q *db.Queries) (db.CategoryOffer, error) {
+		return q.CreateCategoryOffer(ctx, db.CreateCategoryOfferParams{
+			OfferPeriodID:       offerPeriodID,
+			RawTitle:            rawTitle,
+			CanonicalCategoryID: firstNonNil(canonicalID, inherited),
+			Percent:             percent,
+			Kind:                db.CashbackOfferKind(kind),
+			Notes:               notes,
+			BankCategoryID:      *bankCategoryID,
+			CapValue:            capValue,
+		})
 	})
 	if err != nil {
 		return db.CategoryOffer{}, err
@@ -700,17 +741,32 @@ func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 	if err != nil {
 		return db.CategoryOffer{}, err
 	}
-	offer, err := s.Q.UpdateCategoryOfferForUser(ctx, db.UpdateCategoryOfferForUserParams{
-		ID:                  offerID,
-		UserID:              userID,
-		RawTitle:            rawTitle,
-		CanonicalCategoryID: firstNonNil(canonicalID, inherited),
-		Percent:             percent,
-		Kind:                db.CashbackOfferKind(kind),
-		Notes:               notes,
-		BankCategoryID:      *bankCategoryID,
-		CapValue:            capValue,
-	})
+	update := func(q *db.Queries) (db.CategoryOffer, error) {
+		return q.UpdateCategoryOfferForUser(ctx, db.UpdateCategoryOfferForUserParams{
+			ID:                  offerID,
+			UserID:              userID,
+			RawTitle:            rawTitle,
+			CanonicalCategoryID: firstNonNil(canonicalID, inherited),
+			Percent:             percent,
+			Kind:                db.CashbackOfferKind(kind),
+			Notes:               notes,
+			BankCategoryID:      *bankCategoryID,
+			CapValue:            capValue,
+		})
+	}
+	var offer db.CategoryOffer
+	samePercent := percent == ctxRow.Percent || (percent != nil && ctxRow.Percent != nil && percent.Equal(*ctxRow.Percent))
+	if ctxRow.BankCategoryID == *bankCategoryID && ctxRow.Kind == db.CashbackOfferKind(kind) && samePercent {
+		// Rows repeated before the rule existed stay editable.
+		offer, err = update(s.Q)
+	} else {
+		offer, err = s.writeOffer(ctx, ctxRow.OfferPeriodID, rawTitle, db.HasSameOfferParams{
+			BankCategoryID: *bankCategoryID,
+			Kind:           db.CashbackOfferKind(kind),
+			Percent:        percent,
+			ExcludeID:      offerID,
+		}, update)
+	}
 	if err != nil {
 		return db.CategoryOffer{}, notFound(err)
 	}

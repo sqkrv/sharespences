@@ -679,6 +679,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cashback/recognitions/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop a recognition job, keeping the screenshots already read */
+        post: operations["cashback-recognition-cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cashback/selections": {
         parameters: {
             query?: never;
@@ -2887,8 +2904,11 @@ export interface components {
             pass?: "rows" | "slots";
             /** @description this screenshot is being retried at reduced resolution after an out-of-memory answer */
             reduced?: boolean;
-            /** @enum {string} */
-            status: "running" | "done" | "failed";
+            /**
+             * @description cancelled = stopped before any screenshot was read; a job stopped later is done and its draft holds what was read
+             * @enum {string}
+             */
+            status: "running" | "done" | "failed" | "cancelled";
             /** Format: int64 */
             total: number;
         };
@@ -4579,6 +4599,37 @@ export interface operations {
         };
     };
     "cashback-recognition-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-recognition-cancel": {
         parameters: {
             query?: never;
             header?: never;

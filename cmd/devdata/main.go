@@ -146,7 +146,7 @@ func run() error {
 
 		counters: &counterSet{},
 	}
-	g.svc = &cashback.Service{Q: g.q}
+	g.svc = &cashback.Service{Q: g.q, Pool: g.pool}
 
 	if err := g.resolveUser(ctx, *username); err != nil {
 		return err

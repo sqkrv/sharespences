@@ -812,6 +812,39 @@ func (q *Queries) GetTier(ctx context.Context, id int64) (ProgramTier, error) {
 	return i, err
 }
 
+const hasSameOffer = `-- name: HasSameOffer :one
+select exists(select 1
+              from category_offer
+              where offer_period_id = $1
+                and bank_category_id = $2
+                and kind = $3
+                and percent is not distinct from $4::numeric
+                and id <> $5)
+`
+
+type HasSameOfferParams struct {
+	OfferPeriodID  int64
+	BankCategoryID int64
+	Kind           CashbackOfferKind
+	Percent        *decimal.Decimal
+	ExcludeID      int64
+}
+
+// HasSameOffer: does the month already hold this category under the same type
+// and percent? exclude_id is the row being edited, 0 for a new one.
+func (q *Queries) HasSameOffer(ctx context.Context, arg HasSameOfferParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSameOffer,
+		arg.OfferPeriodID,
+		arg.BankCategoryID,
+		arg.Kind,
+		arg.Percent,
+		arg.ExcludeID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAliasesForBank = `-- name: ListAliasesForBank :many
 select distinct on (raw_title) canonical_category_id, bank_id, raw_title, user_id
 from bank_category_alias
@@ -1667,6 +1700,20 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOfferPeriod = `-- name: LockOfferPeriod :exec
+select id
+from offer_period
+where id = $1
+for no key update
+`
+
+// LockOfferPeriod queues writers of one month's menu, so that a check and the
+// write it allows are not interleaved with another request's.
+func (q *Queries) LockOfferPeriod(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockOfferPeriod, id)
+	return err
 }
 
 const reopenPartnerOfferForUser = `-- name: ReopenPartnerOfferForUser :execrows

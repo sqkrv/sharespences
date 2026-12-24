@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { UserError } from "../api/client";
+import { isNetworkError, UserError } from "../api/client";
 import { POS_TYPE_RU, STATUS_URL } from "../lib";
 
 // Components mirror the Claude Design «Кэшбеки - Модуль» idiom: srf cards
@@ -465,13 +465,8 @@ export function GradientCard({ children, className = "", ...rest }: React.HTMLAt
 // surfaces as the browser's own «Failed to fetch»/«Load failed» TypeError —
 // and genuine JS bugs, which get a neutral line while the original goes to
 // the console for debugging (2026-07-28: errors follow the UI language).
-// A request that never reached the server fails as a TypeError («Failed to
-// fetch» / «Load failed»), which is also the one case where the answer is not
-// in the app: ErrMsg turns it into a link to the status page.
-export function isNetworkError(error: unknown): boolean {
-  return error instanceof TypeError;
-}
-
+// A request that got no answer (isNetworkError) is the one case where the
+// answer is not in the app: ErrMsg turns it into a link to the status page.
 export function errorText(error: unknown): string {
   if (error instanceof UserError) return error.message;
   if (isNetworkError(error)) return "Сервер не отвечает — проверь интернет.";

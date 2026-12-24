@@ -68,11 +68,15 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     if (me.error instanceof ApiError && me.error.status === 401) {
       return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
     }
-    return (
-      <OutsideShell>
-        <ErrMsg error={me.error} />
-      </OutsideShell>
-    );
+    // A failed refetch keeps the account already loaded. Replacing the app
+    // with the error would throw away whatever is typed on the open screen.
+    if (me.data == null) {
+      return (
+        <OutsideShell>
+          <ErrMsg error={me.error} />
+        </OutsideShell>
+      );
+    }
   }
   return children;
 }

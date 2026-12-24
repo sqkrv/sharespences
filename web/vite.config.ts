@@ -117,6 +117,20 @@ export default defineConfig({
               networkTimeoutSeconds: 3, // bad signal at a checkout beats no signal
               matchOptions: { ignoreVary: true },
               expiration: { maxEntries: 200, maxAgeSeconds: 30 * 24 * 3600 },
+              plugins: [
+                {
+                  // NetworkFirst falls back only when there is no answer, so a
+                  // 5xx (a restart behind the proxy, a lost database) used to
+                  // replace data that was readable offline. This function is
+                  // copied into the worker as text: it cannot use anything
+                  // from this file.
+                  fetchDidSucceed: async ({ request, response }) => {
+                    if (response.status < 500) return response;
+                    const cached = await caches.match(request, { cacheName: "api-v1", ignoreVary: true });
+                    return cached ?? response;
+                  },
+                },
+              ],
             },
           },
         ],

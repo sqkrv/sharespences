@@ -177,7 +177,16 @@ export function CategoryPicker({
   };
 
   return (
-    <div ref={ref} data-sid="W-02" className="relative">
+    <div
+      ref={ref}
+      data-sid="W-02"
+      className="relative"
+      // The picker sits inside the row's own form, where Enter in any of its
+      // fields would save and close that row.
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+      }}
+    >
       <button
         type="button"
         aria-haspopup="listbox"
@@ -450,8 +459,15 @@ function CustomRowForm({
     },
   });
 
+  const canSave = !save.isPending && title.trim() !== "";
+
   return (
-    <div className="space-y-2.5">
+    <div
+      className="space-y-2.5"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement && canSave) save.mutate();
+      }}
+    >
       <Field label="Название — как в приложении банка">
         <Input required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Кофейни" className="!py-2" />
       </Field>
@@ -486,7 +502,7 @@ function CustomRowForm({
         </Field>
       </div>
       <div className="flex gap-2">
-        <Btn type="button" className="!px-3 !py-1.5 text-xs" disabled={save.isPending || !title.trim()} onClick={() => save.mutate()}>
+        <Btn type="button" className="!px-3 !py-1.5 text-xs" disabled={!canSave} onClick={() => save.mutate()}>
           {editing ? "Сохранить" : "Добавить"}
         </Btn>
         <Btn type="button" variant="ghost" className="!px-3 !py-1.5 text-xs" onClick={onCancel}>

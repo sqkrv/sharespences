@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { isNetworkError, isServerError } from "./api/client";
 import { midMonthISO, STATUS_URL } from "./lib";
 
 // PWA glue per docs/specs/pwa.md: offline indicator, prompt-style
@@ -9,8 +10,10 @@ import { midMonthISO, STATUS_URL } from "./lib";
 // carry the chip: it tracks the OS network interface, so a dead server,
 // WiFi-without-internet, and iOS standalone (onLine stuck true, WebKit bug)
 // all read «online» while every response is silently cache-served. The probe
-// is HEAD (the SW caches match GET only, so it always reaches the network)
-// + no-store (skips the HTTP cache); any HTTP status counts as reachable.
+// asks the API rather than a static file, because a server without its
+// database still serves files; a 5xx, from it or from the proxy in front of
+// it, counts as not answering. `no-store` skips the HTTP cache and is also what
+// keeps the request out of the SW's own (vite.config.ts).
 //
 // The two failures are not the same answer, which is why this is a state and
 // not a boolean: with no network at all there is nothing to send the user to
@@ -36,12 +39,11 @@ function setNet(next: NetState) {
 
 async function probe() {
   try {
-    await fetch("/manifest.webmanifest", {
-      method: "HEAD",
+    const res = await fetch("/api/v1/version", {
       cache: "no-store",
       signal: AbortSignal.timeout(4_000), // hung ≈ offline; the SW falls back to cache at 3s anyway
     });
-    setNet("online");
+    setNet(res.status >= 500 ? "server-unreachable" : "online");
   } catch {
     // A failed probe with the interface up means the server is the problem —
     // the OS's «offline» is trustworthy in the negative direction only.
@@ -58,11 +60,10 @@ document.addEventListener("visibilitychange", () => {
 });
 void probe();
 
-// recheckNetwork re-probes after a request failed the way a network failure
-// looks (a thrown TypeError — an HTTP status means the server answered, so it
-// is not one). Wired into the query/mutation caches in main.tsx.
+// recheckNetwork re-probes after a request that got no answer or a 5xx. Wired
+// into the query/mutation caches in main.tsx.
 export function recheckNetwork(err: unknown) {
-  if (err instanceof TypeError) void probe();
+  if (isNetworkError(err) || isServerError(err)) void probe();
 }
 
 function subscribeNet(cb: () => void) {
