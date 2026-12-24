@@ -65,6 +65,11 @@ export function coversToday(start: string, end: string): boolean {
   return start <= t && t <= end;
 }
 
+// Keeps a decision button busy a little longer than its request. The next item
+// moves under the finger the moment the list reloads, and the reload is faster
+// than a double tap. Awaited in a mutation's onSuccess.
+export const afterDecision = () => new Promise<void>((done) => setTimeout(done, 600));
+
 // Currency badge text: ₽ or the program's points label (invariant 5: badge
 // only, never cross-currency math).
 export function currencyBadge(kind?: string, pointsLabel?: string): string {
