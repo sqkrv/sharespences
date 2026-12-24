@@ -474,8 +474,8 @@ func TestFriendsE2E(t *testing.T) {
 		return 0
 	}
 
-	now := time.Now()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
+	now := time.Now().In(time.FixedZone("MSK", 3*60*60))
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	monthEnd := monthStart.AddDate(0, 1, -1)
 	prevStart := monthStart.AddDate(0, -1, 0)
 	prevEnd := monthStart.AddDate(0, 0, -1)

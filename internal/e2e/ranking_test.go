@@ -300,6 +300,32 @@ func TestRankingE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("a granted спец leaves the base rate standing", func(t *testing.T) {
+		w := newWallet(t, base, "specbase")
+		vtb := w.month("ВТБ")
+		var title string
+		if err := pool.QueryRow(ctx, `
+			select bc.title from bank_category bc join canonical_category cc on cc.id = bc.canonical_category_id
+			where bc.bank_id = $1 and cc.slug = 'all-purchases' and bc.active limit 1`, w.banks["ВТБ"]).Scan(&title); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `
+			insert into bank_category_mcc (bank_category_id, mcc_code)
+			select id, 4121 from bank_category where bank_id = $1 and title = 'Такси' and created_by is null
+			on conflict do nothing`, w.banks["ВТБ"]); err != nil {
+			t.Fatal(err)
+		}
+		w.offer(vtb, "ВТБ", title, "1", "regular", true)
+		w.offer(vtb, "ВТБ", "Такси", "20", "special", true)
+		var board struct {
+			Base []rankedJSON `json:"base"`
+		}
+		w.must("GET", "/api/v1/cashback/mcc-board?code=4121&date=2026-07-15", nil, &board, http.StatusOK)
+		if len(board.Base) != 1 {
+			t.Fatalf("base for 4121 = %v, want the 1%% that pays when the спец's condition is not met", board.Base)
+		}
+	})
+
 	t.Run("the current month's feed lists the offers that work today", func(t *testing.T) {
 		w := newWallet(t, base, "partnerdates")
 		w.month("Альфа-Банк")

@@ -34,22 +34,30 @@ func TestPasswordHashingIsBounded(t *testing.T) {
 	for range cap(hashSlots) {
 		hashSlots <- struct{}{}
 	}
-	done := make(chan struct{})
+	done := make(chan string, 2)
 	go func() {
 		VerifyPassword("nope", dummyHash)
-		close(done)
+		done <- "sign-in"
+	}()
+	go func() {
+		if _, err := HashPassword("nope"); err != nil {
+			t.Error(err)
+		}
+		done <- "registration"
 	}()
 	select {
-	case <-done:
-		t.Fatal("a hash ran with every slot taken")
+	case who := <-done:
+		t.Fatalf("the hash of a %s ran with every slot taken", who)
 	case <-time.After(300 * time.Millisecond):
 	}
 	for range cap(hashSlots) {
 		<-hashSlots
 	}
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the waiting hash never ran")
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a waiting hash never ran")
+		}
 	}
 }
