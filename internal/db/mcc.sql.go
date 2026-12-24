@@ -205,10 +205,13 @@ select distinct bcm.bank_category_id
 from bank_category_mcc bcm
          join bank_category bc on bc.id = bcm.bank_category_id
 where bc.active
+  and bc.created_by is null
 `
 
 // Active rows only, like ResolveMCC above: a switched-off row resolves no
-// code, so for a menu row citing it the list might as well not exist.
+// code, so for a menu row citing it the list might as well not exist. A user's
+// own category has no bank document behind it: a code added to it by hand is
+// one more answer, not the whole list.
 func (q *Queries) ListCategoriesWithCodes(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listCategoriesWithCodes)
 	if err != nil {

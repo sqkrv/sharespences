@@ -194,6 +194,63 @@ func TestRankingE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("a code added by hand does not narrow a private category", func(t *testing.T) {
+		owner, friend := newWallet(t, base, "privowner"), newWallet(t, base, "privfriend")
+		owner.must("POST", "/api/v1/friends/requests", map[string]any{"username": "privfriend"}, nil, http.StatusCreated)
+		friend.must("POST", "/api/v1/friends/requests", map[string]any{"username": "privowner"}, nil, http.StatusCreated)
+		var me struct {
+			ID string `json:"id"`
+		}
+		friend.must("GET", "/api/v1/auth/me", nil, &me, http.StatusOK)
+		now := time.Now().In(time.FixedZone("MSK", 3*60*60))
+		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+		var id struct {
+			ID int64 `json:"id"`
+		}
+		create := func(path string, body map[string]any) int64 {
+			t.Helper()
+			owner.must("POST", path, body, &id, http.StatusCreated)
+			return id.ID
+		}
+		// 5812 is in the bank's own «Рестораны», which the private row maps to.
+		var canonical, catalogRow int64
+		if err := pool.QueryRow(ctx, `
+			select bc.id, bc.canonical_category_id from bank_category bc join canonical_category cc on cc.id = bc.canonical_category_id
+			where bc.bank_id = $1 and cc.slug = 'restaurants' and bc.active and bc.created_by is null limit 1`,
+			owner.banks["МКБ"]).Scan(&catalogRow, &canonical); err != nil {
+			t.Fatal(err)
+		}
+		link := func(category int64, code int) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, `insert into bank_category_mcc (bank_category_id, mcc_code) values ($1, $2) on conflict do nothing`, category, code); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link(catalogRow, 5812)
+		client := create("/api/v1/bank-clients", map[string]any{"bank_id": owner.banks["МКБ"]})
+		own := create("/api/v1/cashback/bank-categories", map[string]any{"bank_id": owner.banks["МКБ"], "title": "Любимые кафе", "canonical_category_id": canonical})
+		period := create("/api/v1/cashback/offer-periods", map[string]any{
+			"bank_client_id": client, "period_start": first.Format("2006-01-02"), "period_end": first.AddDate(0, 1, -1).Format("2006-01-02")})
+		offer := create("/api/v1/cashback/category-offers", map[string]any{"offer_period_id": period, "raw_title": "Любимые кафе", "bank_category_id": own, "percent": "15"})
+		create("/api/v1/cashback/selections", map[string]any{"category_offer_id": offer})
+		owner.must("PUT", "/api/v1/friends/sharing", map[string]any{"bank_client_id": client, "friend_user_id": me.ID, "shared": true}, nil, http.StatusNoContent)
+
+		sees := func(w *wallet, code string) bool {
+			var board struct {
+				Ranked []rankedJSON `json:"ranked"`
+			}
+			w.must("GET", "/api/v1/cashback/mcc-board?code="+code, nil, &board, http.StatusOK)
+			return slices.ContainsFunc(board.Ranked, func(r rankedJSON) bool { return r.RawTitle == "Любимые кафе" })
+		}
+		if !sees(owner, "5812") || !sees(friend, "5812") {
+			t.Fatal("5812 does not find the private category through its mapping")
+		}
+		link(own, 5814)
+		if !sees(owner, "5812") || !sees(friend, "5812") || !sees(owner, "5814") {
+			t.Fatalf("after adding 5814: owner 5812 %v, friend 5812 %v, owner 5814 %v — want all", sees(owner, "5812"), sees(friend, "5812"), sees(owner, "5814"))
+		}
+	})
+
 	t.Run("a rate on all purchases answers whatever its kind", func(t *testing.T) {
 		w := newWallet(t, base, "baserate")
 		alfa, vtb := w.month("Альфа-Банк"), w.month("ВТБ")
