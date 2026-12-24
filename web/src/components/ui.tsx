@@ -266,11 +266,8 @@ const BANK_SLUG: Record<string, string> = {
   МКБ: "mkb",
   СберБанк: "sber",
   "Т-Банк": "tbank",
-  // Tier A, promoted 2026-08-26. The SVG files are not in the repo yet, so
-  // these fall back to the two-letter chip until each mark is added — which is
-  // what the assets README prescribes for a partial set. The keys must exist
-  // now regardless: they are keyed on the seeded bank.name, and a bank missing
-  // here would never pick up its logo even once the file lands.
+  // Tier A. A bank missing here never picks up its logo, even with the file in
+  // place: the keys are the seeded bank.name.
   Совкомбанк: "sovkom",
   "ОТП Банк": "otp",
   "МТС Деньги": "mtsmoney",
