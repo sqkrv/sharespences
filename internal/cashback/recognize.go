@@ -42,7 +42,7 @@ var (
 // RecognitionJobDTO is the poll response. Draft appears only on done.
 type RecognitionJobDTO struct {
 	ID     uuid.UUID `json:"id"`
-	Status string    `json:"status" enum:"running,done,failed"`
+	Status string    `json:"status" enum:"running,done,failed,cancelled" doc:"cancelled = stopped before any screenshot was read; a job stopped later is done and its draft holds what was read"`
 	Done   int       `json:"done" doc:"screenshots FINISHED so far — the in-flight one is not counted"`
 	Total  int       `json:"total"`
 	// Image is the 1-based screenshot being read right now (0 before the
@@ -69,6 +69,10 @@ type recognitionJob struct {
 	err       string
 	draft     *RecognitionDraftDTO
 	updatedAt time.Time
+
+	cancelled bool               // the user asked to stop
+	cancel    context.CancelFunc // set by the run once it has a context
+	finished  chan struct{}      // closed when the job leaves "running"
 }
 
 // recognitionStore is the first mutable server state outside Postgres:
@@ -111,7 +115,7 @@ func (s *recognitionStore) start(userID uuid.UUID, total int) (*recognitionJob, 
 			return nil, ErrRecognitionBusy
 		}
 	}
-	j := &recognitionJob{id: uuid.New(), userID: userID, status: "running", total: total, updatedAt: s.clock()}
+	j := &recognitionJob{id: uuid.New(), userID: userID, status: "running", total: total, updatedAt: s.clock(), finished: make(chan struct{})}
 	s.jobs[j.id] = j
 	return j, nil
 }
@@ -152,18 +156,50 @@ func (s *recognitionStore) phase(id uuid.UUID, image int, p vision.Progress) {
 func (s *recognitionStore) finish(id uuid.UUID, draft *RecognitionDraftDTO) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if j, ok := s.jobs[id]; ok {
+	if j, ok := s.jobs[id]; ok && j.status == "running" {
 		j.status, j.draft, j.done, j.updatedAt = "done", draft, j.total, s.clock()
 		j.image, j.pass, j.attempt, j.reduced = 0, "", 0, false // nothing is in flight any more
+		close(j.finished)
 	}
 }
 
-func (s *recognitionStore) fail(id uuid.UUID, msg string) {
+// fail ends a job that has no draft; status is "failed" or "cancelled".
+func (s *recognitionStore) fail(id uuid.UUID, status, msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if j, ok := s.jobs[id]; ok && j.status == "running" {
+		j.status, j.err, j.updatedAt = status, msg, s.clock()
+		close(j.finished)
+	}
+}
+
+// bind hands the run's cancel function to the job. A stop requested before
+// the run got this far takes effect at once.
+func (s *recognitionStore) bind(id uuid.UUID, cancel context.CancelFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if j, ok := s.jobs[id]; ok {
-		j.status, j.err, j.updatedAt = "failed", msg, s.clock()
+		j.cancel = cancel
+		if j.cancelled {
+			cancel()
+		}
 	}
+}
+
+// stop asks a job to end and returns the channel that closes once it has.
+// Stopping a finished job changes nothing.
+func (s *recognitionStore) stop(userID, id uuid.UUID) (<-chan struct{}, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[id]
+	if !ok || j.userID != userID {
+		return nil, false
+	}
+	j.cancelled = true
+	if j.cancel != nil {
+		j.cancel()
+	}
+	return j.finished, true
 }
 
 // StartRecognition validates ownership, snapshots the bank's catalog and
@@ -235,13 +271,38 @@ func (s *Service) GetRecognition(userID, id uuid.UUID) (RecognitionJobDTO, error
 	return dto, nil
 }
 
+// CancelRecognition stops a running job and waits for it to end, so the
+// answer already carries what was read and the next job is not refused as
+// busy.
+func (s *Service) CancelRecognition(ctx context.Context, userID, id uuid.UUID) (RecognitionJobDTO, error) {
+	finished, ok := s.recognitions.stop(userID, id)
+	if !ok {
+		return RecognitionJobDTO{}, ErrNotFound
+	}
+	select {
+	case <-finished:
+	case <-ctx.Done():
+		return RecognitionJobDTO{}, ctx.Err()
+	}
+	return s.GetRecognition(userID, id)
+}
+
+const (
+	noteUnreadable  = "не удалось прочитать"
+	noteCancelled   = "распознавание остановлено"
+	noteUnavailable = "распознавание стало недоступно"
+)
+
 // runRecognition is the background job body. Its deadline derives from
 // the ladder (images × vision.MaxImageBudget) — never a hand-picked
-// number. Any vision failure past per-image skips fails the whole job:
-// a half-read batch would prefill a misleading menu.
+// number. A screenshot that could not be read is skipped with a note, like
+// an undecodable one; a stop or an unreachable backend skips the rest too.
+// The job fails only when nothing at all was read: the review screen names
+// every skipped screenshot before it shows the menu.
 func (s *Service) runRecognition(jobID uuid.UUID, attachmentIDs []uuid.UUID, titles []string, catalog []CatalogRow, aliases []Alias, bankName string, otherBanks []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(attachmentIDs))*vision.MaxImageBudget())
 	defer cancel()
+	s.recognitions.bind(jobID, cancel)
 	// This is the only goroutine the app starts per request, and chi's
 	// Recoverer covers request goroutines only — an unrecovered panic here
 	// takes the whole process down for every user. Everything below runs on
@@ -251,7 +312,7 @@ func (s *Service) runRecognition(jobID uuid.UUID, attachmentIDs []uuid.UUID, tit
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("recognition %s panicked: %v\n%s", jobID, r, debug.Stack())
-			s.recognitions.fail(jobID, "не удалось распознать скриншоты — заполни период вручную")
+			s.recognitions.fail(jobID, "failed", "не удалось распознать скриншоты — заполни период вручную")
 		}
 	}()
 	rec := vision.NewRecognizer(s.Vision)
@@ -268,9 +329,16 @@ func (s *Service) runRecognition(jobID uuid.UUID, attachmentIDs []uuid.UUID, tit
 	// inference and then collapse in the title merge, which is fine.
 	seen := map[[sha256.Size]byte]int{}
 	images := make([]RecognizedImage, 0, len(attachmentIDs))
+	anyRead := false
+	restNote := "" // set once the remaining screenshots will not be read
+	failStatus, failMsg := "", ""
 	for i, attID := range attachmentIDs {
+		ri := RecognizedImage{AttachmentID: attID, SkipNote: restNote}
+		if restNote != "" {
+			images = append(images, ri)
+			continue
+		}
 		current = i + 1
-		ri := RecognizedImage{AttachmentID: attID}
 		raw, err := s.readAttachment(attID)
 		switch {
 		case err != nil:
@@ -279,32 +347,46 @@ func (s *Service) runRecognition(jobID uuid.UUID, attachmentIDs []uuid.UUID, tit
 			sum := sha256.Sum256(raw)
 			if first, dup := seen[sum]; dup {
 				ri.SkipNote = fmt.Sprintf("дубликат скриншота %d", first)
-			} else {
-				seen[sum] = i + 1
-				reading, err := rec.Read(ctx, raw, titles)
-				switch {
-				case err == nil:
-					ri.Reading = &reading
-				case errors.Is(err, vision.ErrBadImage):
-					ri.SkipNote = "не удалось декодировать изображение (HEIC и PDF не распознаются)"
-				default:
-					// The raw error is a developer diagnostic and can name the
-					// backend's own address; it belongs in the log, never in a
-					// field the client polls. Two rules meet here: user-facing
-					// text is Russian, and nothing about the deployment reaches
-					// a user.
-					log.Printf("recognition %s: %v", jobID, err)
-					if errors.Is(err, vision.ErrUnavailable) {
-						s.recognitions.fail(jobID, "распознавание сейчас недоступно — попробуй позже или заполни период вручную")
-					} else {
-						s.recognitions.fail(jobID, "не удалось распознать скриншоты — заполни период вручную")
-					}
-					return
+				break
+			}
+			seen[sum] = i + 1
+			reading, err := rec.Read(ctx, raw, titles)
+			// Rows come back even when the job was stopped during the
+			// follow-up count.
+			if err == nil || reading.Screen.ScreenType != "" {
+				ri.Reading, anyRead = &reading, true
+			}
+			switch {
+			case err == nil:
+			case errors.Is(err, vision.ErrBadImage):
+				ri.SkipNote = "не удалось декодировать изображение (HEIC и PDF не распознаются)"
+			case errors.Is(ctx.Err(), context.Canceled):
+				restNote = noteCancelled
+				failStatus, failMsg = "cancelled", "распознавание остановлено, ни один скриншот не прочитан"
+			default:
+				// The raw error is a developer diagnostic and can name the
+				// backend's own address; it belongs in the log, never in a
+				// field the client polls. Two rules meet here: user-facing
+				// text is Russian, and nothing about the deployment reaches
+				// a user.
+				log.Printf("recognition %s: screenshot %d: %v", jobID, i+1, err)
+				ri.SkipNote = noteUnreadable
+				failStatus, failMsg = "failed", "не удалось распознать скриншоты — заполни период вручную"
+				if errors.Is(err, vision.ErrUnavailable) || ctx.Err() != nil {
+					restNote = noteUnavailable
+					failMsg = "распознавание сейчас недоступно — попробуй позже или заполни период вручную"
 				}
+			}
+			if restNote != "" && ri.Reading == nil {
+				ri.SkipNote = restNote
 			}
 		}
 		images = append(images, ri)
 		s.recognitions.progress(jobID, i+1)
+	}
+	if !anyRead && failStatus != "" {
+		s.recognitions.fail(jobID, failStatus, failMsg)
+		return
 	}
 	draft := BuildDraft(images, catalog, aliases, bankName, otherBanks)
 	s.recognitions.finish(jobID, &draft)

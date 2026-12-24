@@ -21,7 +21,7 @@ export default function RecognitionChip() {
   if (location.pathname === "/periods/new" && params.get("job") === job.id) return null;
 
   const ready = job.state.rows != null;
-  const failed = !ready && (poll.isError || poll.data?.status === "failed");
+  const failed = !ready && (poll.isError || poll.data?.status === "failed" || poll.data?.status === "cancelled");
   const done = poll.data?.done ?? 0;
   const total = poll.data?.total ?? job.state.attachmentIDs.length;
 
@@ -49,8 +49,8 @@ export default function RecognitionChip() {
           )}
           <span className="truncate">{label}</span>
         </button>
-        {/* Only a settled job may be dismissed — cancelling a running one
-            here would leave it running on the server anyway. */}
+        {/* Only a settled job may be dismissed; a running one is stopped on
+            its own screen, where what it has read is shown. */}
         {(ready || failed) && (
           <button type="button" aria-label="убрать" className="px-1.5 text-[13px] text-tx4" onClick={() => clearJob(job.id)}>
             ✕

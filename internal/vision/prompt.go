@@ -9,12 +9,10 @@ import (
 // results. Bump on ANY change here, and re-run the evaluation before
 // shipping: recorded scores belong to one exact wording and stop being
 // true of another.
-// ⚠️ 2026-07-31 added subtitle/section and the duplicate-title rule. The
-// scores on file predate that wording and were never re-measured against
-// it.
-const PromptVersion = "2026-07-31"
+const PromptVersion = "2026-12-24"
 
-// rowPromptBase is bench.py ROW_PROMPT, verbatim.
+// rowPromptBase is bench.py ROW_PROMPT, except that an absent cap is an
+// empty string (see RowSchema).
 const rowPromptBase = `You are reading a screenshot from a Russian bank's mobile app — the screen where a user picks cashback categories for a period.
 
 Extract, as JSON:
@@ -29,7 +27,7 @@ Extract, as JSON:
 - rows — EVERY category row visible, top to bottom. Per row:
   - percent — the number ("7", "1.5")
   - title — the category name EXACTLY as printed, without the leading percentage
-  - cap — the number from a "Кешбэк до N ₽" chip. Omit if absent.
+  - cap — the number from a "Кешбэк до N ₽" chip. Empty string if absent.
   - state — "checked" if its checkbox/circle is ticked or filled, else "unchecked", else "unknown"
 
 Rules:
@@ -52,7 +50,7 @@ Also report, top-level:
 - has_footer_button — true if a footer confirm button («Выбрать», «Продолжить») is visible
 
 Also report, per row:
-- subtitle — the grey line printed under the title, verbatim ("За хранение остатков", "Оплата топлива и сопутствующих товаров"). Omit if absent.
+- subtitle — the grey line printed under the title, verbatim ("За хранение остатков", "Оплата топлива и сопутствующих товаров"). Empty string if absent.
 - section — the heading of the section this row belongs to, verbatim ("Уже действующая выгода", "Основные категории кешбэка"). Omit when the screen has no headings or none is visible. The heading itself is still NOT a row.
 
 The same title may legitimately appear TWICE under different headings — a bank lists a category both among the ones you may pick and among the benefits you already have, at different percentages. Report both rows; never merge or drop one.
@@ -64,7 +62,7 @@ const vocabularyHeader = `
 Known catalog titles for this bank:
 `
 
-const vocabularyFooter = `For each row whose category is one of the known titles above, also set catalog_match to that exact known title; omit catalog_match for rows not in the list. title itself must STAY verbatim as printed on screen.
+const vocabularyFooter = `For each row whose category is one of the known titles above, also set catalog_match to that exact known title; use an empty string for rows not in the list. title itself must STAY verbatim as printed on screen.
 `
 
 // RowPrompt builds the row-pass prompt, injecting the bank's known
@@ -103,10 +101,13 @@ Answer with the quoted source text and the number.`
 const noReason = "\n\nRespond with ONLY the JSON object. No reasoning, no explanation, " +
 	"no <think> tags, no prose before or after it."
 
-// RowSchema is the benchmarked ROW_SCHEMA plus the optional additions
-// above (absent from required, so constrained decoding is not forced to
-// emit them). additionalProperties:false is required by the hosted
-// backend's structured outputs and harmless for Ollama's grammar.
+// RowSchema is the benchmarked ROW_SCHEMA plus the additions above.
+// Constrained decoding writes a row's fields in this order, and a small
+// model that may skip cap skips it on rows that have both a subtitle and a
+// «Кешбэк до N ₽» chip. So cap comes right after subtitle, and both are
+// required, empty when absent; catalog_match too, or it is dropped in turn.
+// additionalProperties:false is required by the hosted backend's structured
+// outputs and harmless for Ollama's grammar.
 var RowSchema = json.RawMessage(`{
   "type": "object",
   "additionalProperties": false,
@@ -122,14 +123,14 @@ var RowSchema = json.RawMessage(`{
       "properties": {
         "percent": {"type": "string"},
         "title": {"type": "string"},
+        "subtitle": {"type": "string"},
         "cap": {"type": "string"},
         "state": {"type": "string", "enum": ["unchecked", "checked", "unknown"]},
-        "subtitle": {"type": "string"},
         "section": {"type": "string"},
         "catalog_match": {"type": "string"},
         "row_kind": {"type": "string", "enum": ["category", "slot_modifier", "mechanic", "section_header"]}
       },
-      "required": ["percent", "title", "state"]}}
+      "required": ["percent", "title", "subtitle", "cap", "state", "catalog_match"]}}
   },
   "required": ["screen_type", "bank", "rows"]
 }`)

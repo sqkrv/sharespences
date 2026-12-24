@@ -129,7 +129,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 
 	authSvc := &auth.Service{Q: q}
 	store := &attach.Store{Q: q, Dir: cfg.AttachmentsDir}
-	cbSvc := &cashback.Service{Q: q, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision, Now: cfg.Now}
+	cbSvc := &cashback.Service{Q: q, Pool: cfg.Pool, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision, Now: cfg.Now}
 	// The auth module owns the "user" table, so the moderation gate's role
 	// read crosses that seam as an injected function value too.
 	mccSvc := &mcc.Service{Q: q, RoleOf: authSvc.RoleOf}

@@ -149,6 +149,19 @@ func plausibleCap(raw, value string, percents []string) bool {
 	return err == nil && !v.LessThan(minPlausibleCap) && !shortenedCapRe.MatchString(raw) && !containsStr(percents, value)
 }
 
+// priceRe finds what a paid category costs, printed under its title.
+var priceRe = regexp.MustCompile(`(?i)^за[\s\x{a0}\x{202f}]+\d[\d\s\x{a0}\x{202f}]*₽`)
+
+// capIsPrice reports a row whose price the model repeated as its limit.
+func capIsPrice(r vision.Row) bool {
+	price, ok := parseExtractedNumber(priceRe.FindString(strings.TrimSpace(r.Subtitle)))
+	if !ok {
+		return false
+	}
+	c, ok := parseExtractedNumber(r.Cap)
+	return ok && c == price
+}
+
 // slotIsRemaining classifies the slot reading's grammar: «Выберите ещё 5
 // категорий» / «Select 4 more» state what REMAINS, so the effective total
 // adds the already-checked rows (spec §6; run-4 measured the model can
@@ -219,6 +232,9 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 	sawMenuOrSummary, sawHeaderOrFooter, sawSummary := false, false, false
 
 	addRow := func(imgIndex int, r vision.Row, kind string, preTicked bool) {
+		if capIsPrice(r) {
+			r.Cap = ""
+		}
 		if r.RowKind != "" && r.RowKind != "category" {
 			draft.Notes = append(draft.Notes, fmt.Sprintf("строка «%s» пропущена (%s — не категория)", r.Title, r.RowKind))
 			return

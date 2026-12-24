@@ -462,6 +462,43 @@ async function readMonth(id: number) {
   }
 }
 
+// Stores a finished job's draft for review.
+function captureDraft(id: string, d: RecognitionDraft) {
+  const state = loadJob(id);
+  if (state == null || state.rows != null) return; // discarded, or captured by the poll
+  saveJob(id, {
+    ...state,
+    rows: draftRows(d),
+    slots: d.slot_count ?? null,
+    meta: {
+      notes: d.notes ?? [],
+      periodTexts: d.period_texts ?? [],
+      slotCandidates: (d.slot_candidates ?? []).map((c) => ({ value: c.value, source_image: c.source_image })),
+      images: (d.images ?? []).map((im) => ({
+        screenType: im.screen_type ?? "",
+        skipped: im.skipped ?? false,
+        note: im.note ?? "",
+      })),
+    },
+  });
+}
+
+// Stops the job on the server and tells whether anything was read before
+// that: such a draft is kept for review. Forgetting the job here alone would
+// leave it running and the next one refused as busy.
+export async function stopJob(id: string): Promise<boolean> {
+  try {
+    const res = unwrap(await api.POST("/api/v1/cashback/recognitions/{id}/cancel", { params: { path: { id } } }));
+    if (res.draft) {
+      captureDraft(id, res.draft);
+      return true;
+    }
+  } catch (e) {
+    if (!isGone(e)) throw e; // it may still be running
+  }
+  return false;
+}
+
 // Poll a job until its draft is captured. Shared by the review screen and
 // the shell chip: identical query keys mean TanStack runs ONE poll no
 // matter how many of them are mounted, and whichever is alive captures
@@ -482,22 +519,7 @@ export function useRecognitionPoll(job: Recognition | null) {
 
   useEffect(() => {
     if (job == null || captured || poll.data?.status !== "done" || !poll.data.draft) return;
-    const d = poll.data.draft;
-    saveJob(job.id, {
-      ...job.state,
-      rows: draftRows(d),
-      slots: d.slot_count ?? null,
-      meta: {
-        notes: d.notes ?? [],
-        periodTexts: d.period_texts ?? [],
-        slotCandidates: (d.slot_candidates ?? []).map((c) => ({ value: c.value, source_image: c.source_image })),
-        images: (d.images ?? []).map((im) => ({
-          screenType: im.screen_type ?? "",
-          skipped: im.skipped ?? false,
-          note: im.note ?? "",
-        })),
-      },
-    });
+    captureDraft(job.id, poll.data.draft);
   }, [poll.data, job, captured]);
 
   return poll;

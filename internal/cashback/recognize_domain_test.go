@@ -514,3 +514,27 @@ func TestBuildDraftImplausibleCap(t *testing.T) {
 		}
 	}
 }
+
+// A paid category shows its price where others show nothing, and the model
+// may repeat it as the limit.
+func TestBuildDraftDropsPriceReadAsCap(t *testing.T) {
+	d := BuildDraft([]RecognizedImage{{Reading: &vision.Reading{Screen: vision.Screen{ScreenType: "menu", Rows: []vision.Row{
+		{Percent: "7", Title: "АЗС", Subtitle: "За 299 ₽", Cap: "299"},
+		{Percent: "5", Title: "Техника", Subtitle: "За 1 199 ₽", Cap: "Кешбэк до 3 000 ₽"},
+		{Percent: "5", Title: "Такси", Subtitle: "За\u00a01\u202f199\u00a0₽", Cap: "1 199"},
+		{Percent: "1.5", Title: "Все остальные покупки", Subtitle: "За активы от 2 млн. ₽", Cap: "2000"},
+	}}}}}, nil, nil, "", nil)
+	want := []string{"", "3000", "", "2000"}
+	for i, r := range d.Rows {
+		got := ""
+		if r.CapValue != nil {
+			got = *r.CapValue
+		}
+		if got != want[i] {
+			t.Errorf("%s: cap = %q, want %q", r.RawTitle, got, want[i])
+		}
+	}
+	if d.Rows[0].RawCap != "" {
+		t.Errorf("raw cap = %q, want the price gone", d.Rows[0].RawCap)
+	}
+}
