@@ -1098,7 +1098,9 @@ export default function Perk() {
                   <button
                     type="button"
                     className="flex-none text-[11px] font-bold text-warn"
-                    onClick={() => delEvent.mutate(row.e.id)}
+                    onClick={() =>
+                      confirm(`Удалить запись «${KIND_LABEL[row.e.kind]}» от ${fmtDate(row.e.event_date)}?`) && delEvent.mutate(row.e.id)
+                    }
                   >
                     ✕
                   </button>
@@ -1126,7 +1128,7 @@ export default function Perk() {
                     <button
                       type="button"
                       className="flex-none text-[11px] font-bold text-warn"
-                      onClick={() => delSnapshot.mutate(row.s.id)}
+                      onClick={() => confirm(`Удалить сверку от ${fmtDate(row.s.observed_on)}?`) && delSnapshot.mutate(row.s.id)}
                     >
                       ✕
                     </button>
