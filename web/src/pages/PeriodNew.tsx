@@ -283,7 +283,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
         <Card className="p-4" data-sid="CB-02.b">
           <p className="text-sm font-semibold">Черновик не найден</p>
           <p className="mt-1 text-[12px] font-medium text-tx3">
-            Задание отменено или ему больше суток. Начни заново — скриншоты придётся выбрать ещё раз.
+            Он уже сохранён, отменён или старше суток. Чтобы начать заново, скриншоты придётся выбрать ещё раз.
           </p>
           <Btn variant="soft" className="mt-3 w-full" onClick={backToForm}>
             К форме периода
@@ -416,7 +416,6 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
       discard={discard}
       client={(clients.data ?? []).find((c) => String(c.id) === state.clientID)}
       onCommitted={(periodID) => {
-        clearJob(jobID);
         qc.invalidateQueries({ queryKey: ["overview"] });
         qc.invalidateQueries({ queryKey: ["periods"] });
         qc.invalidateQueries({ queryKey: ["period", periodID] });
@@ -497,7 +496,7 @@ function RecognizeReview({
   const tierMap = useTierMap();
   const tierSlots = client?.program_tier_id != null ? (tierMap.data?.get(client.program_tier_id)?.tier.max_categories ?? null) : null;
   const commit = useMutation({
-    mutationFn: () => commitDraft(jobID, state, tierSlots),
+    mutationFn: () => commitDraft(jobID, tierSlots),
     onSuccess: onCommitted,
   });
 
