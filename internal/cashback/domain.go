@@ -93,15 +93,16 @@ func PartnerStatus(now time.Time, validFrom, validTo, endedAt *time.Time) string
 	}
 }
 
-// offerDate is the day a month view judges партнёрки by. The view names a
+// offerWindow is the span a month view judges партнёрки by. The view names a
 // month by some date inside it, which is enough for menus — they cover whole
-// months — while an offer starts and ends on any day: in the current month
-// only today tells what works.
-func offerDate(viewed, now time.Time) time.Time {
+// months — while an offer starts and ends on any day. In the current month
+// only today tells what works; any other month lists whatever runs in it.
+func offerWindow(viewed, now time.Time) DateRange {
 	if viewed.Year() == now.Year() && viewed.Month() == now.Month() {
-		return now
+		return DateRange{Start: dateOnly(now), End: dateOnly(now)}
 	}
-	return viewed
+	first := Date(viewed.Year(), viewed.Month(), 1)
+	return DateRange{Start: first, End: first.AddDate(0, 1, -1)}
 }
 
 // PartnerPeriod turns the nullable validity bounds into the inclusive
@@ -183,8 +184,6 @@ func dateOnly(t time.Time) time.Time {
 // yesterday lasts until 03:00. A fixed offset, because the
 // image need not carry a zone database and Moscow has no daylight saving.
 var moscow = time.FixedZone("MSK", 3*60*60)
-
-func localNow() time.Time { return time.Now().In(moscow) }
 
 // Valid reports whether Start ≤ End.
 func (r DateRange) Valid() bool {

@@ -1199,7 +1199,7 @@ func TestMoscowDateOpensTheMonth(t *testing.T) {
 	if january.Contains(at) || !january.Contains(at.In(moscow)) {
 		t.Fatalf("UTC %v, Moscow %v — want only the latter in January", january.Contains(at), january.Contains(at.In(moscow)))
 	}
-	if _, offset := localNow().Zone(); offset != 3*60*60 {
-		t.Fatalf("localNow offset = %d, want Moscow's", offset)
+	if _, offset := (&Service{}).today().Zone(); offset != 3*60*60 {
+		t.Fatalf("today's offset = %d, want Moscow's", offset)
 	}
 }

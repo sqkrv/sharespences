@@ -187,7 +187,7 @@ func (s *Service) friendEntriesByCategory(ctx context.Context, viewerID uuid.UUI
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	window := FriendShareWindow(localNow())
+	window := FriendShareWindow(s.today())
 	owner := make(map[int64]*SharedFriend)
 	for i := range friends {
 		for _, id := range friends[i].BankClientIDs {
@@ -257,7 +257,7 @@ func (s *Service) friendAvailableByCategory(ctx context.Context, viewerID uuid.U
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	window := FriendShareWindow(localNow())
+	window := FriendShareWindow(s.today())
 	owner := make(map[int64]*SharedFriend)
 	for i := range friends {
 		for _, id := range friends[i].BankClientIDs {

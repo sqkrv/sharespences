@@ -68,7 +68,18 @@ type Service struct {
 	// their own, over the same seam. Nil = none are known to.
 	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
 
+	// Now is the clock; nil = the system's.
+	Now func() time.Time
+
 	recognitions recognitionStore
+}
+
+// today is the current moment on Moscow's calendar.
+func (s *Service) today() time.Time {
+	if s.Now != nil {
+		return s.Now().In(moscow)
+	}
+	return time.Now().In(moscow)
 }
 
 // MembershipRow is one bank catalog row holding an MCC — the value shape the
@@ -1480,7 +1491,8 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	if err != nil {
 		return OverviewResult{}, err
 	}
-	partnerDate := offerDate(onDate, localNow())
+	today := s.today()
+	window := offerWindow(onDate, today)
 	partnerByID := make(map[int64]db.ListPartnerOffersForUserRow, len(partners))
 	var partnerEntries []LookupEntry
 	for _, p := range partners {
@@ -1488,14 +1500,17 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			continue
 		}
 		partnerByID[p.ID] = p
-		partnerEntries = append(partnerEntries, partnerEntryOf(p))
+		if e, ok := partnerEntryIn(p, window); ok {
+			partnerEntries = append(partnerEntries, e)
+		}
 	}
-	for _, e := range RankActiveSelections(partnerDate, partnerEntries).Ranked {
+	for _, e := range RankActiveSelections(window.Start, partnerEntries).Ranked {
 		p := partnerByID[e.PartnerID]
+		e.Period = PartnerPeriod(p.ValidFrom, p.ValidTo)
 		res.Partners = append(res.Partners, OverviewPartnerRow{
 			Entry:   e,
 			ValidTo: p.ValidTo,
-			Status:  PartnerStatus(partnerDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+			Status:  PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
 		})
 	}
 
@@ -1580,7 +1595,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			// The mark is about today, not about the month being viewed: a
 			// user browsing July must still see that September is open and
 			// empty (owner 2026-08-27).
-			oc.Pending = PendingMenu(localNow(), PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
+			oc.Pending = PendingMenu(today, PeriodType(program.PeriodType), program.SelectionOpensDay, fillByClient[client.ID])
 		}
 		// Invariant 4 guarantees at most one period per client covers a date.
 		for _, p := range periods {
@@ -1623,7 +1638,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			chip := OverviewPartnerChip{
 				ID: p.ID, MerchantTitle: p.MerchantTitle, Percent: p.Percent,
 				CurrencyKind: CurrencyUnknown, ValidTo: p.ValidTo,
-				Status: PartnerStatus(partnerDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+				Status: PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
 			}
 			if p.CurrencyKind.Valid {
 				chip.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)
@@ -1691,6 +1706,16 @@ func alivePartner(p db.ListPartnerOffersForUserRow) bool {
 	return p.EndedAt == nil
 }
 
+// partnerEntryIn is partnerEntryOf for a view of window: the entry's period
+// becomes the window itself, so that ranking on any day of it keeps an offer
+// that runs on only some of its days. ok is false when it runs on none.
+func partnerEntryIn(p db.ListPartnerOffersForUserRow, window DateRange) (e LookupEntry, ok bool) {
+	e = partnerEntryOf(p)
+	ok = e.Period.Overlaps(window)
+	e.Period = window
+	return e, ok
+}
+
 func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug string, onDate time.Time) (LookupResultView, error) {
 	cat, err := s.Q.GetCanonicalCategoryBySlug(ctx, categorySlug)
 	if err != nil {
@@ -1720,13 +1745,28 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 	if err != nil {
 		return LookupResultView{}, err
 	}
+	// A date in the current month is taken as that day; another month is
+	// answered whole, as its feed is.
+	window := DateRange{Start: dateOnly(onDate), End: dateOnly(onDate)}
+	if today := s.today(); onDate.Year() != today.Year() || onDate.Month() != today.Month() {
+		window = offerWindow(onDate, today)
+	}
+	partnerPeriods := make(map[int64]DateRange)
 	for _, p := range partners {
 		if !alivePartner(p) || p.CanonicalCategoryID == nil || *p.CanonicalCategoryID != cat.ID {
 			continue
 		}
-		entries = append(entries, partnerEntryOf(p))
+		if e, ok := partnerEntryIn(p, window); ok {
+			partnerPeriods[p.ID] = PartnerPeriod(p.ValidFrom, p.ValidTo)
+			entries = append(entries, e)
+		}
 	}
 	ranked := RankActiveSelections(onDate, entries)
+	for i, e := range ranked.Ranked {
+		if period, ok := partnerPeriods[e.PartnerID]; ok {
+			ranked.Ranked[i].Period = period
+		}
+	}
 
 	// S3b «Можно выбрать»: menu rows of this category sitting in an active
 	// period WITHOUT a selection. regular+super only (special never ranks);
@@ -1789,10 +1829,7 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 		if !alivePartner(p) || p.CanonicalCategoryID != nil {
 			continue
 		}
-		if p.ValidFrom != nil && dateOnly(onDate).Before(dateOnly(*p.ValidFrom)) {
-			continue
-		}
-		if p.ValidTo != nil && dateOnly(onDate).After(dateOnly(*p.ValidTo)) {
+		if !PartnerPeriod(p.ValidFrom, p.ValidTo).Overlaps(window) {
 			continue
 		}
 		hay := NormalizeTitle(p.MerchantTitle)
@@ -2006,7 +2043,7 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 		return board, err
 	}
 	if len(rows) > 0 {
-		window := FriendShareWindow(localNow())
+		window := FriendShareWindow(s.today())
 		owner := make(map[int64]*SharedFriend)
 		for i := range friends {
 			for _, id := range friends[i].BankClientIDs {
