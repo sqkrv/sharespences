@@ -505,7 +505,7 @@ export default function Overview() {
   if (clientsQ.data == null) return <ErrMsg error={clientsQ.error} />;
   const data = overview.data;
   const categories = data.categories ?? [];
-  const singles = data.single_bank ?? [];
+  const singles = data.bank_rows ?? [];
   const roster = clientsQ.data ?? [];
 
   // Clients whose viewed month has no entered menu — the 5b card. Quarter

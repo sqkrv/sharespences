@@ -251,7 +251,12 @@ func TestCustomCategoryE2E(t *testing.T) {
 		} `json:"available_rows"`
 	}
 	type overviewJSON struct {
-		SingleBank []singleJSON `json:"single_bank"`
+		SingleBank []singleJSON `json:"bank_rows"`
+		// The flat list an app from before bank_rows still reads.
+		Flat []struct {
+			RawTitle string  `json:"raw_title"`
+			Percent  *string `json:"percent"`
+		} `json:"single_bank"`
 	}
 	// `omitempty` means an absent list leaves the previous decode's value in
 	// place, so every read below gets a fresh struct.
@@ -259,11 +264,11 @@ func TestCustomCategoryE2E(t *testing.T) {
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &ov, http.StatusOK)
 	// Before this, an unpicked row with no canonical was in no feed list at
 	// all: the «можно выбрать» path keys by canonical category, so a row
-	// without one fell through it and through single_bank alike.
+	// without one fell through it and through bank_rows alike.
 	if len(ov.SingleBank) != 1 || ov.SingleBank[0].Title != "Кофейни" || len(ov.SingleBank[0].Ranked) != 0 ||
 		len(ov.SingleBank[0].AvailableRows) != 1 || ov.SingleBank[0].AvailableRows[0].OfferID != offer.ID ||
 		ov.SingleBank[0].AvailableRows[0].Verdict != "free" {
-		t.Fatalf("single_bank = %+v, want the unpicked Кофейни row and nothing selected", ov.SingleBank)
+		t.Fatalf("bank_rows = %+v, want the unpicked Кофейни row and nothing selected", ov.SingleBank)
 	}
 	owner.must("POST", "/api/v1/cashback/selections", map[string]any{
 		"category_offer_id": offer.ID, "selected_at": "2026-07-05T12:00:00Z",
@@ -272,7 +277,10 @@ func TestCustomCategoryE2E(t *testing.T) {
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &picked, http.StatusOK)
 	if len(picked.SingleBank) != 1 || picked.SingleBank[0].Title != "Кофейни" ||
 		len(picked.SingleBank[0].Ranked) != 1 || len(picked.SingleBank[0].AvailableRows) != 0 {
-		t.Fatalf("single_bank after picking = %+v, want one selected Кофейни row", picked.SingleBank)
+		t.Fatalf("bank_rows after picking = %+v, want one selected Кофейни row", picked.SingleBank)
+	}
+	if len(ov.Flat) != 0 || len(picked.Flat) != 1 || picked.Flat[0].RawTitle != "Кофейни" || picked.Flat[0].Percent == nil {
+		t.Fatalf("flat single_bank = %+v then %+v, want only the selected row", ov.Flat, picked.Flat)
 	}
 
 	// --- one category, two держателя: one row, both inside it ---
@@ -300,7 +308,7 @@ func TestCustomCategoryE2E(t *testing.T) {
 	var grouped overviewJSON
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &grouped, http.StatusOK)
 	if len(grouped.SingleBank) != 1 || len(grouped.SingleBank[0].Ranked) != 2 {
-		t.Fatalf("single_bank = %+v, want one row holding both держателя", grouped.SingleBank)
+		t.Fatalf("bank_rows = %+v, want one row holding both держателя", grouped.SingleBank)
 	}
 	// The headline is the better rate, and the members carry their own
 	// держатель — the row answers «чем платить» before it is expanded.
@@ -316,7 +324,7 @@ func TestCustomCategoryE2E(t *testing.T) {
 	var renamed overviewJSON
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &renamed, http.StatusOK)
 	if len(renamed.SingleBank) != 1 || renamed.SingleBank[0].Title != "Кофе с собой" || len(renamed.SingleBank[0].Ranked) != 2 {
-		t.Fatalf("after rename single_bank = %+v, want one «Кофе с собой» row with both rows", renamed.SingleBank)
+		t.Fatalf("after rename bank_rows = %+v, want one «Кофе с собой» row with both rows", renamed.SingleBank)
 	}
 
 	// --- remapping: recorded menus follow the row, both ways ---
@@ -355,7 +363,7 @@ func TestCustomCategoryE2E(t *testing.T) {
 	var mapped overviewJSON
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &mapped, http.StatusOK)
 	if len(mapped.SingleBank) != 0 {
-		t.Fatalf("single_bank after the remap = %+v, want it empty", mapped.SingleBank)
+		t.Fatalf("bank_rows after the remap = %+v, want it empty", mapped.SingleBank)
 	}
 	// A menu row mapped by hand to something else is not the row's copy.
 	var otherCanonical int64

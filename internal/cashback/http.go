@@ -1270,7 +1270,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Date              string                `json:"date"`
 			Categories        []OverviewCategoryDTO `json:"categories"`
 			Base              *OverviewBaseDTO      `json:"base,omitempty"`
-			SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+			BankRows          []OverviewSingleDTO   `json:"bank_rows,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+			SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" deprecated:"true" doc:"the selected bank_rows as a flat list, for clients that predate bank_rows"`
 			Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
 			Clients           []OverviewClientDTO   `json:"clients"`
 			SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
@@ -1292,7 +1293,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 				Date              string                `json:"date"`
 				Categories        []OverviewCategoryDTO `json:"categories"`
 				Base              *OverviewBaseDTO      `json:"base,omitempty"`
-				SingleBank        []OverviewSingleDTO   `json:"single_bank,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+				BankRows          []OverviewSingleDTO   `json:"bank_rows,omitempty" doc:"the bank's own rows: categories no canonical groups, merged per bank across держатели"`
+				SingleBank        []LookupEntryDTO      `json:"single_bank,omitempty" deprecated:"true" doc:"the selected bank_rows as a flat list, for clients that predate bank_rows"`
 				Partners          []PartnerFeedDTO      `json:"partners,omitempty" doc:"alive партнёрки active on the date, ranked by the category-row key — interleave, points never above rubles"`
 				Clients           []OverviewClientDTO   `json:"clients"`
 				SelectionOpensDay *int32                `json:"selection_opens_day,omitempty"`
@@ -1321,11 +1323,12 @@ func RegisterHTTP(api huma.API, s *Service) {
 			row := OverviewSingleDTO{Title: g.Title, Emoji: g.Emoji, BankName: g.BankName}
 			for _, e := range g.Ranked {
 				row.Ranked = append(row.Ranked, lookupEntryDTO(e))
+				out.Body.SingleBank = append(out.Body.SingleBank, lookupEntryDTO(e))
 			}
 			for _, a := range g.AvailableRows {
 				row.AvailableRows = append(row.AvailableRows, availableEntryDTO(a))
 			}
-			out.Body.SingleBank = append(out.Body.SingleBank, row)
+			out.Body.BankRows = append(out.Body.BankRows, row)
 		}
 		for _, p := range res.Partners {
 			out.Body.Partners = append(out.Body.Partners, PartnerFeedDTO{

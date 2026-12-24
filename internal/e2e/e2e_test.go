@@ -755,12 +755,12 @@ func TestCashbackE2E(t *testing.T) {
 			Ranked   []struct {
 				Percent *string `json:"percent"`
 			} `json:"ranked"`
-		} `json:"single_bank"`
+		} `json:"bank_rows"`
 		SelectionOpensDay *int32 `json:"selection_opens_day"`
 	}
 	owner.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &overview, http.StatusOK)
 	// Транспорт is selected but unmapped → invisible here, like in lookup
-	// (it reappears in single_bank once selected canonical-less rows exist —
+	// (it reappears in bank_rows once selected canonical-less rows exist —
 	// covered below). «Рестораны» (Альфа-Банк) was entered but never
 	// selected — and with Альфа-Банк 4/4 it can no longer be picked (no bank
 	// lets a pick be removed mid-period), so it is not served at all
@@ -833,7 +833,7 @@ func TestCashbackE2E(t *testing.T) {
 	if len(overview.SingleBank) != 2 || overview.SingleBank[0].Title != "Альфа-Тревел" ||
 		overview.SingleBank[0].BankName != "Альфа-Банк" || len(overview.SingleBank[0].Ranked) != 1 ||
 		overview.SingleBank[1].BankName != "Ozon Банк" {
-		t.Fatalf("overview single_bank = %+v, want Альфа-Тревел then the Озон row", overview.SingleBank)
+		t.Fatalf("overview bank_rows = %+v, want Альфа-Тревел then the Озон row", overview.SingleBank)
 	}
 	if len(overview.Clients) != 3 {
 		t.Fatalf("overview clients = %d, want 3", len(overview.Clients))

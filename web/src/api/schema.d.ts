@@ -1711,6 +1711,8 @@ export interface components {
              * @example https://example.com/schemas/Cashback-overviewResponse.json
              */
             readonly $schema?: string;
+            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
+            bank_rows?: components["schemas"]["OverviewSingleDTO"][] | null;
             base?: components["schemas"]["OverviewBaseDTO"];
             categories: components["schemas"]["OverviewCategoryDTO"][] | null;
             clients: components["schemas"]["OverviewClientDTO"][] | null;
@@ -1719,8 +1721,11 @@ export interface components {
             partners?: components["schemas"]["PartnerFeedDTO"][] | null;
             /** Format: int32 */
             selection_opens_day?: number;
-            /** @description the bank's own rows: categories no canonical groups, merged per bank across держатели */
-            single_bank?: components["schemas"]["OverviewSingleDTO"][] | null;
+            /**
+             * @deprecated
+             * @description the selected bank_rows as a flat list, for clients that predate bank_rows
+             */
+            single_bank?: components["schemas"]["LookupEntryDTO"][] | null;
         };
         "Cashback-partner-offer-attachRequest": {
             /**
