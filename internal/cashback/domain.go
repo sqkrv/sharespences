@@ -93,6 +93,17 @@ func PartnerStatus(now time.Time, validFrom, validTo, endedAt *time.Time) string
 	}
 }
 
+// offerDate is the day a month view judges партнёрки by. The view names a
+// month by some date inside it, which is enough for menus — they cover whole
+// months — while an offer starts and ends on any day: in the current month
+// only today tells what works.
+func offerDate(viewed, now time.Time) time.Time {
+	if viewed.Year() == now.Year() && viewed.Month() == now.Month() {
+		return now
+	}
+	return viewed
+}
+
 // PartnerPeriod turns the nullable validity bounds into the inclusive
 // DateRange the rankers filter on; an open bound extends to the calendar's
 // edge so «бессрочно» offers stay active on any lookup date.

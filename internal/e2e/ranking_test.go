@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
@@ -234,6 +235,32 @@ func TestRankingE2E(t *testing.T) {
 		w.must("GET", "/api/v1/cashback/mcc-board?code=5411&date=2026-07-15", nil, &board, http.StatusOK)
 		if len(board.Available) != 1 || !slices.ContainsFunc(board.Base, func(r rankedJSON) bool { return r.BankName == "Альфа-Банк" }) {
 			t.Fatalf("5411: available %v, base %v — want the 5%% that already pays beside the pickable 7%%", board.Available, board.Base)
+		}
+	})
+
+	t.Run("the current month's feed lists the offers that work today", func(t *testing.T) {
+		w := newWallet(t, base, "partnerdates")
+		w.month("Альфа-Банк")
+		// The feed asks for a month by its 15th, whatever today is.
+		today := time.Now().In(time.FixedZone("MSK", 3*60*60))
+		sample := today.Format("2006-01") + "-15"
+		day := func(offset int) string { return today.AddDate(0, 0, offset).Format("2006-01-02") }
+		for title, dates := range map[string][2]string{
+			"Кончилось": {day(-60), day(-1)},
+			"Действует": {day(0), day(60)},
+			"Впереди":   {day(1), day(60)},
+		} {
+			w.must("POST", "/api/v1/cashback/partner-offers", map[string]any{
+				"bank_id": w.banks["Альфа-Банк"], "merchant_title": title, "percent": "10",
+				"currency_kind": "rub", "valid_from": dates[0], "valid_to": dates[1],
+			}, nil, http.StatusCreated)
+		}
+		var ov struct {
+			Partners []rankedJSON `json:"partners"`
+		}
+		w.must("GET", "/api/v1/cashback/overview?date="+sample, nil, &ov, http.StatusOK)
+		if len(ov.Partners) != 1 || ov.Partners[0].RawTitle != "Действует" {
+			t.Fatalf("partners = %v, want only the one valid today", ov.Partners)
 		}
 	})
 }

@@ -1480,6 +1480,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	if err != nil {
 		return OverviewResult{}, err
 	}
+	partnerDate := offerDate(onDate, localNow())
 	partnerByID := make(map[int64]db.ListPartnerOffersForUserRow, len(partners))
 	var partnerEntries []LookupEntry
 	for _, p := range partners {
@@ -1489,12 +1490,12 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 		partnerByID[p.ID] = p
 		partnerEntries = append(partnerEntries, partnerEntryOf(p))
 	}
-	for _, e := range RankActiveSelections(onDate, partnerEntries).Ranked {
+	for _, e := range RankActiveSelections(partnerDate, partnerEntries).Ranked {
 		p := partnerByID[e.PartnerID]
 		res.Partners = append(res.Partners, OverviewPartnerRow{
 			Entry:   e,
 			ValidTo: p.ValidTo,
-			Status:  PartnerStatus(onDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+			Status:  PartnerStatus(partnerDate, p.ValidFrom, p.ValidTo, p.EndedAt),
 		})
 	}
 
@@ -1622,7 +1623,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			chip := OverviewPartnerChip{
 				ID: p.ID, MerchantTitle: p.MerchantTitle, Percent: p.Percent,
 				CurrencyKind: CurrencyUnknown, ValidTo: p.ValidTo,
-				Status: PartnerStatus(onDate, p.ValidFrom, p.ValidTo, p.EndedAt),
+				Status: PartnerStatus(partnerDate, p.ValidFrom, p.ValidTo, p.EndedAt),
 			}
 			if p.CurrencyKind.Valid {
 				chip.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)
