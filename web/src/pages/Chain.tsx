@@ -8,7 +8,7 @@ import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
 import { PointRow } from "../components/Shops";
 import { pushRecent } from "../recent";
-import { Leaderboard } from "./Pos";
+import { Leaderboard, PayHeading } from "./Pos";
 
 // CB-15 «Сеть» — where a chain's search row leads. Same order as CB-11: what
 // to pay with first, then the codes, then what is known about the shop. A
@@ -65,21 +65,18 @@ function CodeRow({ c }: { c: ChainCode }) {
 // nothing else on the screen.
 function PlaceSwitch({ places, place, onPick }: { places: Place[]; place: Place; onPick: (p: Place) => void }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить</p>
-      <div className="flex rounded-[10px] border border-brd2 bg-srf2 p-0.5" data-sid="CB-15.b">
-        {places.map((p) => (
-          <button
-            key={p}
-            type="button"
-            aria-pressed={p === place}
-            onClick={() => onPick(p)}
-            className={`rounded-lg px-2.5 py-1.5 text-[11.5px] transition ${p === place ? "bg-acc/20 font-bold text-accl" : "font-semibold text-tx3"}`}
-          >
-            {chainPlaceRu(p)}
-          </button>
-        ))}
-      </div>
+    <div className="flex rounded-[10px] border border-brd2 bg-srf2 p-0.5" data-sid="CB-15.b">
+      {places.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={p === place}
+          onClick={() => onPick(p)}
+          className={`rounded-lg px-2.5 py-1.5 text-[11.5px] transition ${p === place ? "bg-acc/20 font-bold text-accl" : "font-semibold text-tx3"}`}
+        >
+          {chainPlaceRu(p)}
+        </button>
+      ))}
     </div>
   );
 }
@@ -124,7 +121,7 @@ function AboutChain({ chain }: { chain: Schemas["ChainDTO"] }) {
   );
 }
 
-function ChainPoints({ chain }: { chain: Schemas["ChainDTO"] }) {
+function ChainPoints({ chain, withFriends }: { chain: Schemas["ChainDTO"]; withFriends: boolean }) {
   const [query, setQuery] = useKeptState<string>("q", "");
   const [q, setQ] = useState(query);
   useEffect(() => {
@@ -148,7 +145,6 @@ function ChainPoints({ chain }: { chain: Schemas["ChainDTO"] }) {
   const rows = (points.data?.pages ?? []).flatMap((p) => p?.items ?? []);
   const total = points.data?.pages[0]?.total ?? 0;
   const codes = [...new Set(rows.map((m) => m.mcc))].sort();
-  const withFriends = initWithFriends();
   const cards = useQuery({
     queryKey: ["shop-cards", [], codes, withFriends],
     enabled: codes.length > 0,
@@ -203,8 +199,10 @@ export default function Chain() {
     retry: false,
     queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}", { params: { path: { id } } })),
   });
+  const [withFriends, setWithFriends] = useState(initWithFriends);
   const places = (chain.data?.places ?? []) as Place[];
   const place = picked || places[0];
+  const placeSwitch = places.length > 0 && <PlaceSwitch places={places} place={place} onPick={setPicked} />;
   const board = useQuery({
     queryKey: ["chain-board", id, place],
     enabled: chain.data != null,
@@ -240,18 +238,18 @@ export default function Chain() {
       {chain.data && (
         <>
           <div className="space-y-2.5">
-            {places.length > 0 && <PlaceSwitch places={places} place={place} onPick={setPicked} />}
+            {!board.data && placeSwitch && <PayHeading>{placeSwitch}</PayHeading>}
             {board.isPending && <Spinner />}
             {board.isError && <ErrMsg error={board.error} />}
             {board.data && (
               <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
-                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" titled={places.length === 0} />
+                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
               </div>
             )}
           </div>
           {(chain.data.codes ?? []).length > 0 && <ChainCodes codes={chain.data.codes ?? []} />}
           <AboutChain chain={chain.data} />
-          {chain.data.points > 0 && <ChainPoints chain={chain.data} />}
+          {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} />}
         </>
       )}
     </>

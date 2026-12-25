@@ -328,12 +328,35 @@ type BoardRow =
   | { key: string; kind: "avail"; percent?: string | null; a: BoardAvailable }
   | { key: string; kind: "partner"; percent?: string | null; m: LookupEntry };
 
+// The list's heading and, on its right, the switches that change this list.
+export function PayHeading({ ranked, children }: { ranked?: boolean; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить{ranked && " — по убыванию"}</p>
+      <div className="ml-auto flex items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
 // The «Чем платить — по убыванию» leaderboard (12a): selected rows, the
 // name-matched партнёрки and the still-pickable «свободный слот» rows in one
 // list, nominal percent descending. The winner is the top row — bank-color
 // stripe and a bigger rate, no hero plaque.
-// `titled` = false where the caller heads the list itself (CB-15 with places).
-export function Leaderboard({ board, matches, sid, titled = true }: { board: MccBoard; matches: LookupEntry[]; sid?: string; titled?: boolean }) {
+// `control` is what else narrows the list (CB-15's places); it sits in the
+// heading, next to the friends' switch.
+export function Leaderboard({
+  board,
+  matches,
+  sid,
+  control,
+  onFriends,
+}: {
+  board: MccBoard;
+  matches: LookupEntry[];
+  sid?: string;
+  control?: React.ReactNode;
+  onFriends?: (on: boolean) => void;
+}) {
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
   const banks = useBanks();
@@ -354,13 +377,35 @@ export function Leaderboard({ board, matches, sid, titled = true }: { board: Mcc
   const blocked = board.blocked ?? [];
   const friendAvailable = withFriends ? (board.friend_available ?? []) : [];
 
+  const friends = hasFriends && (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={withFriends}
+      aria-label="Карты друзей в подборе"
+      data-sid="CB-11.d"
+      onClick={() => {
+        localStorage.setItem(FRIENDS_KEY, withFriends ? "off" : "on");
+        setWithFriends(!withFriends);
+        onFriends?.(!withFriends);
+      }}
+      className={`flex items-center gap-1.5 py-1.5 text-[11.5px] transition ${withFriends ? "font-bold text-accl" : "font-semibold text-tx3"}`}
+    >
+      друзья
+      <span className={`h-4 w-7 flex-none rounded-full p-0.5 transition ${withFriends ? "bg-acc" : "bg-inset"}`}>
+        <span className={`block h-3 w-3 rounded-full bg-white transition ${withFriends ? "translate-x-3" : ""}`} />
+      </span>
+    </button>
+  );
+  const heading = <PayHeading ranked={rows.length > 0 && !control}>{friends}{control}</PayHeading>;
+
   // friendAvailable belongs in this guard: it is served independently of the
   // viewer's own rows, so «your banks say nothing, a friend could pick it» is
   // precisely the state that used to render as an empty board.
   if (rows.length === 0 && base.length === 0 && blocked.length === 0 && friendAvailable.length === 0) {
     return (
       <div className="space-y-1.5">
-        {titled && <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить</p>}
+        {heading}
         <Card className="space-y-1.5 p-4 text-center">
           <p className="text-sm font-semibold text-tx2">Подходящей карты нет</p>
           <p className="text-[10.5px] font-medium text-tx4">
@@ -373,31 +418,9 @@ export function Leaderboard({ board, matches, sid, titled = true }: { board: Mcc
 
   return (
     <>
-      {hasFriends && (
-        <button
-          type="button"
-          data-sid="CB-11.d"
-          onClick={() => {
-            localStorage.setItem(FRIENDS_KEY, withFriends ? "off" : "on");
-            setWithFriends(!withFriends);
-          }}
-          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[12px] font-semibold transition ${
-            withFriends ? "border-acc/40 bg-acc/10 text-accl" : "border-brd2 bg-srf2 text-tx3"
-          }`}
-        >
-          Карты друзей в подборе
-          <span className={`h-5 w-9 flex-none rounded-full p-0.5 transition ${withFriends ? "bg-acc" : "bg-inset"}`}>
-            <span className={`block h-4 w-4 rounded-full bg-white transition ${withFriends ? "translate-x-4" : ""}`} />
-          </span>
-        </button>
-      )}
-
-      {/* The label belongs to the list — with nothing rankable it used to
-          head an empty div, which now reads as a section that lost its
-          rows above «В меню, но не выбрано». */}
-      {titled && rows.length > 0 && (
-        <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить — по убыванию</p>
-      )}
+      {/* The heading belongs to the list — with nothing rankable it would head
+          an empty div; it stays for the controls it carries. */}
+      {(rows.length > 0 || control || friends) && heading}
       <div className="space-y-1.5" data-sid={sid}>
         {rows.map((row, i) => {
           const lead = i === 0;
@@ -469,7 +492,7 @@ export function Leaderboard({ board, matches, sid, titled = true }: { board: Mcc
               <BankBadge name={e.bank_name} size={26} />
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-bold">
-                  {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}
+                  {e.bank_name} {e.friend_name && <Chip tone="friend">{e.friend_name}</Chip>} {e.holder_label && <Chip>{e.holder_label}</Chip>}
                 </p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                   <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
@@ -480,7 +503,6 @@ export function Leaderboard({ board, matches, sid, titled = true }: { board: Mcc
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
                   {capShort(e) && <Chip>{capShort(e)}</Chip>}
                   <CodesChip codes={e.codes} />
-                  {e.friend_name && <Chip tone="friend">{e.friend_name}</Chip>}
                   {e.currency_kind === "points" && <span className="text-tx4">{currencyWord(e.currency_kind, e.points_label)}</span>}
                 </p>
               </div>
