@@ -82,15 +82,6 @@ export function currencyBadge(kind?: string, pointsLabel?: string): string {
   return "?";
 }
 
-// Long form of the same fact, for the best-card headline. A tier-less bank
-// client has currency_kind=unknown — say so rather than defaulting to
-// «баллами», which reads as a claim the data does not support.
-export function currencyWord(kind?: string, pointsLabel?: string): string {
-  if (kind === "points") return pointsLabel || "баллами";
-  if (kind === "rub") return "рублями";
-  return "неизвестно чем";
-}
-
 // Monogram for a partner-offer avatar. Bank offers are habitually written
 // with the rate in front («25% в Авито»), so taking title[0] renders a digit
 // — the tile showed «2» for Авито. Skip leading digits, punctuation and the
@@ -143,6 +134,14 @@ export function capNote(e: {
     default:
       return e.cap_value ? `лимит ${n(e.cap_value)}${unit}` : "";
   }
+}
+
+// The limit of one category, the only one a list of cards shows: it changes
+// what the percent is worth. The bank's overall limit says nothing about what
+// is left of it, so it stays on the bank's own screens (capNote).
+export function categoryCap(e: Parameters<typeof capNote>[0]): string {
+  const cap = e.offer_cap_value || (e.cap_scope === "per_category" || e.cap_scope === "both" ? e.cap_per_category : undefined);
+  return cap ? `до ${groupDigits(cap)} ${e.currency_kind === "points" ? "баллов" : "₽"}` : "";
 }
 
 export function fmtPercent(p?: string): string {

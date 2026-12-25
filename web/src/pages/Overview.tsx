@@ -11,7 +11,7 @@ import {
   pctNum,
   plural,
   winnerOf,
-  capNote,
+  categoryCap,
   dayWords,
   FRIENDS_KEY,
   initWithFriends,
@@ -127,10 +127,6 @@ function EntryRows({
   rows: EntryRow[];
   openEntry: (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => void;
 }) {
-  // The legend speaks for whatever is on screen, not only for the ranked
-  // rows: a points row that arrives as «свободный слот» needs it too.
-  const currencies = new Set(rows.map((r) => r.e.currency_kind));
-
   return (
     <div className="mt-2.5 ml-8 space-y-2 border-t border-brd/60 pt-2.5" data-sid="CB-01.f">
       {/* Invariant 5 reaches this list too: rubles first, points after, and
@@ -185,20 +181,14 @@ function EntryRows({
               {!avail && e.kind === "partner" && e.needs_activation && (
                 <span className="flex-none"><Chip tone="gold">требует активации</Chip></span>
               )}
-              {e.currency_kind === "points" && <span className="flex-none"><Chip tone="points">{e.points_label || "баллы"}</Chip></span>}
-              {!avail && !e.friend_name && e.kind !== "partner" && capNote(e) && (
-                <span className="flex-none font-medium text-tx4">{capNote(e)}</span>
+              {!avail && !e.friend_name && e.kind !== "partner" && categoryCap(e) && (
+                <span className="flex-none font-medium text-tx4">{categoryCap(e)}</span>
               )}
             </span>
             <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
             <span className="flex-none text-[10px] text-tx4">›</span>
           </button>
         ))}
-      {currencies.has("points") && currencies.size > 1 && (
-        <p className="text-[10px] leading-snug font-medium text-tx4">
-          Баллы в рубли не пересчитываются: сначала идут рублёвые строки, синий процент считается баллами.
-        </p>
-      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useBanks, useClients, usePeriods, usePrograms, useTierMap } from "../hooks";
-import { BackButton, Badge, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, Pct, Select, Spinner } from "../components/ui";
+import { BackButton, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, Pct, Select, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { capNote, monthKey, monthNameOf, quarterNote } from "../lib";
@@ -392,8 +392,6 @@ function ClientCard({
             >
               {c.slots_used}/{c.max_categories}
             </span>
-          ) : c.currency_kind === "points" ? (
-            <Badge tone="points">баллы</Badge>
           ) : null}
           <button
             type="button"

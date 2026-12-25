@@ -9,8 +9,7 @@ import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
   POS_TYPE_RU,
-  capNote,
-  currencyWord,
+  categoryCap,
   dayWords,
   initWithFriends,
   monthKey,
@@ -29,7 +28,7 @@ import { pushRecent } from "../recent";
 //
 // The board ranks by the nominal percent across currencies
 // (2026-08-27): ordering is not conversion, so invariant 5 stands — the
-// blue percent and «баллами» wording carry the currency.
+// percent's colour carries the currency.
 //
 // The category context (?cat=, from the feed's base row and search) keeps
 // the canonical lookup and the 2b verdict-row layout.
@@ -59,11 +58,6 @@ function CodesChip({ codes }: { codes?: string[] | null }) {
 function stackShort(e: LookupEntry): string {
   if (e.stacked_super == null) return "";
   return `${e.stacked_regular ?? "—"}+${e.stacked_super} барабан`;
-}
-
-// The cap in the row vocabulary: «до 7000₽», not «лимит 7000₽».
-function capShort(e: LookupEntry): string {
-  return capNote(e).replace(/^лимит /, "до ");
 }
 
 // The state vocabulary of a board row (2b v3 / 12a).
@@ -486,9 +480,8 @@ export function Leaderboard({
                   </span>
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
                   {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
-                  {capShort(e) && <Chip>{capShort(e)}</Chip>}
+                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
                   <CodesChip codes={e.codes} />
-                  {e.currency_kind === "points" && <span className="text-tx4">{currencyWord(e.currency_kind, e.points_label)}</span>}
                 </p>
               </div>
               <Pct percent={e.percent} currency={e.currency_kind} className={pctCls} />
@@ -713,12 +706,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                     </span>
                   )}
                   {best.kind === "partner" && <PartnerConditions e={best} />}
-                  {capShort(best) && <span className="text-tx4">{capShort(best)}</span>}
-                  {best.currency_kind === "points" && (
-                    <span className="rounded-md bg-pts/15 px-1.5 py-[1px] font-bold text-pts">
-                      {currencyWord(best.currency_kind, best.points_label)}
-                    </span>
-                  )}
+                  {categoryCap(best) && <span className="text-tx4">{categoryCap(best)}</span>}
                 </>
               )}
             </p>

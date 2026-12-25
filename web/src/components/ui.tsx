@@ -124,14 +124,13 @@ export function Hint({ title, children, sid }: { title: string; children: ReactN
 }
 
 // Tiny in-row marker chip (the redesign's second-line vocabulary): gold =
-// спец/барабан/партнёрка, friend = «друг · Кирилл», points = «Баллы Плюс»,
-// neutral = everything stateless. Smaller than Badge on purpose — it lives
+// спец/барабан/партнёрка, friend = «друг · Кирилл», neutral = everything
+// stateless. Smaller than Badge on purpose — it lives
 // inside a row's second line, not on a card.
-export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "gold" | "friend" | "points" | "neutral" }) {
+export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "gold" | "friend" | "neutral" }) {
   const tones = {
     gold: "bg-gold/15 text-gold",
     friend: "bg-acc/20 text-accl",
-    points: "bg-pts/15 text-pts",
     neutral: "bg-inset text-tx3",
   }[tone];
   return <span className={`inline-block flex-none rounded-[5px] px-1.5 py-px text-[9.5px] font-bold whitespace-nowrap ${tones}`}>{children}</span>;
@@ -256,12 +255,11 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   );
 }
 
-export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" | "points" }) {
+export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" }) {
   const tones = {
     slate: "bg-inset text-tx3",
     amber: "bg-gold/10 text-gold border border-gold/25",
     green: "bg-mint/15 text-mint",
-    points: "bg-pts/15 text-pts",
   }[tone];
   return <span className={`inline-block rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${tones}`}>{children}</span>;
 }
