@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, isNetworkError, isServerError, unwrap, uploadAttachment, type BankCategory, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
 import { useBankCategories, useBanks, useCards, useCategories, useClients, usePeriods, useTierMap } from "../hooks";
-import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText, Field, Hint, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
+import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText, Field, Hint, HolderChip, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
@@ -855,12 +855,13 @@ export default function Period() {
             <div className="flex min-w-0 items-center gap-2.5">
               <BankBadge name={p.bank_name} size={34} color={bankColor} />
               <div className="min-w-0">
-                <p className="truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <p className="max-w-full truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
+                  <HolderChip label={client?.label} />
+                </div>
                 {/* The tier is a fact, not the headline: it changes once a
                     year, and the bank is what has to be recognised. */}
-                <p className="mt-0.5 truncate text-[11px] font-semibold text-tx3">
-                  {[client?.label ?? "Я", tierInfo.tier.name].filter(Boolean).join(" · ")}
-                </p>
+                <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold text-tx3">{tierInfo.tier.name}</p>
               </div>
             </div>
             <div className="flex-none text-right">
@@ -879,27 +880,26 @@ export default function Period() {
             </div>
           </div>
           {/* Разнородные факты — дискретными чипами (ТУР 19): each plastic is
-              its own chip and they wrap, rather than one line that truncates. */}
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-brd/70 pt-2.5">
-            {clientCards.length > 0 ? (
-              clientCards.map((c) => (
+              its own chip and they wrap, rather than one line that truncates.
+              With no cards and no warning there is no row and no divider. */}
+          {(clientCards.length > 0 || tierInfo.program.mid_period_add === "locked_after_first") && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-brd/70 pt-2.5">
+              {clientCards.map((c) => (
                 <span key={c.id} className="rounded-lg bg-inset px-2 py-1 font-mono text-[11px] font-semibold text-tx2">
                   ··{String(c.last_4_digits).padStart(4, "0")}
                 </span>
-              ))
-            ) : (
-              <span className="rounded-lg bg-inset px-2 py-1 text-[11px] font-semibold text-tx3">любая карта</span>
-            )}
-            {/* 17a: the one-shot warning belongs BEFORE the tap, not in the
-                sheet that follows it. Banks that allow a free change say
-                nothing — there is nothing to warn about. */}
-            {tierInfo.program.mid_period_add === "locked_after_first" && (
-              <span className="ml-auto flex items-center gap-1 text-[10.5px] font-semibold text-tx4">
-                <span aria-hidden>🔒</span>
-                выбор до конца периода
-              </span>
-            )}
-          </div>
+              ))}
+              {/* 17a: the one-shot warning belongs BEFORE the tap, not in the
+                  sheet that follows it. Banks that allow a free change say
+                  nothing — there is nothing to warn about. */}
+              {tierInfo.program.mid_period_add === "locked_after_first" && (
+                <span className={`flex items-center gap-1 text-[10.5px] font-semibold text-tx4 ${clientCards.length > 0 ? "ml-auto" : ""}`}>
+                  <span aria-hidden>🔒</span>
+                  выбор до конца периода
+                </span>
+              )}
+            </div>
+          )}
         </Card>
       )}
 

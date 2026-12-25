@@ -137,6 +137,17 @@ export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone
   return <span className={`inline-block flex-none rounded-[5px] px-1.5 py-px text-[9.5px] font-bold whitespace-nowrap ${tones}`}>{children}</span>;
 }
 
+// Whose card it is, beside the bank's name; the viewer's own has no label. A
+// long name is cut so that the chip keeps to the row.
+export function HolderChip({ label }: { label?: string | null }) {
+  if (!label) return null;
+  return (
+    <Chip>
+      <span className="block max-w-[8rem] truncate">{label}</span>
+    </Chip>
+  );
+}
+
 // min-w-0: a Field is often a grid/flex item, and the default
 // min-width:auto refuses to shrink below its content — an iOS
 // input[type=date] is wider than its box, so the column would overflow

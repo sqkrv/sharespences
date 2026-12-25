@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
-import { BackButton, BankBadge, Card, Chip, ErrMsg, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
@@ -690,23 +690,23 @@ function CategoryScreen({ slug }: { slug: string }) {
         >
           <BankBadge name={best.bank_name} size={38} />
           <div className="min-w-0 flex-1">
-            <p className="text-[17px] leading-tight font-extrabold tracking-tight">
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[17px] leading-tight font-extrabold tracking-tight">
               {best.bank_name}
-              {best.holder_label && <span className="font-bold text-tx3"> · {best.holder_label}</span>}
-              {best.friend_name && <span className="ml-1.5 align-[2px]"><Chip tone="friend">друг · {best.friend_name}</Chip></span>}
+              <HolderChip label={best.holder_label} />
+              {best.friend_name && <Chip tone="friend">друг · {best.friend_name}</Chip>}
             </p>
             {/* ТУР 19: discrete facts as discrete chips. One «·»-joined line
                 truncated from the right, so the cap — the thing that decides
                 whether the percent survives the purchase — was the first to
                 go. Chips wrap instead, and the mechanic keeps its gold. */}
-            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium empty:hidden">
               {best.friend_name ? (
                 <span className="text-tx3">попроси оплатить — @{best.friend_username}</span>
               ) : (
                 <>
-                  <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">
-                    {cardChipsOf(best) || "любая карта"}
-                  </span>
+                  {cardChipsOf(best) && (
+                    <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">{cardChipsOf(best)}</span>
+                  )}
                   {(stackShort(best) || best.kind === "super" || best.kind === "special") && (
                     <span className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-[1px] font-bold text-gold">
                       {stackShort(best) || (best.kind === "super" ? "барабан" : `спец · «${best.raw_title}»`)}
@@ -779,15 +779,12 @@ function CategoryScreen({ slug }: { slug: string }) {
                 >
                   <BankBadge name={e.bank_name} size={26} />
                   <div className="min-w-0 flex-1">
-                    {/* «·» is left to the one pair it belongs to — банк ·
-                        держатель. The state is a property of that row, so it
-                        rides the same line; the bank's own category is a
-                        thing of its own and gets its own chip. */}
+                    {/* The state is a property of that row, so it rides the
+                        bank's line; the bank's own category is a thing of its
+                        own and gets its own chip. */}
                     <p className="flex flex-wrap items-center gap-1.5 text-[13.5px] font-bold">
-                      <span className="min-w-0 truncate">
-                        {e.bank_name}
-                        {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
-                      </span>
+                      <span className="min-w-0 truncate">{e.bank_name}</span>
+                      <HolderChip label={e.holder_label} />
                       <span className="flex flex-none items-center gap-1 text-[10.5px]">
                         <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
                         <span className={`font-bold ${st.tone}`}>{st.word}</span>
@@ -823,9 +820,9 @@ function CategoryScreen({ slug }: { slug: string }) {
               >
                 <BankBadge name={e.bank_name} size={26} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-bold">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13.5px] font-bold">
                     {e.bank_name}
-                    {e.holder_label && <span className="font-semibold text-tx4"> · {e.holder_label}</span>}
+                    <HolderChip label={e.holder_label} />
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
@@ -855,10 +852,10 @@ function CategoryScreen({ slug }: { slug: string }) {
                   {baseClients.map((e, i) => (
                     <div key={i} className="flex items-center gap-2">
                       <BankBadge name={e.bank_name} size={18} />
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-tx2">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-xs font-semibold text-tx2">
                         {e.bank_name}
-                        {e.holder_label && <span className="font-medium text-tx4"> · {e.holder_label}</span>}
-                        <span className="font-medium text-tx4"> · {e.raw_title}</span>
+                        <HolderChip label={e.holder_label} />
+                        <span className="min-w-0 truncate font-medium text-tx4">{e.raw_title}</span>
                       </span>
                       <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
                     </div>
