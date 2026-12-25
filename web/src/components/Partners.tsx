@@ -94,6 +94,10 @@ export function PartnerSheet({ id, onClose }: { id: number; onClose: () => void 
     qc.invalidateQueries({ queryKey: ["partner-offer"] });
     qc.invalidateQueries({ queryKey: ["partner-offers"] });
     qc.invalidateQueries({ queryKey: ["lookup"] });
+    qc.invalidateQueries({ queryKey: ["partner-match"] });
+    qc.invalidateQueries({ queryKey: ["shop-cards"] });
+    qc.invalidateQueries({ queryKey: ["mcc-board"] });
+    qc.invalidateQueries({ queryKey: ["chain-board"] });
   };
   const end = useMutation({
     mutationFn: async () =>

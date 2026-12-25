@@ -4,6 +4,7 @@ import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/cl
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
 import { BackButton, BankBadge, Card, Chip, ErrMsg, Pct, Spinner } from "../components/ui";
+import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
@@ -106,8 +107,9 @@ function addressHref(type: string | undefined | null, address: string): string |
 }
 
 // The navigation shared by board rows: a bank's row opens that bank's menu
-// for today's month; a friend's menu isn't ours to open; партнёрки go to
-// their bank-card home.
+// for today's month; a friend's menu isn't ours to open; a партнёрка opens
+// its own sheet — it is no row of a menu, and a bank-wide one has no one menu
+// to lead to. The caller renders `sheet`.
 function useOpenEntry() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -141,11 +143,14 @@ function useOpenEntry() {
     if (c.period_id != null) navigate(`/periods/${c.period_id}`);
     else navigate(`/periods/new?client=${c.bank_client_id}&month=${monthKey(todayISO())}`);
   };
-  const openEntry = (e: { bank_client_id?: number; friend_name?: string; kind?: string }) => {
+  const [partnerID, setPartnerID] = useState<number | null>(null);
+  const openEntry = (e: { bank_client_id?: number; friend_name?: string; partner_id?: number }) => {
     if (e.friend_name) navigate("/friends");
+    else if (e.partner_id) setPartnerID(e.partner_id);
     else void openClient(e.bank_client_id);
   };
-  return { openClient, openEntry };
+  const sheet = partnerID != null && <PartnerSheet id={partnerID} onClose={() => setPartnerID(null)} />;
+  return { openClient, openEntry, sheet };
 }
 
 // «О точке» (12a): everything the base knows — MCC row
@@ -325,8 +330,7 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
 
 type BoardRow =
   | { key: string; kind: "entry"; percent?: string | null; e: BoardEntry }
-  | { key: string; kind: "avail"; percent?: string | null; a: BoardAvailable }
-  | { key: string; kind: "partner"; percent?: string | null; m: LookupEntry };
+  | { key: string; kind: "avail"; percent?: string | null; a: BoardAvailable };
 
 // The list's heading and, on its right, the switches that change this list.
 export function PayHeading({ ranked, children }: { ranked?: boolean; children?: React.ReactNode }) {
@@ -360,7 +364,7 @@ export function Leaderboard({
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
   const banks = useBanks();
-  const { openClient, openEntry } = useOpenEntry();
+  const { openClient, openEntry, sheet } = useOpenEntry();
   const colorOf = (bank: string) => (banks.data ?? []).find((b) => b.name === bank)?.color_hex ?? undefined;
 
   const ranked = (board.ranked ?? []).filter((e) => withFriends || !e.friend_name);
@@ -370,7 +374,7 @@ export function Leaderboard({
   const hasFriends = (board.ranked ?? []).some((e) => e.friend_name) || (board.friend_available ?? []).length > 0;
   const rows: BoardRow[] = [
     ...ranked.map((e, i): BoardRow => ({ key: `e${i}`, kind: "entry", percent: e.percent, e })),
-    ...matches.map((m, i): BoardRow => ({ key: `p${i}`, kind: "partner", percent: m.percent, m })),
+    ...matches.map((m, i): BoardRow => ({ key: `p${i}`, kind: "entry", percent: m.percent, e: m })),
     ...(board.available ?? []).map((a): BoardRow => ({ key: `a${a.offer_id}`, kind: "avail", percent: a.percent, a })),
   ].sort((x, y) => pctOf(y.percent) - pctOf(x.percent));
   const base = board.base ?? [];
@@ -405,6 +409,7 @@ export function Leaderboard({
   if (rows.length === 0 && base.length === 0 && blocked.length === 0 && friendAvailable.length === 0) {
     return (
       <div className="space-y-1.5">
+        {sheet}
         {heading}
         <Card className="space-y-1.5 p-4 text-center">
           <p className="text-sm font-semibold text-tx2">Подходящей карты нет</p>
@@ -418,6 +423,7 @@ export function Leaderboard({
 
   return (
     <>
+      {sheet}
       {/* The heading belongs to the list — with nothing rankable it would head
           an empty div; it stays for the controls it carries. */}
       {(rows.length > 0 || control || friends) && heading}
@@ -426,30 +432,8 @@ export function Leaderboard({
           const lead = i === 0;
           const pctCls = lead ? "text-[19px]" : "text-[15px]";
           const stripe = lead
-            ? { borderLeft: `3px solid ${(row.kind === "entry" && colorOf(row.e.bank_name)) || (row.kind === "avail" && colorOf(row.a.bank_name)) || (row.kind === "partner" && colorOf(row.m.bank_name)) || "var(--t-acc)"}` }
+            ? { borderLeft: `3px solid ${(row.kind === "entry" && colorOf(row.e.bank_name)) || (row.kind === "avail" && colorOf(row.a.bank_name)) || "var(--t-acc)"}` }
             : undefined;
-          if (row.kind === "partner") {
-            const m = row.m;
-            return (
-              <button
-                key={row.key}
-                type="button"
-                onClick={() => openEntry(m)}
-                style={stripe}
-                className="flex w-full items-center gap-2.5 rounded-2xl border border-gold/30 bg-gold/5 px-3 py-2.5 text-left"
-              >
-                <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[9px] bg-gold/15 text-xs font-extrabold text-gold">★</span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-semibold text-gold">{m.raw_title}</p>
-                  <p className="text-[10px] font-medium text-tx4">
-                    {m.bank_name} <Chip>совпадение по названию</Chip> {m.needs_activation && <Chip tone="gold">требует активации</Chip>}
-                  </p>
-                </div>
-                <Pct percent={m.percent} currency={m.currency_kind} className={pctCls} />
-                {CHEVRON}
-              </button>
-            );
-          }
           if (row.kind === "avail") {
             const a = row.a;
             return (
@@ -487,7 +471,7 @@ export function Leaderboard({
               type="button"
               onClick={() => openEntry(e)}
               style={stripe}
-              className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : "border-brd2 bg-srf"}`}
+              className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : e.kind === "partner" ? "border-gold/30 bg-gold/5" : "border-brd2 bg-srf"}`}
             >
               <BankBadge name={e.bank_name} size={26} />
               <div className="min-w-0 flex-1">
@@ -501,6 +485,7 @@ export function Leaderboard({
                     {e.emoji && `${e.emoji} `}{e.raw_title}
                   </span>
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
+                  {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
                   {capShort(e) && <Chip>{capShort(e)}</Chip>}
                   <CodesChip codes={e.codes} />
                   {e.currency_kind === "points" && <span className="text-tx4">{currencyWord(e.currency_kind, e.points_label)}</span>}
@@ -646,7 +631,7 @@ function CategoryScreen({ slug }: { slug: string }) {
   const cards = useCards();
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
-  const { openClient, openEntry } = useOpenEntry();
+  const { openClient, openEntry, sheet } = useOpenEntry();
   const canon = (categories.data ?? []).find((c) => c.slug === slug);
   const title = canon?.title_ru ?? "Категория";
 
@@ -685,6 +670,7 @@ function CategoryScreen({ slug }: { slug: string }) {
 
   return (
     <>
+      {sheet}
       <div className="flex items-center gap-2.5">
         <BackButton fallback="/search" />
         <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">{title}</h1>
