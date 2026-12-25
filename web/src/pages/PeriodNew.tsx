@@ -19,9 +19,9 @@ import {
   type ReviewRow,
 } from "../recognition";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, isoDate, monthGenOf, monthNameOf, monthRange, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, isoDate, monthNameOf, monthRange, parseMonthHints, plural, quarterRange } from "../lib";
 
-// CB-02 «Меню месяца» (redesign 2h): dates are gone from the UI — the month
+// CB-02 «Добавить категории» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
 // derives the range silently (МКБ quarter: filling August fills the whole
 // quarter, one offer_period spanning it). The API still takes explicit
@@ -167,7 +167,7 @@ function PeriodForm() {
     <>
       <div className="flex items-center gap-2.5">
         <BackButton small />
-        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Меню месяца</h1>
+        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Добавить категории</h1>
         {client && <Badge tone="indigo">{client.bank_name}</Badge>}
       </div>
 
@@ -181,7 +181,7 @@ function PeriodForm() {
         >
           <div className="flex items-center gap-2.5">
             <div className="min-w-0 flex-1">
-              <p className="text-[17px] font-extrabold tracking-tight">Меню {monthGenOf(monthISO)}</p>
+              <p className="text-[17px] font-extrabold tracking-tight">Категории на {monthNameOf(monthISO)}</p>
               <p className="mt-0.5 text-[11px] font-medium text-tx4">
                 {client ? "слоты и лимит из каталога" : "выбери банк — месяц уже известен"}
               </p>
@@ -206,13 +206,13 @@ function PeriodForm() {
           {isQuarter && (
             <p className="flex items-center gap-2 rounded-xl border border-acc/25 bg-acc/10 px-3 py-2 text-[11px] leading-snug font-medium text-tx2">
               <span className="h-1.5 w-1.5 flex-none rounded-full bg-acc" />
-              У {client?.bank_name} меню квартальное: заполни {monthNameOf(monthISO)} — весь квартал заполнится тем же меню
+              У {client?.bank_name} категории на квартал: заполни {monthNameOf(monthISO)} — весь квартал заполнится так же
             </p>
           )}
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-dash px-3 py-2.5">
             <span className="h-[26px] w-[26px] flex-none rounded-md" style={{ background: "repeating-linear-gradient(120deg, var(--t-inset) 0 5px, var(--t-srf2) 5px 10px)" }} />
             <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-semibold text-tx2">Скрины меню из банка</span>
+              <span className="block text-[11px] font-semibold text-tx2">Скриншоты из банка</span>
               <span className="block text-[9px] font-medium text-tx4">{files.length > 0 ? `${files.length} фото` : "пока нет"}</span>
             </span>
             {/* The recognizer decodes PNG/JPEG/WebP; HEIC and PDF would only
@@ -226,11 +226,11 @@ function PeriodForm() {
           {recorded && (
             <div className="rounded-xl border border-acc/25 bg-acc/10 px-3 py-2.5">
               <p className="text-[11px] leading-snug font-medium text-tx2">
-                Меню {monthGenOf(monthISO)} уже записано: {existing.offer_count}{" "}
-                {plural(existing.offer_count, "категория", "категории", "категорий")}. Исправить его можно на странице месяца.
+                Категории на {monthNameOf(monthISO)} уже добавлены: {existing.offer_count}{" "}
+                {plural(existing.offer_count, "категория", "категории", "категорий")}. Исправить их можно на странице месяца.
               </p>
               <Btn type="button" className="mt-2 w-full" onClick={() => navigate(`/periods/${existing.id}`)}>
-                Открыть меню
+                Открыть категории
               </Btn>
             </div>
           )}
@@ -239,7 +239,7 @@ function PeriodForm() {
             disabled={recorded || recordedPeriods.isLoading || create.isPending || recognize.isPending || !clientID || files.length === 0}
             className="w-full"
             onClick={() => recognize.mutate()}
-            title={files.length === 0 ? "Сначала приложи скрины меню выше" : undefined}
+            title={files.length === 0 ? "Сначала приложи скриншоты выше" : undefined}
           >
             {recognize.isPending ? "Загрузка скриншотов…" : "Распознать со скриншотов"}
           </Btn>
@@ -351,13 +351,13 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">Распознаём скриншоты</p>
                 <p className="mt-0.5 text-[11px] font-medium text-tx3">
-                  {[client && [client.bank_name, client.label].filter(Boolean).join(" · "), `меню ${monthGenOf(state.start)}`]
+                  {[client && [client.bank_name, client.label].filter(Boolean).join(" · "), `категории на ${monthNameOf(state.start)}`]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
                 <p className="mt-0.5 text-[12px] font-semibold text-acc">{phaseCaption(poll.data)}</p>
                 <p className="mt-0.5 text-[12px] font-medium text-tx3">
-                  Локальная модель читает меню ≈30 секунд на скриншот. Можно уйти с экрана — плашка внизу покажет, когда будет
+                  Локальная модель читает категории ≈30 секунд на скриншот. Можно уйти с экрана — плашка внизу покажет, когда будет
                   готово. Если закрыть приложение совсем, результат ждёт на сервере 30 минут.
                 </p>
                 <button
@@ -404,11 +404,11 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
         <Card className="space-y-3 p-4" data-sid="CB-02.d">
           <div className="flex items-center gap-2.5">
             <div className="min-w-0 flex-1">
-              <p className="text-[16px] font-extrabold tracking-tight">Меню {monthGenOf(state.start)}</p>
+              <p className="text-[16px] font-extrabold tracking-tight">Категории на {monthNameOf(state.start)}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-warn">распознавание · не всё получилось</p>
             </div>
             <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[11px] font-bold text-tx3">
-              {state.attachmentIDs.length} {plural(state.attachmentIDs.length, "скрин", "скрина", "скринов")}
+              {state.attachmentIDs.length} {plural(state.attachmentIDs.length, "скриншот", "скриншота", "скриншотов")}
             </span>
           </div>
           <div className="flex gap-2 overflow-x-auto">
@@ -416,7 +416,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
               <div key={aid} className="relative flex-none">
                 <img
                   src={attachmentURL(aid)}
-                  alt={`скрин ${i + 1}`}
+                  alt={`скриншот ${i + 1}`}
                   className={`h-20 rounded-xl border object-cover ${skippedIdx.includes(i) ? "border-warn/40 opacity-50" : "border-brd"}`}
                 />
                 {skippedIdx.includes(i) && (
@@ -429,8 +429,8 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
           </div>
           <p className="text-[12px] leading-snug font-medium text-tx2">
             {allUnlike
-              ? `${skippedIdx.length === 1 ? `Скрин ${list} не похож` : `Скрины ${list} не похожи`} на меню банка — возможно, это не тот экран или текст размыт. `
-              : [...skippedNotes].map(([note, ns]) => `${ns.length === 1 ? "Скрин" : "Скрины"} ${ns.join(", ")}: ${note}. `)}
+              ? `${skippedIdx.length === 1 ? `Скриншот ${list} не похож` : `Скриншоты ${list} не похожи`} на категории банка — возможно, это не тот экран или текст размыт. `
+              : [...skippedNotes].map(([note, ns]) => `${ns.length === 1 ? "Скриншот" : "Скриншоты"} ${ns.join(", ")}: ${note}. `)}
             {readCount > 0
               ? `Из остальных ${readCount === 1 ? "прочитана 1 категория" : `прочитано ${readCount} ${plural(readCount, "категория", "категории", "категорий")}`}, черновик сохранён.`
               : "Прочитать не удалось ничего."}
@@ -520,7 +520,7 @@ function RecognizeReview({
     [state.meta],
   );
 
-  // «На скринах — июль, записываем в август»: month names hinted by the
+  // «На скриншотах — июль, записываем в август»: month names hinted by the
   // screenshots vs the months the period covers (a quarter covers three).
   // Warn-only; the target month never changes silently.
   const monthMismatch = useMemo(() => {
@@ -570,7 +570,7 @@ function RecognizeReview({
         <div className="space-y-3">
           <div className="flex items-center gap-2.5">
             <div className="min-w-0 flex-1">
-              <p className="text-[16px] font-extrabold tracking-tight">Меню {monthGenOf(state.start)}</p>
+              <p className="text-[16px] font-extrabold tracking-tight">Категории на {monthNameOf(state.start)}</p>
               <p className="mt-0.5 text-[11px] font-medium text-tx4">
                 {[client && [client.bank_name, client.label].filter(Boolean).join(" · "), "слоты и лимит из каталога"]
                   .filter(Boolean)
@@ -578,7 +578,7 @@ function RecognizeReview({
               </p>
             </div>
             <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[11px] font-bold text-tx3">
-              {state.attachmentIDs.length} {plural(state.attachmentIDs.length, "скрин", "скрина", "скринов")}
+              {state.attachmentIDs.length} {plural(state.attachmentIDs.length, "скриншот", "скриншота", "скриншотов")}
             </span>
           </div>
           {/* Month check without date fields (3b): the verbatim screenshot
@@ -587,7 +587,7 @@ function RecognizeReview({
           {monthMismatch && (
             <p className="flex items-center gap-2 rounded-[10px] border border-warn/35 bg-warn/5 px-2.5 py-2 text-[11px] leading-snug font-medium text-warn">
               <span className="h-[5px] w-[5px] flex-none rounded-full bg-warn" />
-              На скринах — {monthMismatch}. Записываем в {monthNameOf(state.start)}: проверь, то ли это меню
+              На скриншотах — {monthMismatch}. Записываем в {monthNameOf(state.start)}: проверь, те ли это категории
             </p>
           )}
           {meta != null && meta.periodTexts.length > 0 && (
@@ -619,7 +619,7 @@ function RecognizeReview({
                 >
                   {v} ({(meta?.slotCandidates ?? [])
                     .filter((c) => c.value === v)
-                    .map((c) => `скрин ${c.source_image}`)
+                    .map((c) => `скриншот ${c.source_image}`)
                     .join(", ")})
                 </button>
               ))}
@@ -630,7 +630,7 @@ function RecognizeReview({
 
       {/* The screenshots themselves, which this screen never showed: every
           row below is a claim about one of these pictures, and the notes
-          address them by number («скрин 2»), so the strip is numbered to
+          address them by number («скриншот 2»), so the strip is numbered to
           match. Reviewing a prefill without the source is guesswork. */}
       {state.attachmentIDs.length > 0 && (
         <Card className="p-3" data-sid="CB-02.g">
@@ -663,7 +663,7 @@ function RecognizeReview({
         <Lightbox
           ids={state.attachmentIDs}
           startIndex={viewing}
-          alt="скриншот меню"
+          alt="скриншот из банка"
           onClose={() => setViewing(null)}
         />
       )}
@@ -677,7 +677,7 @@ function RecognizeReview({
           ))}
           <p className="mt-1 text-[10.5px] font-medium text-tx4">
             {meta.images
-              .map((im, i) => `скрин ${i + 1} — ${im.skipped ? `пропущен${im.note ? ` (${im.note})` : ""}` : im.screenType || "прочитан"}`)
+              .map((im, i) => `скриншот ${i + 1} — ${im.skipped ? `пропущен${im.note ? ` (${im.note})` : ""}` : im.screenType || "прочитан"}`)
               .join(" · ")}
           </p>
         </Card>

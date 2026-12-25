@@ -201,8 +201,8 @@ export type JobPhase = {
 export function phaseCaption(job: JobPhase | undefined): string {
   if (!job?.image) return "готовим скриншоты…";
   const total = job.total ?? 0;
-  const which = total > 1 ? `скрин ${job.image} из ${total} · ` : "";
-  const what = job.pass === "slots" ? "считаем, сколько категорий можно выбрать" : "читаем меню";
+  const which = total > 1 ? `скриншот ${job.image} из ${total} · ` : "";
+  const what = job.pass === "slots" ? "считаем, сколько категорий можно выбрать" : "читаем категории";
   const extra = [
     (job.attempt ?? 1) > 1 ? `попытка ${job.attempt} из 3` : "",
     job.reduced ? "картинка уменьшена" : "",
@@ -290,7 +290,7 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
     if (!existing && inTheWay.length > 0) {
       const months = inTheWay.map((p) => monthNameOf(p.period_start)).reverse().join(", ");
       throw new UserError(
-        `Отдельно уже записано: ${months}. Меню на весь срок поверх не сохранить: удали эти записи и нажми ещё раз или заполни оставшиеся месяцы вручную`,
+        `Отдельно уже записано: ${months}. Категории на весь срок поверх не сохранить: удали эти записи и нажми ещё раз или заполни оставшиеся месяцы вручную`,
       );
     }
   }
@@ -312,7 +312,7 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
   let periodID = progress.createdID;
   if (periodID == null) {
     if (existing && existing.offer_count > 0) {
-      throw new UserError("Меню этого месяца уже записано. Открой его из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
+      throw new UserError("Категории этого месяца уже записаны. Открой их из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
     }
     periodID =
       existing?.id ??

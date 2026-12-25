@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthGenOf, nowISO } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthNameOf, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -133,7 +133,7 @@ function AddOfferForm({
           create.mutate();
         }}
       >
-        <h3 className="text-[13px] font-bold">Добавить категорию из меню банка</h3>
+        <h3 className="text-[13px] font-bold">Добавить категорию банка</h3>
         <div className="grid grid-cols-[1fr_88px] gap-3">
           <Field label="Категория">
             <CategoryPicker
@@ -380,11 +380,11 @@ function ScreenshotsChip({ periodID, attachmentIDs }: { periodID: number; attach
         <Lightbox
           ids={attachmentIDs}
           startIndex={viewing}
-          alt="скриншот меню"
+          alt="скриншот из банка"
           actions={(n) => (
             <>
               <label className="flex cursor-pointer items-center rounded-lg bg-white/10 px-2 py-1 text-[11px] font-bold text-white/80">
-                + скрин
+                + скриншот
                 <input
                   type="file"
                   accept="image/*"
@@ -418,11 +418,11 @@ function ScreenshotsChip({ periodID, attachmentIDs }: { periodID: number; attach
           onClick={() => setViewing(0)}
           className="rounded-lg border border-brd2 bg-srf2 px-2 py-1 text-[11px] font-semibold text-tx3"
         >
-          скрины · {attachmentIDs.length}
+          скриншоты · {attachmentIDs.length}
         </button>
       ) : (
         <label className="cursor-pointer rounded-lg border border-dashed border-dash px-2 py-1 text-[11px] font-semibold text-tx4">
-          + скрин
+          + скриншот
           <input
             type="file"
             accept="image/*"
@@ -681,8 +681,8 @@ export default function Period() {
           {!tierInfo
             ? [p.bank_name, client?.label].filter(Boolean).join(" · ")
             : p.period_start.slice(0, 7) === p.period_end.slice(0, 7)
-              ? `Меню ${monthGenOf(p.period_start)}`
-              : "Меню"}
+              ? `Категории на ${monthNameOf(p.period_start)}`
+              : "Категории"}
         </h1>
       </div>
 
@@ -761,7 +761,7 @@ export default function Period() {
       {/* 16a: dates, evidence and the slot counter on one line — the screens
           are a chip here instead of a strip that cost the list ~90px. */}
       <div className="flex items-center justify-between gap-2 px-0.5">
-        {/* The word «Меню» is in the header now, so the row is the dates
+        {/* The word «Категории» is in the header now, so the row is the dates
             alone — with it, the line wrapped at 375pt once the screens chip
             joined the slot counter. A quarter (МКБ) is the case the header
             cannot name, and the dates here are what answer it. */}
@@ -971,7 +971,7 @@ export default function Period() {
           <PartnerChips offers={clientPartners} onOpen={setPartnerID} />
         ) : (
           <p className="mt-1.5 text-[10.5px] font-medium text-tx4">
-            У этого банка нет партнёрских предложений — они живут у банка, не у меню месяца.
+            У этого банка нет партнёрских предложений — они живут у банка, не у месяца.
           </p>
         )}
       </div>
@@ -982,7 +982,7 @@ export default function Period() {
         <Btn
           variant="danger"
           onClick={() => {
-            if (window.confirm("Удалить период целиком — с меню и выборами?")) removePeriod.mutate();
+            if (window.confirm("Удалить период целиком — со всеми категориями и выбором?")) removePeriod.mutate();
           }}
           disabled={removePeriod.isPending}
         >

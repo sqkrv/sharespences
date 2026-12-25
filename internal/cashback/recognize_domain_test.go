@@ -273,7 +273,7 @@ func TestBuildDraftCompletenessWarning(t *testing.T) {
 		ScreenType: "menu", Rows: []vision.Row{row("5", "Такси")}, HasHeader: &no, HasFooterButton: &no,
 	}, nil)}
 	draft := BuildDraft([]RecognizedImage{headless}, nil, nil, "", nil)
-	if !hasNote(draft.Notes, "часть меню не попала") {
+	if !hasNote(draft.Notes, "часть категорий не попала") {
 		t.Fatalf("notes = %v, want the completeness warning", draft.Notes)
 	}
 
@@ -281,7 +281,7 @@ func TestBuildDraftCompletenessWarning(t *testing.T) {
 		ScreenType: "menu", Rows: []vision.Row{row("5", "Такси")}, HasHeader: &yes,
 	}, nil)}
 	draft = BuildDraft([]RecognizedImage{headless, withHeader}, nil, nil, "", nil)
-	if hasNote(draft.Notes, "часть меню не попала") {
+	if hasNote(draft.Notes, "часть категорий не попала") {
 		t.Fatalf("notes = %v, header present — no warning", draft.Notes)
 	}
 }

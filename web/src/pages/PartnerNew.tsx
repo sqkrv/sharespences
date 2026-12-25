@@ -300,7 +300,7 @@ export default function PartnerNew() {
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-dash px-3 py-2.5">
             <span className="h-[26px] w-[26px] flex-none rounded-md" style={{ background: "repeating-linear-gradient(120deg, var(--t-inset) 0 5px, var(--t-srf2) 5px 10px)" }} />
             <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-semibold text-tx2">Скрин условий из банка</span>
+              <span className="block text-[11px] font-semibold text-tx2">Скриншот условий из банка</span>
               <span className="block text-[9px] font-medium text-tx4">{files.length > 0 ? `${files.length} фото` : "необязательно"}</span>
             </span>
             <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,application/pdf" multiple className="hidden" onChange={(e) => setFiles([...(e.target.files ?? [])])} />

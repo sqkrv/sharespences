@@ -3,7 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
-import { BankBadge, Card, Chip, ErrMsg, Pct, SegTabs, Spinner } from "../components/ui";
+import { BankBadge, Card, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, initWithFriends, normalizeTitle, winnerOf } from "../lib";
 import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
@@ -449,7 +449,7 @@ export default function Search() {
           mixed (00027), the credit is scoped: rows people wrote carry their
           own mark, so what's left unmarked is exactly the scrape. */}
       <p className="mx-1 text-[10.5px] leading-snug font-medium text-tx4">
-        Справочник MCC и база точек — данные <span className="font-semibold text-tx3">mcc-codes.ru</span>, кроме точек с
+        Справочник MCC и база точек — данные <MccCodesLink className="font-semibold text-tx3" />, кроме точек с
         пометкой «от пользователей» или «Sharespences»; код можно узнать из чека или выписки.
       </p>
     </>

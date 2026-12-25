@@ -340,7 +340,7 @@ function ClientCard({
     );
   }
 
-  // Полное меню — рамка и фон вместо слов (2e): the fill state used to be a
+  // Месяц заполнен — рамка и фон вместо слов (2e): the fill state used to be a
   // «можно добавить/добавить нельзя» policy note, which read as advice.
   const full = c.max_categories != null && c.slots_used >= c.max_categories;
   const nothingPicked = (c.selected ?? []).length === 0 && (c.specials ?? []).length === 0;
@@ -519,7 +519,7 @@ export default function Banks() {
         )}
         {clients.length > 0 && (
           <div className="mx-0.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-tx3">Меню на {monthName}</span>
+            <span className="text-[11px] font-semibold text-tx3">Категории на {monthName}</span>
             <div className="flex gap-2.5">
               {(
                 [

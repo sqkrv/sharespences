@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "../api/client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCategories } from "../hooks";
-import { BackButton, Card, ErrMsg, Spinner } from "../components/ui";
+import { BackButton, Card, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, POS_ORIGIN_MARK } from "../lib";
 import { Leaderboard } from "./Pos";
 
@@ -100,7 +100,7 @@ export default function Mcc() {
           {/* The same at-point-of-use credit the search list carries — this
               list serves the scrape too and had no attribution at all. */}
           <p className="mx-0.5 text-[10.5px] leading-snug font-medium text-tx4">
-            База точек — данные <span className="font-semibold text-tx3">mcc-codes.ru</span>, кроме точек с пометкой.
+            База точек — данные <MccCodesLink className="font-semibold text-tx3" />, кроме точек с пометкой.
           </p>
         </div>
       )}

@@ -593,3 +593,12 @@ export function PosTypeIcon({ type }: { type?: string | null }) {
     </span>
   );
 }
+
+/** The credit mcc-codes.ru asks for: copying is allowed with a link to the site. */
+export function MccCodesLink({ className = "" }: { className?: string }) {
+  return (
+    <a href="https://mcc-codes.ru" target="_blank" rel="noopener" className={`underline underline-offset-2 ${className}`}>
+      mcc-codes.ru
+    </a>
+  );
+}

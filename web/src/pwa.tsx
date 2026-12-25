@@ -218,8 +218,8 @@ export function usePrefetchOffline() {
         //
         // The list is what CB-01 needs to answer «какой картой
         // платить?»: the gate, the roster (else the feed renders the first-run
-        // screen to someone who has banks), the periods behind «меню занесены
-        // не везде», the feed itself, and a lookup per category on it.
+        // screen to someone who has banks), the periods behind «категории
+        // добавлены не везде», the feed itself, and a lookup per category on it.
         await fetch("/api/v1/auth/me");
         await fetch("/api/v1/bank-clients");
         await fetch("/api/v1/cashback/offer-periods");

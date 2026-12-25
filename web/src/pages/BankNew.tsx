@@ -164,7 +164,7 @@ export default function BankNew() {
             )}
             {bankID != null && !program && catalogKnown && (
               <p className="rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-[11px] leading-snug font-medium text-tx3">
-                Каталог не знает КБ-программу этого банка — слоты и лимиты можно будет указать вручную при заполнении меню.
+                Каталог не знает КБ-программу этого банка — слоты и лимиты можно будет указать вручную, когда будешь добавлять категории.
               </p>
             )}
 

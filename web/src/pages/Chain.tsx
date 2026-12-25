@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { BackButton, Card, ChainLogo, Chip, ErrMsg, Spinner } from "../components/ui";
+import { BackButton, Card, ChainLogo, Chip, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
 import { CHAIN_CONFIDENCE, chainCodeCondition, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
 import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
@@ -96,11 +96,11 @@ function ChainCodes({ codes }: { codes: ChainCode[] }) {
 
 function AboutChain({ chain }: { chain: Schemas["ChainDTO"] }) {
   const confidence = chain.confidence && CHAIN_CONFIDENCE[chain.confidence];
-  const rows: [string, string][] = [];
+  const rows: [string, ReactNode][] = [];
   rows.push(["записей", chain.recent_count > 0 ? `${chain.recent_count} за два года` : "нет за два года"]);
   // Only where the records are scarce does their age say anything.
   if (chain.confidence === "few" && chain.last_seen) rows.push(["последняя", monthYear(chain.last_seen)]);
-  rows.push(["данные", "mcc-codes.ru"]);
+  rows.push(["данные", <MccCodesLink key="source" />]);
   return (
     <Card className="space-y-1.5 p-3.5" data-sid="CB-15.a">
       <p className="text-[10px] font-extrabold tracking-[.14em] text-tx3 uppercase">О сети</p>
