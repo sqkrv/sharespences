@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
-import { BackButton, BankBadge, Card, Chip, ErrMsg, Pct, Spinner } from "../components/ui";
+import { BackButton, BankBadge, Card, Chip, ErrMsg, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
@@ -220,7 +220,7 @@ export function AboutPoint({
     // actually wrote them.
     const source =
       point.origin === "mcc_codes"
-        ? "mcc-codes.ru"
+        ? <MccCodesLink />
         : point.origin === "admin"
           ? "каталог Sharespences"
           : point.origin === "user_transaction"
