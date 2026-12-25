@@ -59,7 +59,7 @@ export function Lightbox({
   ids: string[];
   startIndex?: number;
   alt?: string;
-  // Owning controls for what is on screen — «+ скрин» and «убрать» live
+  // Owning controls for what is on screen — «+ скриншот» and «убрать» live
   // here since the CB-03 strip became a chip (16a: «+» живёт внутри»). The
   // index is passed so «убрать» knows which one is showing.
   actions?: (index: number) => ReactNode;

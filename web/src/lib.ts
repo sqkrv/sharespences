@@ -206,7 +206,7 @@ export function monthNameOf(iso: string): string {
   return MONTHS_NOM[Number(iso.slice(5, 7)) - 1];
 }
 
-// Genitive month of an ISO date («августа») — «Меню августа» headlines.
+// Genitive month of an ISO date («августа») — «Категории августа» headlines.
 export function monthGenOf(iso: string): string {
   return MONTHS_GEN[Number(iso.slice(5, 7)) - 1];
 }
@@ -234,7 +234,7 @@ export function parseMonthHints(texts: string[]): number[] {
   return [...out];
 }
 
-// «1 скрин / 2 скрина / 5 скринов» — the Russian numeral triad.
+// «1 скриншот / 2 скриншота / 5 скриншотов» — the Russian numeral triad.
 export function plural(n: number, one: string, few: string, many: string): string {
   const oneCase = n % 10 === 1 && n % 100 !== 11;
   const fewCase = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
@@ -339,7 +339,7 @@ export function maskEmoji(next: string, prev: string): string {
 
 // S3b verdict copy — fact-based states, never guesses (spec S3b). Shared by
 // the feed's dashed rows, the lookup's «Можно выбрать» section and the
-// lookup boards' «В меню, но не выбрано» block. The commonest verdict —
+// lookup boards' «Есть у банка, но не выбрано» block. The commonest verdict —
 // free, right now — says nothing at all: the dashed style already means
 // «можно выбрать», so only the exceptions get words (2026-08-25).
 // The two blocked verdicts do carry words: their rows are dim and reasonless

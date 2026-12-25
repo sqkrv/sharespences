@@ -497,8 +497,8 @@ func AssessAvailability(c AvailabilityCheck) AvailabilityVerdict {
 // (2026-08-07).
 //
 // Since 2026-08-28 that governs the call to action, not visibility: the
-// lookup boards serve blocked rows in a section of their own — «в меню, но
-// не выбрано» — because «этот банк считает код в своей категории» is worth
+// lookup boards serve blocked rows in a section of their own — «есть у
+// банка, но не выбрано» — because «этот банк считает код в своей категории» is worth
 // knowing even when the period is settled, and a board that hides it reads
 // as broken. The feed still drops them: its row advertises a rate the user
 // can go and take.

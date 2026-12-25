@@ -78,7 +78,7 @@ function PeriodBlock({ p }: { p: FriendPeriod }) {
             onClick={() => setMenuOpen((v) => !v)}
             className="text-[11px] font-semibold text-accl"
           >
-            {menuOpen ? "Скрыть меню" : `Всё меню · ещё ${menu.length}`}
+            {menuOpen ? "Скрыть" : `Все категории · ещё ${menu.length}`}
           </button>
           {menuOpen && (
             <div className="mt-1.5 space-y-1">

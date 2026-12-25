@@ -241,7 +241,7 @@ func (s *Service) sharedRows(ctx context.Context, viewerID uuid.UUID) ([]SharedF
 }
 
 // friendAvailableByCategory buckets friends' UNSELECTED, canonical-mapped menu
-// rows by category — «в меню, но не выбрано» on somebody else's card.
+// rows by category — «есть у банка, но не выбрано» on somebody else's card.
 //
 // Display only, and that is what separates it from the viewer's own S3b rows:
 // the entry carries no OfferID, because picking is the owner's action and the

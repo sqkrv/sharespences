@@ -95,7 +95,7 @@ func httpErr(err error) error {
 	case errors.Is(err, vision.ErrFailed):
 		return huma.Error422UnprocessableEntity("не удалось разобрать скриншот — попробуй другой снимок или заполни вручную")
 	case errors.Is(err, vision.ErrBadImage):
-		return huma.Error422UnprocessableEntity("файл не похож на изображение меню категорий")
+		return huma.Error422UnprocessableEntity("файл не похож на скриншот с категориями")
 	}
 	return err
 }
@@ -346,7 +346,7 @@ type OverviewSingleDTO struct {
 // decides which list carries it: `available` holds the pickable three, the
 // lookup boards' `blocked` holds slots_full/locked — dead ends this period
 // (no bank lets a pick be removed mid-period), served since 2026-08-28 as
-// «в меню, но не выбрано» rather than dropped. The feed drops them still.
+// «есть у банка, но не выбрано» rather than dropped. The feed drops them still.
 type AvailableEntryDTO struct {
 	LookupEntryDTO
 	OfferID    int64  `json:"offer_id" doc:"category_offer id — «Отметить выбранной» posts the ordinary selection for it"`

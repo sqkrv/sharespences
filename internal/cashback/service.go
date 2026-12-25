@@ -32,7 +32,7 @@ var ErrBankCategoryRequired = errors.New("выбери категорию из �
 
 // ErrBankCategoryInUse — the catalog row is cited by recorded menus, and the
 // FK is ON DELETE RESTRICT since 00039. Renaming is the way to fix a title.
-var ErrBankCategoryInUse = errors.New("категория записана в меню — переименуй её или сначала убери эти строки")
+var ErrBankCategoryInUse = errors.New("категория записана в одном из месяцев — переименуй её или сначала убери эти строки")
 
 // ErrBankCategoryWrongBank — the referenced catalog row belongs to another
 // bank than the offer period's.
@@ -538,7 +538,7 @@ func (s *Service) UpdateBankCategory(ctx context.Context, userID uuid.UUID, id i
 // and only while no recorded menu cites it.
 func (s *Service) DeleteBankCategory(ctx context.Context, userID uuid.UUID, id int64) error {
 	// Ownership before usage: a seeded row or another account's is «не
-	// найдено» whether or not a menu cites it, never «записана в меню».
+	// найдено» whether or not a menu cites it, never «записана в одном из месяцев».
 	bc, err := s.Q.GetBankCategory(ctx, db.GetBankCategoryParams{ID: id, UserID: userID})
 	if err != nil {
 		return notFound(err)
@@ -1724,7 +1724,7 @@ type LookupResultView struct {
 	Fallback  []LookupEntry    // selected «За все покупки» — pays when nothing ranks
 	Available []AvailableEntry // S3b: offered-but-unselected rows still pickable
 	Blocked   []AvailableEntry // offered-but-unselected rows this period can no longer take
-	// FriendAvailable is the same «в меню, но не выбрано» on a friend's
+	// FriendAvailable is the same «есть у банка, но не выбрано» on a friend's
 	// shared card. It reaches the row expansion, which is where the per-bank
 	// picture lives — the collapsed row says it with a dimmed logo in the
 	// stack rather than a sentence.
@@ -1972,7 +1972,7 @@ type MCCBoard struct {
 	Ranked    []LookupEntry    // selected rows, own + friends', stacked супер folded in
 	Available []AvailableEntry // exact-matched menu rows still pickable («свободный слот»)
 	Blocked   []AvailableEntry // exact-matched menu rows this period can no longer take
-	// FriendAvailable is the same «в меню, но не выбрано» fact on a friend's
+	// FriendAvailable is the same «есть у банка, но не выбрано» fact on a friend's
 	// shared card, and it is actionable in the way that matters here: the
 	// friend can still pick it if asked. Kept apart from Available because
 	// the viewer cannot pick it themselves — no offer id travels with it.

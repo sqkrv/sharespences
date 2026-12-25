@@ -258,7 +258,7 @@ function pctOf(p?: string | null): number {
   return p != null ? parseFloat(p) : -1;
 }
 
-// «В меню, но не выбрано»: rows the bank does hold for this answer, in a
+// «Есть у банка, но не выбрано»: rows the bank does hold for this answer, in a
 // period that can no longer take them — slots full, or a one-shot menu
 // already confirmed. Dead ends, so they stay out of the percent leaderboard
 // (they pay nothing here) and carry no CTA; what they carry is the fact the
@@ -270,7 +270,7 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
   if (rows.length === 0 && friendRows.length === 0) return null;
   return (
     <>
-      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">В меню, но не выбрано</p>
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
       <div className="space-y-1.5" data-sid="CB-11.h">
         {rows.map((e) => (
           <button
@@ -733,7 +733,7 @@ function CategoryScreen({ slug }: { slug: string }) {
       {lookup.data?.message && !best && (
         <Card className="space-y-1.5 p-4 text-center">
           <p className="text-sm font-semibold text-tx2">{lookup.data.message}</p>
-          <p className="text-[10.5px] font-medium text-tx4">Карта попадает сюда, когда в её меню есть эта категория и она выбрана.</p>
+          <p className="text-[10.5px] font-medium text-tx4">Карта попадает сюда, когда эта категория есть у банка и выбрана.</p>
         </Card>
       )}
 

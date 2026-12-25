@@ -172,7 +172,7 @@ function EntryRows({
               )}
               {!avail && e.friend_name && <span className="flex-none"><Chip tone="friend">друг · {e.friend_name}</Chip></span>}
               {/* Same marker their own unpicked rows carry, so one legend
-                  covers both: the outlined dot means «в меню, не выбрано». */}
+                  covers both: the outlined dot means «есть у банка, не выбрано». */}
               {unpicked && (
                 <span className="inline-flex flex-none items-baseline gap-1 text-[10px] font-semibold text-tx3">
                   <span className="h-1.5 w-1.5 flex-none self-center rounded-full border-[1.5px] border-tx4" />
@@ -460,7 +460,7 @@ function FirstRun() {
       <h2 className="text-center text-xl font-extrabold tracking-tight">Один список вместо пяти приложений</h2>
       {[
         ["🏦", "Добавь банки — слоты и лимиты подставятся из каталога"],
-        ["📸", "Скинь скрины меню месяца — категории распознаются сами"],
+        ["📸", "Добавь скриншоты из банка — категории распознаются сами"],
         ["💳", "На кассе приложение подскажет, какой картой платить"],
       ].map(([icon, text]) => (
         <Card key={icon} className="flex items-center gap-3 px-3.5 py-3">
@@ -657,12 +657,12 @@ export default function Overview() {
               {unfilled.length > 0 && (
                 <>
                   <p className="text-[15px] font-extrabold tracking-tight">
-                    {monthEmpty ? `${monthName[0].toUpperCase()}${monthName.slice(1)} ещё пуст` : "Меню занесены не везде"}
+                    {monthEmpty ? `${monthName[0].toUpperCase()}${monthName.slice(1)} ещё пуст` : "Категории добавлены не везде"}
                   </p>
                   <p className="mt-1 text-[11.5px] leading-snug font-medium text-tx2">
                     {monthEmpty
-                      ? "Меню месяца не занесены — лента не знает ставок твоих банков."
-                      : "Часть банков без меню месяца — их ставок в ленте нет."}
+                      ? "Категории на этот месяц не добавлены — лента не знает ставок твоих банков."
+                      : "У части банков нет категорий на этот месяц — их ставок в ленте нет."}
                   </p>
                   <div className="mt-2.5 space-y-1.5">
                     {unfilled.map((c) => (
@@ -783,7 +783,7 @@ export default function Overview() {
             unfilled.length === 0 &&
             (periodsKnown ? (
               <Card className="p-4 text-center text-sm font-medium text-tx3">
-                Меню занесены, но ничего не выбрано — отметь выборы в «Банках».
+                Категории добавлены, но ничего не выбрано — отметь выборы в «Банках».
               </Card>
             ) : (
               <ErrMsg error={periods.error} />

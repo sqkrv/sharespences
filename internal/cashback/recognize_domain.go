@@ -353,7 +353,7 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 		if repeated[titleKey{k.kind, k.norm}] > 1 {
 			row.NeedsReview = true
 			row.ReviewNotes = append(row.ReviewNotes,
-				fmt.Sprintf("в меню две строки «%s» с разным процентом — проверь, что это две разные выгоды", row.RawTitle))
+				fmt.Sprintf("на скриншотах две строки «%s» с разным процентом — проверь, что это две разные выгоды", row.RawTitle))
 		}
 		switch len(dr.percents) {
 		case 0:
@@ -399,10 +399,10 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 	draft.SlotCount, draft.SlotCandidates = resolveSlots(images)
 
 	if sawSummary {
-		draft.Notes = append(draft.Notes, "похоже на экран уже выбранных категорий — в меню могло быть больше строк")
+		draft.Notes = append(draft.Notes, "похоже на экран уже выбранных категорий — у банка могло быть больше строк")
 	}
 	if sawMenuOrSummary && !sawHeaderOrFooter {
-		draft.Notes = append(draft.Notes, "возможно, часть меню не попала: ни заголовок, ни нижняя кнопка не видны")
+		draft.Notes = append(draft.Notes, "возможно, часть категорий не попала: ни заголовок, ни нижняя кнопка не видны")
 	}
 	if other := mismatchedBank(draft.BankGuesses, bankName, otherBanks); other != "" {
 		draft.Notes = append(draft.Notes, fmt.Sprintf("похоже, это скриншоты другого банка (%s) — проверь, тот ли клиент выбран", other))

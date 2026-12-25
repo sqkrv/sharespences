@@ -780,7 +780,7 @@ func (g *gen) barabanStackFor(ctx context.Context, uid uuid.UUID) error {
 	return nil
 }
 
-// fillFriendUnpicked shapes the shared wallets for the «в меню, но не выбрано»
+// fillFriendUnpicked shapes the shared wallets for the «есть у банка, но не выбрано»
 // case — a friend's menu row that is not picked and that the friend still has
 // a free slot for.
 //
