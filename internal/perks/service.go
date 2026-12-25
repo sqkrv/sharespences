@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sqkrv/sharespences/internal/db"
 )
@@ -16,7 +17,17 @@ import (
 // perk.user_id — the create statements do it inside the INSERT itself, so a
 // foreign id yields 0 rows rather than a row someone else owns.
 type Service struct {
-	Q *db.Queries
+	Pool *pgxpool.Pool
+	Q    *db.Queries
+	// Now is the clock; nil = the system's.
+	Now func() time.Time
+}
+
+func (s *Service) today() time.Time {
+	if s.Now != nil {
+		return day(s.Now())
+	}
+	return day(time.Now())
 }
 
 func notFound(err error) error {
@@ -52,6 +63,7 @@ type PerkRow struct {
 	Name         string
 	Unit         string
 	Note         *string
+	Schedule     Schedule
 }
 
 func (s *Service) CreatePerk(ctx context.Context, userID uuid.UUID, bankClientID int64, name, unit string, note *string) (db.Perk, error) {
@@ -59,9 +71,8 @@ func (s *Service) CreatePerk(ctx context.Context, userID uuid.UUID, bankClientID
 	if err := ValidatePerk(name, unit); err != nil {
 		return db.Perk{}, err
 	}
-	p, err := s.Q.CreatePerk(ctx, db.CreatePerkParams{
-		UserID: userID, BankClientID: bankClientID, Name: name, Unit: unit, Note: note,
-	})
+	p, err := s.Q.CreatePerk(ctx, createParams(userID, bankClientID, name, unit, note,
+		Schedule{MonthDay: 1, YearMonth: time.January, YearDay: 1}))
 	if isPgCode(err, "23505") {
 		return db.Perk{}, ErrPerkExists
 	}
@@ -80,6 +91,10 @@ func (s *Service) ListPerks(ctx context.Context, userID uuid.UUID) ([]PerkRow, e
 		out[i] = PerkRow{
 			ID: r.ID, BankClientID: r.BankClientID, ClientLabel: r.ClientLabel,
 			BankID: r.BankID, BankName: r.BankName, Name: r.Name, Unit: r.Unit, Note: r.Note,
+			Schedule: ScheduleOf(db.Perk{
+				MonthLimit: r.MonthLimit, MonthStartDay: r.MonthStartDay, YearLimit: r.YearLimit,
+				YearStartMonth: r.YearStartMonth, YearStartDay: r.YearStartDay, YearFrom: r.YearFrom,
+			}),
 		}
 	}
 	return out, nil
@@ -93,6 +108,10 @@ func (s *Service) GetPerk(ctx context.Context, userID uuid.UUID, id int64) (Perk
 	return PerkRow{
 		ID: r.ID, BankClientID: r.BankClientID, ClientLabel: r.ClientLabel,
 		BankID: r.BankID, BankName: r.BankName, Name: r.Name, Unit: r.Unit, Note: r.Note,
+		Schedule: ScheduleOf(db.Perk{
+			MonthLimit: r.MonthLimit, MonthStartDay: r.MonthStartDay, YearLimit: r.YearLimit,
+			YearStartMonth: r.YearStartMonth, YearStartDay: r.YearStartDay, YearFrom: r.YearFrom,
+		}),
 	}, nil
 }
 
@@ -286,6 +305,7 @@ type QuotaView struct {
 	Window      Window
 	InitialSize int
 	Size        int
+	Limit       int
 	Used        int
 	Remaining   int
 	Note        *string
@@ -324,6 +344,7 @@ func view(id int64, parentID *int64, w Window, initial int, note *string, events
 	v := QuotaView{
 		ID: id, ParentID: parentID, Window: w, InitialSize: initial, Note: note,
 		Size: EffectiveSize(q, events, asOf), Used: Consumed(q, events, asOf),
+		Limit:       Limit(q, events, asOf),
 		Discrepancy: CheckSnapshot(q, events, snap),
 	}
 	v.Remaining = v.Size - v.Used
@@ -338,6 +359,9 @@ func view(id int64, parentID *int64, w Window, initial int, note *string, events
 // each perk's currently running windows and the monthly children inside them.
 func (s *Service) Overview(ctx context.Context, userID uuid.UUID, on time.Time) ([]ClientView, error) {
 	asOf := day(on)
+	if err := s.openDue(ctx, userID, asOf); err != nil {
+		return nil, err
+	}
 	rows, err := s.Q.ListActivePerkQuotasForUser(ctx, db.ListActivePerkQuotasForUserParams{UserID: userID, OnDate: asOf})
 	if err != nil {
 		return nil, err
@@ -460,6 +484,9 @@ func (s *Service) PerkHistory(ctx context.Context, userID uuid.UUID, perkID int6
 	asOf := day(on)
 	perk, err := s.GetPerk(ctx, userID, perkID)
 	if err != nil {
+		return PerkHistory{}, err
+	}
+	if err := s.openDue(ctx, userID, asOf); err != nil {
 		return PerkHistory{}, err
 	}
 	quotas, err := s.Q.ListPerkQuotasForPerk(ctx, db.ListPerkQuotasForPerkParams{PerkID: perkID, UserID: userID})

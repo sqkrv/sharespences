@@ -16,8 +16,11 @@
 -- insert reads bank_client scoped by the session user, so a foreign or missing
 -- client yields 0 rows → 404.
 -- name: CreatePerk :one
-insert into perk (user_id, bank_client_id, name, unit, note)
-select cl.user_id, cl.id, sqlc.arg(name), sqlc.arg(unit), sqlc.narg(note)
+insert into perk (user_id, bank_client_id, name, unit, note, month_limit, month_start_day,
+                  year_limit, year_start_month, year_start_day, year_from)
+select cl.user_id, cl.id, sqlc.arg(name), sqlc.arg(unit), sqlc.narg(note),
+       sqlc.narg(month_limit), sqlc.arg(month_start_day), sqlc.narg(year_limit),
+       sqlc.arg(year_start_month), sqlc.arg(year_start_day), sqlc.narg(year_from)
 from bank_client cl
 where cl.id = sqlc.arg(bank_client_id)
   and cl.user_id = sqlc.arg(user_id)
@@ -49,6 +52,60 @@ set name = coalesce(sqlc.narg(name), name),
 where id = sqlc.arg(id)
   and user_id = sqlc.arg(user_id)
 returning *;
+
+-- SetPerkSchedule replaces the limits and start days as a whole: a cleared
+-- limit is a decision («больше не открывать»), not a field left out.
+-- name: SetPerkSchedule :exec
+update perk
+set month_limit      = sqlc.narg(month_limit),
+    month_start_day  = sqlc.arg(month_start_day),
+    year_limit       = sqlc.narg(year_limit),
+    year_start_month = sqlc.arg(year_start_month),
+    year_start_day   = sqlc.arg(year_start_day),
+    year_from        = sqlc.narg(year_from)
+where id = sqlc.arg(id)
+  and user_id = sqlc.arg(user_id);
+
+-- LockPerkForUser serializes writers that read a perk's windows first: two
+-- screens opening on the 1st must not both open the month.
+-- name: LockPerkForUser :one
+select *
+from perk
+where id = $1
+  and user_id = $2
+    for update;
+
+-- name: ListScheduledPerksForUser :many
+select *
+from perk
+where user_id = $1
+  and (month_limit is not null or year_limit is not null)
+order by id;
+
+-- name: ListPerkWindowsForUser :many
+select q.*
+from perk_quota q
+         join perk p on p.id = q.perk_id
+where p.user_id = $1
+order by q.perk_id, q.window_start, q.id;
+
+-- AdoptPerkMonths puts months that stood on their own inside a year that has
+-- just been filled in, so their uses count towards it.
+-- name: AdoptPerkMonths :exec
+update perk_quota q
+set parent_quota_id = sqlc.arg(parent_id)::bigint
+where q.perk_id = sqlc.arg(perk_id)
+  and q.id <> sqlc.arg(parent_id)::bigint
+  and q.parent_quota_id is null
+  and q.window_start between sqlc.arg(year_start) and sqlc.arg(year_end)
+  and q.window_end - q.window_start <= 31;
+
+-- name: DeletePerkQuotasForUser :exec
+delete
+from perk_quota q using perk p
+where p.id = q.perk_id
+  and q.perk_id = $1
+  and p.user_id = $2;
 
 -- DeletePerkForUser leaves the 409 to the caller: perk_quota.perk_id is a plain
 -- FK, so a perk with windows fails with 23503 rather than taking a ledger down
@@ -207,6 +264,11 @@ from perk_quota q
 where q.id = sqlc.arg(quota_id)
   and p.user_id = sqlc.arg(user_id)
 returning *;
+
+-- name: SetPerkEventQty :exec
+update perk_event
+set qty = $2
+where id = $1;
 
 -- name: DeletePerkEventForUser :execrows
 delete

@@ -49,7 +49,9 @@ func httpErr(err error) error {
 		errors.Is(err, ErrChildMismatch), errors.Is(err, ErrSizeLocked),
 		errors.Is(err, ErrQtyPositive), errors.Is(err, ErrQtyNonNegative),
 		errors.Is(err, ErrQtyNonZero), errors.Is(err, ErrRemainingNegative),
-		errors.Is(err, ErrUnknownKind):
+		errors.Is(err, ErrUnknownKind), errors.Is(err, ErrLimitRequired),
+		errors.Is(err, ErrLimitPositive), errors.Is(err, ErrStartDay),
+		errors.Is(err, ErrLeftOverLimit), errors.Is(err, ErrYearKnown):
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	return err
@@ -69,12 +71,46 @@ type PerkDTO struct {
 	Name         string  `json:"name"`
 	Unit         string  `json:"unit" doc:"счётная единица в единственном числе: «поездка», «преференция», «проход»"`
 	Note         *string `json:"note,omitempty"`
+
+	Schedule PerkScheduleDTO `json:"schedule"`
 }
 
-// The wire shape and the service row have the same fields, so the conversion
-// is the whole mapping — and the day they diverge it stops compiling here
-// rather than dropping a field silently.
-func perkDTO(p PerkRow) PerkDTO { return PerkDTO(p) }
+func perkDTO(p PerkRow) PerkDTO {
+	return PerkDTO{
+		ID: p.ID, BankClientID: p.BankClientID, ClientLabel: p.ClientLabel, BankID: p.BankID, BankName: p.BankName,
+		Name: p.Name, Unit: p.Unit, Note: p.Note, Schedule: scheduleDTO(p.Schedule),
+	}
+}
+
+// PerkScheduleDTO is what opens a perk's months and years. No limit at a level
+// means that level is not counted.
+type PerkScheduleDTO struct {
+	MonthLimit     *int    `json:"month_limit,omitempty" minimum:"1" maximum:"100000" doc:"раз в месяц; нет — месяцы не открываются"`
+	MonthStartDay  int     `json:"month_start_day,omitempty" minimum:"1" maximum:"28" default:"1"`
+	YearLimit      *int    `json:"year_limit,omitempty" minimum:"1" maximum:"100000" doc:"раз в год; нет — годы не открываются"`
+	YearStartMonth int     `json:"year_start_month,omitempty" minimum:"1" maximum:"12" default:"1"`
+	YearStartDay   int     `json:"year_start_day,omitempty" minimum:"1" maximum:"28" default:"1"`
+	YearFrom       *string `json:"year_from,omitempty" format:"date" readOnly:"true" doc:"остаток за текущий год неизвестен, счёт начнётся с этой даты"`
+}
+
+func scheduleDTO(s Schedule) PerkScheduleDTO {
+	out := PerkScheduleDTO{
+		MonthLimit: s.MonthLimit, MonthStartDay: s.MonthDay,
+		YearLimit: s.YearLimit, YearStartMonth: int(s.YearMonth), YearStartDay: s.YearDay,
+	}
+	if s.YearFrom != nil {
+		d := s.YearFrom.Format(dateFmt)
+		out.YearFrom = &d
+	}
+	return out
+}
+
+func (d PerkScheduleDTO) domain() Schedule {
+	return Schedule{
+		MonthLimit: d.MonthLimit, MonthDay: d.MonthStartDay,
+		YearLimit: d.YearLimit, YearMonth: time.Month(d.YearStartMonth), YearDay: d.YearStartDay,
+	}
+}
 
 // PerkDiscrepancyDTO is the «расходится с банком» badge. It is a state, never an
 // error: the bank's counter is authoritative and opaque, so the app shows the
@@ -93,6 +129,8 @@ type PerkQuotaDTO struct {
 	ParentQuotaID *int64              `json:"parent_quota_id,omitempty"`
 	WindowStart   string              `json:"window_start" format:"date"`
 	WindowEnd     string              `json:"window_end" format:"date"`
+	Level         string              `json:"level" enum:"month,year"`
+	Limit         int                 `json:"limit" doc:"сколько даёт банк: размер без корректировок"`
 	InitialSize   int                 `json:"initial_size" doc:"размер, с которым период открылся; дальше его двигают события"`
 	Size          int                 `json:"size" doc:"действующий размер: последний resize плюс grant'ы и adjust'ы"`
 	Used          int                 `json:"used" doc:"для годового пула включает списания месячных периодов внутри него"`
@@ -103,17 +141,25 @@ type PerkQuotaDTO struct {
 	Children      []PerkQuotaDTO      `json:"children,omitempty" doc:"месячные подпериоды внутри годового пула"`
 }
 
+func level(w Window) string {
+	if w.IsMonth() {
+		return "month"
+	}
+	return "year"
+}
+
 func quotaDTO(v QuotaView) PerkQuotaDTO {
 	out := PerkQuotaDTO{
 		ID: v.ID, ParentQuotaID: v.ParentID,
 		WindowStart: v.Window.Start.Format(dateFmt), WindowEnd: v.Window.End.Format(dateFmt),
+		Level: level(v.Window), Limit: v.Limit,
 		InitialSize: v.InitialSize, Size: v.Size, Used: v.Used, Remaining: v.Remaining, Note: v.Note,
 	}
 	if v.Discrepancy != nil {
 		out.Discrepancy = &PerkDiscrepancyDTO{
 			SnapshotID: v.Discrepancy.SnapshotID,
 			Delta:      v.Discrepancy.Delta, Computed: v.Discrepancy.Computed,
-			Bank:       v.Discrepancy.Bank, ObservedOn: v.Discrepancy.ObservedOn.Format(dateFmt),
+			Bank: v.Discrepancy.Bank, ObservedOn: v.Discrepancy.ObservedOn.Format(dateFmt),
 		}
 	}
 	if v.LastSeenOn != nil {
@@ -132,6 +178,7 @@ func rawQuotaDTO(q db.PerkQuotum) PerkQuotaDTO {
 	return PerkQuotaDTO{
 		ID: q.ID, ParentQuotaID: q.ParentQuotaID,
 		WindowStart: q.WindowStart.Format(dateFmt), WindowEnd: q.WindowEnd.Format(dateFmt),
+		Level: level(windowOf(q)), Limit: int(q.Size),
 		InitialSize: int(q.Size), Size: int(q.Size), Remaining: int(q.Size), Note: q.Note,
 	}
 }
@@ -247,22 +294,38 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Body struct {
 			BankClientID int64   `json:"bank_client_id" doc:"держатель, которому принадлежит привилегия"`
 			Name         string  `json:"name" minLength:"1"`
-			Unit         string  `json:"unit" minLength:"1" doc:"счётная единица: «поездка», «преференция», «проход»"`
+			Unit         string  `json:"unit,omitempty" minLength:"1" default:"раз" doc:"счётная единица: «поездка», «преференция», «проход»"`
 			Note         *string `json:"note,omitempty" doc:"свободный текст: лимиты на поездку, как заявить, ссылка на тариф"`
+
+			Schedule  *PerkScheduleDTO `json:"schedule,omitempty" doc:"с лимитами текущие месяц и год открываются сразу, следующие — сами"`
+			MonthLeft *int             `json:"month_left,omitempty" minimum:"0" doc:"осталось в этом месяце; нет — ничего не потрачено"`
+			YearLeft  *int             `json:"year_left,omitempty" minimum:"0" doc:"осталось за год; нет — неизвестно, счёт начнётся со следующего года"`
+			On        *string          `json:"on,omitempty" format:"date" doc:"по умолчанию сегодня"`
 		}
 	}) (*struct{ Body PerkDTO }, error) {
-		p, err := s.CreatePerk(ctx, auth.UserID(ctx), in.Body.BankClientID, in.Body.Name, in.Body.Unit, in.Body.Note)
+		on, err := optDate(in.Body.On, "дата")
+		if err != nil {
+			return nil, err
+		}
+		var p db.Perk
+		if in.Body.Schedule != nil {
+			p, err = s.CreateScheduledPerk(ctx, auth.UserID(ctx), in.Body.BankClientID, in.Body.Name, in.Body.Unit, in.Body.Note,
+				in.Body.Schedule.domain(), PerkStart{MonthLeft: in.Body.MonthLeft, YearLeft: in.Body.YearLeft}, on)
+		} else {
+			p, err = s.CreatePerk(ctx, auth.UserID(ctx), in.Body.BankClientID, in.Body.Name, in.Body.Unit, in.Body.Note)
+		}
 		if err != nil {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body PerkDTO }{PerkDTO{
 			ID: p.ID, BankClientID: p.BankClientID, Name: p.Name, Unit: p.Unit, Note: p.Note,
+			Schedule: scheduleDTO(ScheduleOf(p)),
 		}}, nil
 	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "perks-update", Method: http.MethodPatch,
-		Path: "/api/v1/perks/{id}", Summary: "Rename a perk or edit its note", Tags: []string{"perks"},
+		Path: "/api/v1/perks/{id}", Summary: "Rename a perk, edit its note or its limits", Tags: []string{"perks"},
 	}, func(ctx context.Context, in *struct {
 		ID   int64 `path:"id"`
 		Body struct {
@@ -270,14 +333,28 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Unit    *string `json:"unit,omitempty"`
 			SetNote bool    `json:"set_note,omitempty" doc:"true — записать note как есть (в том числе пустой, чтобы очистить)"`
 			Note    *string `json:"note,omitempty"`
+
+			Schedule *PerkScheduleDTO `json:"schedule,omitempty" doc:"заменяет лимиты целиком; текущий период меняется сразу, прошлые — нет"`
+			YearLeft *int             `json:"year_left,omitempty" minimum:"0" doc:"остаток за год, если он был неизвестен; только вместе со schedule"`
+			On       *string          `json:"on,omitempty" format:"date" doc:"по умолчанию сегодня"`
 		}
 	}) (*struct{ Body PerkDTO }, error) {
+		if in.Body.Schedule != nil {
+			on, err := optDate(in.Body.On, "дата")
+			if err != nil {
+				return nil, err
+			}
+			if err := s.SetSchedule(ctx, auth.UserID(ctx), in.ID, in.Body.Schedule.domain(), in.Body.YearLeft, on); err != nil {
+				return nil, httpErr(err)
+			}
+		}
 		p, err := s.UpdatePerk(ctx, auth.UserID(ctx), in.ID, in.Body.Name, in.Body.Unit, in.Body.SetNote, in.Body.Note)
 		if err != nil {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body PerkDTO }{PerkDTO{
 			ID: p.ID, BankClientID: p.BankClientID, Name: p.Name, Unit: p.Unit, Note: p.Note,
+			Schedule: scheduleDTO(ScheduleOf(p)),
 		}}, nil
 	})
 
@@ -286,9 +363,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Path: "/api/v1/perks/{id}", Summary: "Delete a perk (409 while it has quota windows)", Tags: []string{"perks"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *struct {
-		ID int64 `path:"id"`
+		ID          int64 `path:"id"`
+		WithHistory bool  `query:"with_history" doc:"удалить вместе с периодами и всеми записями"`
 	}) (*struct{}, error) {
-		if err := s.DeletePerk(ctx, auth.UserID(ctx), in.ID); err != nil {
+		drop := s.DeletePerk
+		if in.WithHistory {
+			drop = s.DeletePerkWithHistory
+		}
+		if err := drop(ctx, auth.UserID(ctx), in.ID); err != nil {
 			return nil, httpErr(err)
 		}
 		return &struct{}{}, nil
@@ -401,6 +483,28 @@ func RegisterHTTP(api huma.API, s *Service) {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body PerkQuotaDTO }{rawQuotaDTO(q)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "perks-quota-remaining", Method: http.MethodPut,
+		Path: "/api/v1/perks/quotas/{id}/remaining", Summary: "Set how much is left in a window", Tags: []string{"perks"},
+		Description:   "The difference is written to the ledger. On a month it is a use, or one taken back, and the year follows. On a year with months inside it is a correction.",
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *struct {
+		ID   int64 `path:"id"`
+		Body struct {
+			Remaining int     `json:"remaining" minimum:"0" maximum:"100000"`
+			On        *string `json:"on,omitempty" format:"date" doc:"по умолчанию сегодня; в закончившийся период запись ложится его последним днём"`
+		}
+	}) (*struct{}, error) {
+		on, err := optDate(in.Body.On, "дата")
+		if err != nil {
+			return nil, err
+		}
+		if err := s.SetRemaining(ctx, auth.UserID(ctx), in.ID, in.Body.Remaining, on); err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{}{}, nil
 	})
 
 	huma.Register(api, huma.Operation{

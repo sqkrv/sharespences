@@ -13,6 +13,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adoptPerkMonths = `-- name: AdoptPerkMonths :exec
+update perk_quota q
+set parent_quota_id = $1::bigint
+where q.perk_id = $2
+  and q.id <> $1::bigint
+  and q.parent_quota_id is null
+  and q.window_start between $3 and $4
+  and q.window_end - q.window_start <= 31
+`
+
+type AdoptPerkMonthsParams struct {
+	ParentID  int64
+	PerkID    int64
+	YearStart time.Time
+	YearEnd   time.Time
+}
+
+// AdoptPerkMonths puts months that stood on their own inside a year that has
+// just been filled in, so their uses count towards it.
+func (q *Queries) AdoptPerkMonths(ctx context.Context, arg AdoptPerkMonthsParams) error {
+	_, err := q.db.Exec(ctx, adoptPerkMonths,
+		arg.ParentID,
+		arg.PerkID,
+		arg.YearStart,
+		arg.YearEnd,
+	)
+	return err
+}
+
 const countPerkQuotaHistory = `-- name: CountPerkQuotaHistory :one
 select (select count(*) from perk_event e where e.quota_id = $1)    as events,
        (select count(*) from perk_snapshot s where s.quota_id = $1) as snapshots
@@ -34,20 +63,29 @@ func (q *Queries) CountPerkQuotaHistory(ctx context.Context, quotaID int64) (Cou
 
 const createPerk = `-- name: CreatePerk :one
 
-insert into perk (user_id, bank_client_id, name, unit, note)
-select cl.user_id, cl.id, $1, $2, $3
+insert into perk (user_id, bank_client_id, name, unit, note, month_limit, month_start_day,
+                  year_limit, year_start_month, year_start_day, year_from)
+select cl.user_id, cl.id, $1, $2, $3,
+       $4, $5, $6,
+       $7, $8, $9
 from bank_client cl
-where cl.id = $4
-  and cl.user_id = $5
-returning id, user_id, name, unit, note, created_at, bank_client_id
+where cl.id = $10
+  and cl.user_id = $11
+returning id, user_id, name, unit, note, created_at, bank_client_id, month_limit, month_start_day, year_limit, year_start_month, year_start_day, year_from
 `
 
 type CreatePerkParams struct {
-	Name         string
-	Unit         string
-	Note         *string
-	BankClientID int64
-	UserID       uuid.UUID
+	Name           string
+	Unit           string
+	Note           *string
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	YearFrom       *time.Time
+	BankClientID   int64
+	UserID         uuid.UUID
 }
 
 // Привилегии module queries (docs/specs/perks.md). The module owns perk /
@@ -71,6 +109,12 @@ func (q *Queries) CreatePerk(ctx context.Context, arg CreatePerkParams) (Perk, e
 		arg.Name,
 		arg.Unit,
 		arg.Note,
+		arg.MonthLimit,
+		arg.MonthStartDay,
+		arg.YearLimit,
+		arg.YearStartMonth,
+		arg.YearStartDay,
+		arg.YearFrom,
 		arg.BankClientID,
 		arg.UserID,
 	)
@@ -83,6 +127,12 @@ func (q *Queries) CreatePerk(ctx context.Context, arg CreatePerkParams) (Perk, e
 		&i.Note,
 		&i.CreatedAt,
 		&i.BankClientID,
+		&i.MonthLimit,
+		&i.MonthStartDay,
+		&i.YearLimit,
+		&i.YearStartMonth,
+		&i.YearStartDay,
+		&i.YearFrom,
 	)
 	return i, err
 }
@@ -282,6 +332,24 @@ func (q *Queries) DeletePerkQuotaForUser(ctx context.Context, arg DeletePerkQuot
 	return result.RowsAffected(), nil
 }
 
+const deletePerkQuotasForUser = `-- name: DeletePerkQuotasForUser :exec
+delete
+from perk_quota q using perk p
+where p.id = q.perk_id
+  and q.perk_id = $1
+  and p.user_id = $2
+`
+
+type DeletePerkQuotasForUserParams struct {
+	PerkID int64
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeletePerkQuotasForUser(ctx context.Context, arg DeletePerkQuotasForUserParams) error {
+	_, err := q.db.Exec(ctx, deletePerkQuotasForUser, arg.PerkID, arg.UserID)
+	return err
+}
+
 const deletePerkSnapshotForUser = `-- name: DeletePerkSnapshotForUser :execrows
 delete
 from perk_snapshot s using perk_quota q, perk p
@@ -305,7 +373,7 @@ func (q *Queries) DeletePerkSnapshotForUser(ctx context.Context, arg DeletePerkS
 }
 
 const getPerkForUser = `-- name: GetPerkForUser :one
-select p.id, p.user_id, p.name, p.unit, p.note, p.created_at, p.bank_client_id, cl.bank_id, cl.label as client_label, b.name as bank_name
+select p.id, p.user_id, p.name, p.unit, p.note, p.created_at, p.bank_client_id, p.month_limit, p.month_start_day, p.year_limit, p.year_start_month, p.year_start_day, p.year_from, cl.bank_id, cl.label as client_label, b.name as bank_name
 from perk p
          join bank_client cl on cl.id = p.bank_client_id
          join bank b on b.id = cl.bank_id
@@ -319,16 +387,22 @@ type GetPerkForUserParams struct {
 }
 
 type GetPerkForUserRow struct {
-	ID           int64
-	UserID       uuid.UUID
-	Name         string
-	Unit         string
-	Note         *string
-	CreatedAt    time.Time
-	BankClientID int64
-	BankID       int32
-	ClientLabel  *string
-	BankName     string
+	ID             int64
+	UserID         uuid.UUID
+	Name           string
+	Unit           string
+	Note           *string
+	CreatedAt      time.Time
+	BankClientID   int64
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	YearFrom       *time.Time
+	BankID         int32
+	ClientLabel    *string
+	BankName       string
 }
 
 func (q *Queries) GetPerkForUser(ctx context.Context, arg GetPerkForUserParams) (GetPerkForUserRow, error) {
@@ -342,6 +416,12 @@ func (q *Queries) GetPerkForUser(ctx context.Context, arg GetPerkForUserParams) 
 		&i.Note,
 		&i.CreatedAt,
 		&i.BankClientID,
+		&i.MonthLimit,
+		&i.MonthStartDay,
+		&i.YearLimit,
+		&i.YearStartMonth,
+		&i.YearStartDay,
+		&i.YearFrom,
 		&i.BankID,
 		&i.ClientLabel,
 		&i.BankName,
@@ -762,8 +842,47 @@ func (q *Queries) ListPerkSnapshotsForPerk(ctx context.Context, arg ListPerkSnap
 	return items, nil
 }
 
+const listPerkWindowsForUser = `-- name: ListPerkWindowsForUser :many
+select q.id, q.perk_id, q.parent_quota_id, q.window_start, q.window_end, q.size, q.note, q.created_at, q.is_child, q.parent_is_root
+from perk_quota q
+         join perk p on p.id = q.perk_id
+where p.user_id = $1
+order by q.perk_id, q.window_start, q.id
+`
+
+func (q *Queries) ListPerkWindowsForUser(ctx context.Context, userID uuid.UUID) ([]PerkQuotum, error) {
+	rows, err := q.db.Query(ctx, listPerkWindowsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PerkQuotum
+	for rows.Next() {
+		var i PerkQuotum
+		if err := rows.Scan(
+			&i.ID,
+			&i.PerkID,
+			&i.ParentQuotaID,
+			&i.WindowStart,
+			&i.WindowEnd,
+			&i.Size,
+			&i.Note,
+			&i.CreatedAt,
+			&i.IsChild,
+			&i.ParentIsRoot,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPerksForUser = `-- name: ListPerksForUser :many
-select p.id, p.user_id, p.name, p.unit, p.note, p.created_at, p.bank_client_id, cl.bank_id, cl.label as client_label, b.name as bank_name
+select p.id, p.user_id, p.name, p.unit, p.note, p.created_at, p.bank_client_id, p.month_limit, p.month_start_day, p.year_limit, p.year_start_month, p.year_start_day, p.year_from, cl.bank_id, cl.label as client_label, b.name as bank_name
 from perk p
          join bank_client cl on cl.id = p.bank_client_id
          join bank b on b.id = cl.bank_id
@@ -772,16 +891,22 @@ order by b.name, cl.label nulls first, p.name
 `
 
 type ListPerksForUserRow struct {
-	ID           int64
-	UserID       uuid.UUID
-	Name         string
-	Unit         string
-	Note         *string
-	CreatedAt    time.Time
-	BankClientID int64
-	BankID       int32
-	ClientLabel  *string
-	BankName     string
+	ID             int64
+	UserID         uuid.UUID
+	Name           string
+	Unit           string
+	Note           *string
+	CreatedAt      time.Time
+	BankClientID   int64
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	YearFrom       *time.Time
+	BankID         int32
+	ClientLabel    *string
+	BankName       string
 }
 
 func (q *Queries) ListPerksForUser(ctx context.Context, userID uuid.UUID) ([]ListPerksForUserRow, error) {
@@ -801,6 +926,12 @@ func (q *Queries) ListPerksForUser(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.Note,
 			&i.CreatedAt,
 			&i.BankClientID,
+			&i.MonthLimit,
+			&i.MonthStartDay,
+			&i.YearLimit,
+			&i.YearStartMonth,
+			&i.YearStartDay,
+			&i.YearFrom,
 			&i.BankID,
 			&i.ClientLabel,
 			&i.BankName,
@@ -815,6 +946,139 @@ func (q *Queries) ListPerksForUser(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listScheduledPerksForUser = `-- name: ListScheduledPerksForUser :many
+select id, user_id, name, unit, note, created_at, bank_client_id, month_limit, month_start_day, year_limit, year_start_month, year_start_day, year_from
+from perk
+where user_id = $1
+  and (month_limit is not null or year_limit is not null)
+order by id
+`
+
+func (q *Queries) ListScheduledPerksForUser(ctx context.Context, userID uuid.UUID) ([]Perk, error) {
+	rows, err := q.db.Query(ctx, listScheduledPerksForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Perk
+	for rows.Next() {
+		var i Perk
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.Unit,
+			&i.Note,
+			&i.CreatedAt,
+			&i.BankClientID,
+			&i.MonthLimit,
+			&i.MonthStartDay,
+			&i.YearLimit,
+			&i.YearStartMonth,
+			&i.YearStartDay,
+			&i.YearFrom,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPerkForUser = `-- name: LockPerkForUser :one
+select id, user_id, name, unit, note, created_at, bank_client_id, month_limit, month_start_day, year_limit, year_start_month, year_start_day, year_from
+from perk
+where id = $1
+  and user_id = $2
+    for update
+`
+
+type LockPerkForUserParams struct {
+	ID     int64
+	UserID uuid.UUID
+}
+
+// LockPerkForUser serializes writers that read a perk's windows first: two
+// screens opening on the 1st must not both open the month.
+func (q *Queries) LockPerkForUser(ctx context.Context, arg LockPerkForUserParams) (Perk, error) {
+	row := q.db.QueryRow(ctx, lockPerkForUser, arg.ID, arg.UserID)
+	var i Perk
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Unit,
+		&i.Note,
+		&i.CreatedAt,
+		&i.BankClientID,
+		&i.MonthLimit,
+		&i.MonthStartDay,
+		&i.YearLimit,
+		&i.YearStartMonth,
+		&i.YearStartDay,
+		&i.YearFrom,
+	)
+	return i, err
+}
+
+const setPerkEventQty = `-- name: SetPerkEventQty :exec
+update perk_event
+set qty = $2
+where id = $1
+`
+
+type SetPerkEventQtyParams struct {
+	ID  int64
+	Qty int32
+}
+
+func (q *Queries) SetPerkEventQty(ctx context.Context, arg SetPerkEventQtyParams) error {
+	_, err := q.db.Exec(ctx, setPerkEventQty, arg.ID, arg.Qty)
+	return err
+}
+
+const setPerkSchedule = `-- name: SetPerkSchedule :exec
+update perk
+set month_limit      = $1,
+    month_start_day  = $2,
+    year_limit       = $3,
+    year_start_month = $4,
+    year_start_day   = $5,
+    year_from        = $6
+where id = $7
+  and user_id = $8
+`
+
+type SetPerkScheduleParams struct {
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	YearFrom       *time.Time
+	ID             int64
+	UserID         uuid.UUID
+}
+
+// SetPerkSchedule replaces the limits and start days as a whole: a cleared
+// limit is a decision («больше не открывать»), not a field left out.
+func (q *Queries) SetPerkSchedule(ctx context.Context, arg SetPerkScheduleParams) error {
+	_, err := q.db.Exec(ctx, setPerkSchedule,
+		arg.MonthLimit,
+		arg.MonthStartDay,
+		arg.YearLimit,
+		arg.YearStartMonth,
+		arg.YearStartDay,
+		arg.YearFrom,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
+}
+
 const updatePerkForUser = `-- name: UpdatePerkForUser :one
 update perk
 set name = coalesce($1, name),
@@ -822,7 +1086,7 @@ set name = coalesce($1, name),
     note = case when $3::boolean then $4 else note end
 where id = $5
   and user_id = $6
-returning id, user_id, name, unit, note, created_at, bank_client_id
+returning id, user_id, name, unit, note, created_at, bank_client_id, month_limit, month_start_day, year_limit, year_start_month, year_start_day, year_from
 `
 
 type UpdatePerkForUserParams struct {
@@ -854,6 +1118,12 @@ func (q *Queries) UpdatePerkForUser(ctx context.Context, arg UpdatePerkForUserPa
 		&i.Note,
 		&i.CreatedAt,
 		&i.BankClientID,
+		&i.MonthLimit,
+		&i.MonthStartDay,
+		&i.YearLimit,
+		&i.YearStartMonth,
+		&i.YearStartDay,
+		&i.YearFrom,
 	)
 	return i, err
 }
