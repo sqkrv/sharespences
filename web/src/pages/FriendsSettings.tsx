@@ -5,6 +5,7 @@ import { api, unwrap, ApiError, type Friend, type FriendRequest } from "../api/c
 import { useMe } from "../auth";
 import { useClients, useInvalidateFriends, useIncomingRequests } from "../hooks";
 import { BankBadge, Btn, Card, Empty, ErrMsg, Input, SegTabs, Spinner } from "../components/ui";
+import { Sheet } from "../components/Sheet";
 import { USERNAME_MAX, afterDecision, normalizeUsername } from "../lib";
 
 // CB-07 «Друзья и шэринг» (redesign 4e, 2026-08-12): two cuts instead of
@@ -153,7 +154,76 @@ function FriendsCut() {
   );
 }
 
+// CB-07.e: right after «Принять», because a friendship opens nothing by
+// itself and the setting behind the friend's row is easy to miss.
+function ShareSheet({ friend, onClose }: { friend: Friend; onClose: () => void }) {
+  const clients = useClients();
+  const invalidate = useInvalidateFriends();
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const id of open) {
+        unwrap(
+          await api.PUT("/api/v1/friends/sharing", { body: { bank_client_id: id, friend_user_id: friend.user_id, shared: true } }),
+        );
+      }
+    },
+    onSettled: invalidate,
+    onSuccess: onClose,
+  });
+  return (
+    <Sheet onClose={onClose} title="Что открыть другу?" sid="CB-07.e">
+      <div className="space-y-3 pb-1">
+        <p className="text-[12.5px] leading-snug font-medium text-tx2">
+          {friend.display_name} увидит категории и проценты. Лимиты останутся у тебя.
+        </p>
+        <div className="divide-y divide-brd/70 rounded-2xl border border-brd bg-srf2">
+          {(clients.data ?? []).map((c) => {
+            const on = open.has(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="switch"
+                aria-checked={on}
+                className="flex w-full items-center gap-3 px-3.5 py-3 text-left"
+                onClick={() =>
+                  setOpen((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(c.id)) next.add(c.id);
+                    return next;
+                  })
+                }
+              >
+                <BankBadge name={c.bank_name ?? ""} size={26} />
+                <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">
+                  {c.bank_name}
+                  {c.label && <span className="font-medium text-tx4"> · {c.label}</span>}
+                </span>
+                <span className={`h-5 w-9 flex-none rounded-full p-0.5 transition ${on ? "bg-acc" : "bg-inset"}`}>
+                  <span className={`block h-4 w-4 rounded-full bg-white transition ${on ? "translate-x-4" : ""}`} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <ErrMsg error={save.error} />
+        <Btn className="w-full !py-3" disabled={open.size === 0 || save.isPending} onClick={() => save.mutate()}>
+          Готово
+        </Btn>
+        <Btn variant="ghost" className="w-full" disabled={save.isPending} onClick={onClose}>
+          Пока ничего
+        </Btn>
+      </div>
+    </Sheet>
+  );
+}
+
 function RequestsCut() {
+  const clients = useClients();
+  const friends = useFriends();
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const newFriend = friends.data?.find((f) => f.username === accepted);
   const [username, setUsername] = useState("");
   const [submitted, setSubmitted] = useState("");
   const me = useMe();
@@ -186,13 +256,14 @@ function RequestsCut() {
   });
 
   const respond = useMutation({
-    mutationFn: async ({ id, action }: { id: number; action: "accept" | "decline" | "cancel" }) => {
+    mutationFn: async ({ id, action }: { id: number; action: "accept" | "decline" | "cancel"; username?: string }) => {
       const path = { params: { path: { id } } };
       if (action === "cancel") return unwrap(await api.DELETE("/api/v1/friends/requests/{id}", path));
       if (action === "accept") return unwrap(await api.POST("/api/v1/friends/requests/{id}/accept", path));
       return unwrap(await api.POST("/api/v1/friends/requests/{id}/decline", path));
     },
-    onSuccess: async () => {
+    onSuccess: async (_, { action, username }) => {
+      if (action === "accept") setAccepted(username ?? null);
       await invalidate();
       return afterDecision();
     },
@@ -290,7 +361,7 @@ function RequestsCut() {
                       variant="soft"
                       className="!px-2.5 !py-1.5 text-xs"
                       disabled={respond.isPending}
-                      onClick={() => respond.mutate({ id: r.id, action: "accept" })}
+                      onClick={() => respond.mutate({ id: r.id, action: "accept", username: r.username })}
                     >
                       Принять
                     </Btn>
@@ -333,6 +404,8 @@ function RequestsCut() {
       )}
 
       <InviteLinkBlock />
+
+      {newFriend && (clients.data ?? []).length > 0 && <ShareSheet friend={newFriend} onClose={() => setAccepted(null)} />}
     </div>
   );
 }
@@ -413,9 +486,8 @@ function InviteLinkBlock() {
 }
 
 export default function FriendsSettings() {
-  // The tab is addressable: everything that points at a waiting request —
-  // CB-01.a's dot leads to CB-06, which links here — has to land on the tab
-  // that holds it, not on the one that opens by default.
+  // The tab is addressable: HM-01's rows point at a waiting request, and they
+  // have to land on the tab that holds it, not on the default one.
   const [params, setParams] = useSearchParams();
   const cut: Cut = params.get("tab") === "requests" ? "requests" : "friends";
   const setCut = (v: Cut) => setParams(v === "requests" ? { tab: "requests" } : {}, { replace: true });

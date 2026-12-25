@@ -104,6 +104,25 @@ export function Chevron({ open = false }: { open?: boolean }) {
   );
 }
 
+// The one-line help a screen shows on its first use. Closing it lasts for the
+// visit: whether it is still a first use follows from the user's data, so
+// nothing about it is stored.
+export function Hint({ title, children, sid }: { title: string; children: ReactNode; sid?: string }) {
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  return (
+    <div data-sid={sid} className="flex items-start gap-2 rounded-2xl border border-acc/40 bg-acc/15 py-3 pl-3.5 pr-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-bold">{title}</p>
+        <p className="mt-0.5 text-[12px] leading-snug font-medium text-tx2">{children}</p>
+      </div>
+      <button type="button" aria-label="Закрыть подсказку" className="flex h-8 w-8 flex-none items-center justify-center text-[13px] text-tx3" onClick={() => setClosed(true)}>
+        ✕
+      </button>
+    </div>
+  );
+}
+
 // Tiny in-row marker chip (the redesign's second-line vocabulary): gold =
 // спец/барабан/партнёрка, friend = «друг · Кирилл», points = «Баллы Плюс»,
 // neutral = everything stateless. Smaller than Badge on purpose — it lives

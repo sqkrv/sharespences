@@ -312,6 +312,21 @@ func TestFriendsE2E(t *testing.T) {
 		t.Fatalf("live invites = %+v, want the link served back", live)
 	}
 
+	// A guest learns who the link is from, and nothing else about them.
+	guest := newClient(t, anna.base)
+	var preview map[string]any
+	guest.must("POST", "/api/v1/friends/invites/preview", map[string]any{"token": inv.Token}, &preview, http.StatusOK)
+	delete(preview, "$schema")
+	if len(preview) != 1 || preview["display_name"] == "" || preview["display_name"] == nil {
+		t.Fatalf("preview = %v, want display_name alone", preview)
+	}
+	if got := guest.do("POST", "/api/v1/friends/invites/preview", map[string]any{"token": "nope"}, nil); got != http.StatusNotFound {
+		t.Fatalf("unknown preview: status %d, want 404", got)
+	}
+	if got := guest.do("POST", "/api/v1/friends/invites/claim", map[string]any{"token": inv.Token}, nil); got != http.StatusUnauthorized {
+		t.Fatalf("guest claim: status %d, want 401", got)
+	}
+
 	// Self-claim → 422; carl's claim files a via-invite заявка — NOT a
 	// friendship; a repeat claim is the benign multi-use case.
 	if got := anna.do("POST", "/api/v1/friends/invites/claim", map[string]any{"token": inv.Token}, nil); got != http.StatusUnprocessableEntity {
@@ -367,6 +382,9 @@ func TestFriendsE2E(t *testing.T) {
 	}
 	if got := dima.do("POST", "/api/v1/friends/invites/claim", map[string]any{"token": inv2.Token}, nil); got != http.StatusGone {
 		t.Fatalf("expired claim: status %d, want 410", got)
+	}
+	if got := guest.do("POST", "/api/v1/friends/invites/preview", map[string]any{"token": inv2.Token}, nil); got != http.StatusGone {
+		t.Fatalf("expired preview: status %d, want 410", got)
 	}
 
 	// Revoke: a deleted invite claims as 404.

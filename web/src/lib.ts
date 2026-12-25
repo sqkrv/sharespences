@@ -182,6 +182,24 @@ export function normalizeUsername(s: string): string {
   return s.trim().replace(/^@/, "").toLowerCase();
 }
 
+const TRANSLIT: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "sch",
+  ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+};
+
+// A логин offered for a name: «Аня Петрова» → anya_petrova. Empty when the
+// name has nothing to build one from.
+export function usernameFromName(name: string): string {
+  return [...name.toLowerCase()]
+    .map((ch) => TRANSLIT[ch] ?? ch)
+    .join("")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, USERNAME_MAX)
+    .replace(/_+$/, "");
+}
+
 // This moment with the device's own offset, for a timestamp the server judges
 // by its calendar date: on the 1st a UTC one still belongs to last month.
 export function nowISO(): string {
@@ -348,13 +366,13 @@ export function verdictNote(e: { verdict: string; kind?: string; activation?: st
   const parts: string[] = [];
   switch (e.verdict) {
     case "free":
-      if (e.kind === "super") parts.push("барабан — не занимает слот");
+      if (e.kind === "super") parts.push("барабан — сверх выбранных");
       break;
     case "paid":
       parts.push("платно");
       break;
     case "slots_full":
-      parts.push("слоты заняты");
+      parts.push("выбрано максимум");
       break;
     case "locked":
       parts.push("выбор закрыт");

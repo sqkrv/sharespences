@@ -286,6 +286,8 @@ func requireSession(api huma.API, sm *scs.SessionManager) func(huma.Context, fun
 		"/api/v1/auth/register": true,
 		"/api/v1/auth/login":    true,
 		"/api/v1/version":       true,
+		// The guest page of an invite link names the inviter.
+		"/api/v1/friends/invites/preview": true,
 	}
 	return func(ctx huma.Context, next func(huma.Context)) {
 		if public[ctx.Operation().Path] {

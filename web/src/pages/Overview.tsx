@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useClients, useIncomingRequests, usePeriods } from "../hooks";
+import { useClients, usePeriods } from "../hooks";
 import { BankBadge, Btn, Card, Chip, ErrMsg, ListRow, Pct, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import {
@@ -164,7 +164,7 @@ function EntryRows({
               {avail && (
                 <span className="inline-flex flex-none items-baseline gap-1 text-[10px] font-semibold text-tx3">
                   <span className="h-1.5 w-1.5 flex-none self-center rounded-full border-[1.5px] border-tx4" />
-                  свободный слот
+                  можно выбрать
                 </span>
               )}
               {avail && verdictNote(e as Schemas["AvailableEntryDTO"]) && (
@@ -240,7 +240,7 @@ function FeedRow({
   // A friend's unpicked row says itself: the dashed border means nobody has
   // taken this, the caption says whose menu it is, and the logo joins the
   // stack. Words on top of that were the third copy of one fact.
-  const availChip = state === "available" ? verdictNote(g.available!) || "свободен слот" : "";
+  const availChip = state === "available" ? verdictNote(g.available!) || "можно выбрать" : "";
   return (
     <ListRow
       emoji={g.emoji || FALLBACK_EMOJI}
@@ -313,7 +313,7 @@ function SingleRow({
           {mechanicChip(head) && <span className="ml-1.5 align-[1px]">{mechanicChip(head)}</span>}
           {dashed && (
             <span className="ml-1.5 align-[1px]">
-              <Chip tone="friend">{verdictNote(availableRows[0]) || "свободен слот"}</Chip>
+              <Chip tone="friend">{verdictNote(availableRows[0]) || "можно выбрать"}</Chip>
             </span>
           )}
         </>
@@ -459,7 +459,7 @@ function FirstRun() {
       </span>
       <h2 className="text-center text-xl font-extrabold tracking-tight">Один список вместо пяти приложений</h2>
       {[
-        ["🏦", "Добавь банки — слоты и лимиты подставятся из каталога"],
+        ["🏦", "Добавь банки. Лимиты и число категорий подставятся сами"],
         ["📸", "Добавь скриншоты из банка — категории распознаются сами"],
         ["💳", "На кассе приложение подскажет, какой картой платить"],
       ].map(([icon, text]) => (
@@ -469,7 +469,7 @@ function FirstRun() {
         </Card>
       ))}
       <Btn className="w-full" onClick={() => navigate("/banks/new")}>
-        Добавить первый банк
+        Добавить свои банки
       </Btn>
       <p className="text-center text-[11px] font-medium text-tx4">Есть друг в Sharespences? Его кешбэки появятся здесь же.</p>
     </div>
@@ -490,7 +490,6 @@ export default function Overview() {
   // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14 —
   // and no new localStorage key means no policy edit (§3.2).
   const [friendsOn, setFriendsOn] = useState(initWithFriends);
-  const incomingRequests = useIncomingRequests();
   const monthName = monthNameOf(monthDate);
   const isCurrentMonth = monthKey(monthDate) === monthKey(todayISO());
 
@@ -589,23 +588,13 @@ export default function Overview() {
               <path d="M3 10.5h18" />
             </svg>
           </Link>
-          <Link to="/friends" title="Кешбэк друзей" className="relative flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
+          <Link to="/friends" title="Кешбэк друзей" className="flex h-[33px] w-[33px] items-center justify-center rounded-[11px] bg-inset">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--t-accl)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="9" cy="8.5" r="3.2" />
               <path d="M3.5 19.5c0-3 2.5-4.8 5.5-4.8s5.5 1.8 5.5 4.8" />
               <path d="M16 5.7a3.2 3.2 0 0 1 0 5.6" />
               <path d="M17.5 14.9c1.8.6 3 2 3 4.6" />
             </svg>
-            {/* Requests wait for an answer and nothing else announces them —
-              friends get no notifications by design, so this dot is the whole
-              signal. The count itself lives on SYS-03.f and the friends screen;
-              here it only has to say «зайди». */}
-            {incomingRequests > 0 && (
-              <span
-                aria-label="есть новые заявки в друзья"
-                className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-warn ring-2 ring-bg"
-              />
-            )}
           </Link>
         </div>
       </div>
@@ -654,15 +643,39 @@ export default function Overview() {
         <>
           {(unfilled.length > 0 || openings.length > 0) && (
             <Card className="border-acc/30 bg-acc/8 p-3.5" data-sid="CB-01.d">
-              {unfilled.length > 0 && (
+              {/* Some banks are in: the rest wait as one line, and CB-02 lets
+                  the bank be changed. */}
+              {unfilled.length > 0 && !monthEmpty && (
+                <div className="flex items-center gap-2.5">
+                  <span className="flex flex-none -space-x-2">
+                    {unfilled.slice(0, 2).map((c) => (
+                      <BankBadge key={c.id} name={c.bank_name ?? ""} size={26} />
+                    ))}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-extrabold tracking-tight">
+                      Ещё {unfilled.length} {plural(unfilled.length, "банк", "банка", "банков")}
+                    </span>
+                    <span className="block text-[11px] leading-snug font-medium text-tx3">
+                      {unfilled.map((c) => [c.bank_name, c.label].filter(Boolean).join(" · ")).join(", ")}
+                    </span>
+                  </span>
+                  <Btn
+                    variant="soft"
+                    className="flex-none"
+                    onClick={() => navigate(`/periods/new?client=${unfilled[0].id}&month=${monthKey(monthDate)}`)}
+                  >
+                    Добавить
+                  </Btn>
+                </div>
+              )}
+              {unfilled.length > 0 && monthEmpty && (
                 <>
                   <p className="text-[15px] font-extrabold tracking-tight">
-                    {monthEmpty ? `${monthName[0].toUpperCase()}${monthName.slice(1)} ещё пуст` : "Категории добавлены не везде"}
+                    {`${monthName[0].toUpperCase()}${monthName.slice(1)} ещё пуст`}
                   </p>
                   <p className="mt-1 text-[11.5px] leading-snug font-medium text-tx2">
-                    {monthEmpty
-                      ? "Категории на этот месяц не добавлены — лента не знает ставок твоих банков."
-                      : "У части банков нет категорий на этот месяц — их ставок в ленте нет."}
+                    Категории на этот месяц не добавлены, поэтому лента не знает процентов твоих банков.
                   </p>
                   <div className="mt-2.5 space-y-1.5">
                     {unfilled.map((c) => (

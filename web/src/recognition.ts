@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, UserError, api, unwrap, type RecognitionDraft } from "./api/client";
-import { coversToday, monthNameOf, nowISO } from "./lib";
+import { coversToday, monthNameOf, normalizeTitle, nowISO } from "./lib";
 
 // Client-side state for screenshot-recognition jobs (spec:
 // cashback-recognizer.md). Two jobs of its own:
@@ -236,7 +236,7 @@ const sameNumber = (a: string | null | undefined, b: string) => (a ?? "") === b.
 // another tab. The draft is read inside the lock, so a run that had to wait
 // carries on from what the previous one wrote. Browsers offer the lock on
 // https and localhost only.
-export async function commitDraft(jobID: string, tierSlots: number | null): Promise<number> {
+export async function commitDraft(jobID: string, tierSlots: number | null, bankID: number): Promise<number> {
   const run = async () => {
     const draft = loadJob(jobID);
     if (draft == null) {
@@ -244,7 +244,7 @@ export async function commitDraft(jobID: string, tierSlots: number | null): Prom
       if (id == null) throw new UserError("Черновик уже сохранён или удалён");
       return id;
     }
-    const id = await writeDraft(jobID, draft, tierSlots);
+    const id = await writeDraft(jobID, draft, tierSlots, bankID);
     committed.set(jobID, id);
     clearJob(jobID);
     return id;
@@ -258,7 +258,7 @@ const committed = new Map<string, number>(); // drafts saved by this page → th
 // so a request whose answer was lost is not repeated. A second attempt after
 // a failure carries over what was corrected in the draft in between, and
 // leaves alone what was corrected on the month itself.
-async function writeDraft(jobID: string, draft: JobState, tierSlots: number | null): Promise<number> {
+async function writeDraft(jobID: string, draft: JobState, tierSlots: number | null, bankID: number): Promise<number> {
   let progress: Progress = {
     createdID: draft.createdID,
     slotsDone: draft.slotsDone,
@@ -271,7 +271,7 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
     const stored = loadJob(jobID); // edited meanwhile, or discarded
     if (stored) saveJob(jobID, { ...stored, ...progress });
   };
-  const rows = (draft.rows ?? []).filter((r) => r.bankCategoryID != null);
+  const rows = (draft.rows ?? []).filter((r) => r.bankCategoryID != null || r.title.trim() !== "").map((r) => ({ ...r }));
 
   let month = progress.createdID != null ? await readMonth(progress.createdID) : null;
   if (progress.createdID != null && month == null) {
@@ -310,10 +310,25 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
   }
 
   let periodID = progress.createdID;
-  if (periodID == null) {
-    if (existing && existing.offer_count > 0) {
-      throw new UserError("Категории этого месяца уже записаны. Открой их из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
+  if (periodID == null && existing && existing.offer_count > 0) {
+    throw new UserError("Категории этого месяца уже записаны. Открой их из «Обзора», чтобы исправить, или удали и сохрани черновик снова");
+  }
+
+  // A title the bank's list does not have becomes the user's own category.
+  // Its id goes into the draft at once, so a second attempt finds it there.
+  for (const row of rows) {
+    if (row.bankCategoryID != null) continue;
+    row.bankCategoryID = await rememberCategory(bankID, row);
+    const stored = loadJob(jobID);
+    if (stored) {
+      saveJob(jobID, {
+        ...stored,
+        rows: stored.rows?.map((r) => (r.key === row.key && r.bankCategoryID == null ? { ...r, bankCategoryID: row.bankCategoryID } : r)),
+      });
     }
+  }
+
+  if (periodID == null) {
     periodID =
       existing?.id ??
       unwrap(
@@ -444,6 +459,30 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
     saveRows();
   }
   return periodID;
+}
+
+async function rememberCategory(bankID: number, row: ReviewRow): Promise<number> {
+  const title = row.title.trim();
+  try {
+    return unwrap(
+      await api.POST("/api/v1/cashback/bank-categories", {
+        body: {
+          bank_id: bankID,
+          title,
+          kind: "regular",
+          ...(row.canonicalID != null ? { canonical_category_id: row.canonicalID } : {}),
+        },
+      }),
+    ).id;
+  } catch (e) {
+    // Added since the screenshot was read, or by an attempt that got no answer.
+    if (!(e instanceof ApiError && e.status === 409)) throw e;
+    const known = unwrap(
+      await api.GET("/api/v1/cashback/banks/{bank_id}/categories", { params: { path: { bank_id: bankID } }, ...fresh }),
+    )?.find((c) => normalizeTitle(c.title) === normalizeTitle(title));
+    if (!known) throw e;
+    return known.id;
+  }
 }
 
 const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;

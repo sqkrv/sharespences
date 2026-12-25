@@ -6,12 +6,19 @@ import { purgeResponseCaches } from "../auth";
 import { Btn, Card, Field, Input, ErrMsg } from "../components/ui";
 import DevChip from "../dev/DevChip";
 
+// What the way in carries to the end of sign-in: where it was interrupted,
+// and whether that was an invite link accepted on its guest page.
+export type AuthState = { from?: string; invite?: boolean };
+
+// The app's own icon; the file carries its rounded corners.
+export function Logo({ size }: { size: number }) {
+  return <img src="/pwa-192.png" alt="" width={size} height={size} className="flex-none" />;
+}
+
 export function BrandMark() {
   return (
     <div className="mb-6 flex items-center justify-center gap-2.5">
-      <span className="grad-acc flex h-[30px] w-[30px] items-center justify-center rounded-[9px] text-[15px] font-extrabold text-white shadow-[0_6px_18px_-6px_rgba(139,111,255,.8)]">
-        S
-      </span>
+      <Logo size={30} />
       <span className="text-[13px] font-semibold tracking-[.34em] text-tx3 uppercase">Sharespences</span>
     </div>
   );
@@ -58,7 +65,7 @@ export default function Login() {
   // RequireAuth parked the interrupted location here (an invite link must
   // survive the login round-trip).
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const { from = "/", invite } = (location.state as AuthState | null) ?? {};
 
   const login = useMutation({
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/login", { body: { email, password } })),
@@ -71,7 +78,7 @@ export default function Login() {
       // render for this one until each query refetched.
       qc.clear();
       qc.setQueryData(["me"], user);
-      navigate(from, { replace: true });
+      navigate(from, { replace: true, state: { claim: invite } });
     },
   });
 
@@ -110,7 +117,7 @@ export default function Login() {
           <p className="text-center text-sm font-medium text-tx3">
             Нет аккаунта?{" "}
             <Link className="font-semibold text-accl" to="/register" state={location.state}>
-              Регистрация
+              Создать
             </Link>
           </p>
         </form>

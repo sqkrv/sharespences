@@ -130,7 +130,7 @@ function ClientEditForm({ client, onDone }: { client: OverviewClient; onDone: ()
         save.mutate();
       }}
     >
-      <Field label="Держатель">
+      <Field label="Чья карта">
         <Input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Я" />
       </Field>
       {tiers.length > 0 && (
@@ -243,7 +243,7 @@ function AddCardForm({ onDone }: { onDone: () => void }) {
           create.mutate();
         }}
       >
-        <Field label="Банк и держатель">
+        <Field label="Банк и чья карта">
           <Select required value={clientID} onChange={(e) => setClientID(e.target.value)}>
             <option value="">— выбери —</option>
             {options.map((c) => (
@@ -329,7 +329,7 @@ function ClientCard({
           >
             Заполнить {monthName}
           </Btn>
-          <button type="button" className="px-1 text-tx4" title="Держатель / тариф" onClick={onToggleEdit}>
+          <button type="button" className="px-1 text-tx4" title="Чья карта и тариф" onClick={onToggleEdit}>
             ✎
           </button>
         </div>
@@ -391,7 +391,7 @@ function ClientCard({
           <button
             type="button"
             className="px-1 text-tx4"
-            title="Держатель / тариф"
+            title="Чья карта и тариф"
             onClick={(e) => {
               e.stopPropagation();
               onToggleEdit();
@@ -416,7 +416,7 @@ function ClientCard({
             </span>
           ))}
           {c.max_categories != null && c.slots_used < c.max_categories && (
-            <span className="rounded-lg border border-dashed border-dash px-2 py-1 text-[10.5px] font-semibold text-tx3">+ слот</span>
+            <span className="rounded-lg border border-dashed border-dash px-2 py-1 text-[10.5px] font-semibold text-tx3">можно ещё {c.max_categories - c.slots_used}</span>
           )}
         </div>
         <PartnerChips offers={c.partner_offers ?? []} onOpen={onOpenPartner} />
@@ -513,7 +513,7 @@ export default function Banks() {
             type="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Банк, держатель или ··1234"
+            placeholder="Банк, имя или ··1234"
             data-sid="CB-09.g"
           />
         )}
@@ -524,7 +524,7 @@ export default function Banks() {
               {(
                 [
                   ["bank", "по банкам"],
-                  ["holder", "по держателям"],
+                  ["holder", "по людям"],
                 ] as const
               ).map(([g, label]) => (
                 <button

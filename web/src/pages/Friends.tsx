@@ -132,7 +132,7 @@ function FriendCard({ f }: { f: FriendCashback }) {
           <p className="text-[10.5px] font-medium text-tx4">
             @{f.username} ·{" "}
             {empty
-              ? "ничего не расшарено — так по умолчанию"
+              ? "пока ничего не открыто тебе"
               : `${clients.length} ${clients.length === 1 ? "клиент" : clients.length < 5 ? "клиента" : "клиентов"}`}
           </p>
         </div>
@@ -168,9 +168,8 @@ export default function Friends() {
         </Link>
       </div>
 
-      {/* What CB-01.a's dot is about. The icon there leads here, so the
-          answer to «что за точка» has to be the first thing on this screen —
-          and one tap from being dealt with, on the tab that holds it. */}
+      {/* A waiting request is one tap from being dealt with, on the tab that
+          holds it. */}
       {incoming > 0 && (
         <Link
           to="/friends/settings?tab=requests"
@@ -212,8 +211,8 @@ export default function Friends() {
             <Empty>Друзей пока нет</Empty>
             <Card className="space-y-2 p-4 text-[12px] font-medium text-tx3">
               <p>
-                Друзья видят выбранные категории друг друга — и лента сможет ответить «картой друга». По умолчанию ничего
-                не расшарено: каждый сам отмечает, какие банки видны кому.
+                Друзья видят выбранные категории друг друга — и лента сможет ответить «картой друга». Сначала
+                ничего не открыто: каждый сам отмечает, какие банки видны кому.
               </p>
               <Link to="/friends/settings" className="block">
                 <span className="block w-full rounded-xl bg-acc/15 py-2 text-center text-sm font-semibold text-accl">Добавить друга</span>

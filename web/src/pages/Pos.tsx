@@ -451,7 +451,7 @@ export function Leaderboard({
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">свободный слот</span>
+                    <span className="font-semibold text-tx3">можно выбрать</span>
                     {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
                     <CodesChip codes={a.codes} />
@@ -829,7 +829,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                     <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">{["свободный слот", verdictNote(e)].filter(Boolean).join(" · ")}</span>
+                    <span className="font-semibold text-tx3">{["можно выбрать", verdictNote(e)].filter(Boolean).join(" · ")}</span>
                     <span className="text-tx4">{e.raw_title}</span>
                   </p>
                 </div>

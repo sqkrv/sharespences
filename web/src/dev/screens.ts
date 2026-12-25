@@ -17,6 +17,7 @@ export type Screen = { id: string; path: string; title: string; file: string };
 export const SCREENS: Screen[] = [
   { id: "SYS-01", path: "/login", title: "Вход", file: "web/src/pages/Login.tsx" },
   { id: "SYS-02", path: "/register", title: "Регистрация", file: "web/src/pages/Register.tsx" },
+  { id: "SYS-06", path: "/welcome", title: "Первый экран", file: "web/src/pages/Welcome.tsx" },
   { id: "SYS-03", path: "/services", title: "Сервисы", file: "web/src/pages/Services.tsx" },
   { id: "MD-01", path: "/moderation", title: "Модерация", file: "web/src/pages/Moderation.tsx" },
   { id: "CB-01", path: "/", title: "Кешбэк — лента", file: "web/src/pages/Overview.tsx" },
@@ -48,7 +49,7 @@ export const SCREENS: Screen[] = [
   { id: "PV-01", path: "/perks", title: "Привилегии", file: "web/src/pages/Perks.tsx" },
   { id: "PV-02", path: "/perks/:perkId", title: "Привилегия", file: "web/src/pages/Perk.tsx" },
   { id: "PV-03", path: "/perks/:perkId/history", title: "История привилегии", file: "web/src/pages/Perk.tsx" },
-  { id: "HM-01", path: "/home", title: "Главная (заглушка)", file: "web/src/pages/Stub.tsx" },
+  { id: "HM-01", path: "/home", title: "Главная", file: "web/src/pages/Home.tsx" },
   { id: "GR-01", path: "/groups", title: "Группы (заглушка)", file: "web/src/pages/Stub.tsx" },
   { id: "HS-01", path: "/history", title: "История (заглушка)", file: "web/src/pages/Stub.tsx" },
 ];

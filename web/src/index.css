@@ -189,6 +189,17 @@ input[type="date"] {
   }
 }
 
+/* SYS-06: the next example settles into the card. */
+@keyframes examplein {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.example-in {
+  animation: examplein 0.35s ease-out;
+}
+
 @keyframes locpulse {
   0% {
     transform: translate(-50%, -50%) scale(1);

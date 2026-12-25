@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, type BankCategory } from "../api/client";
 import { useBankCategories, useCategories } from "../hooks";
-import { BankBadge, Badge, Btn, ErrMsg, Field, Input, Select } from "./ui";
+import { BankBadge, Badge, Btn, Chevron, ErrMsg, Field, Input, Select } from "./ui";
 import { FALLBACK_EMOJI, maskEmoji, normalizeTitle } from "../lib";
 
 // What a pick means for the entry form: the snapshot title, the canonical
@@ -13,7 +13,6 @@ export type PickedCategory = {
   bankCategoryID?: number;
   title: string;
   canonicalID?: number | null;
-  canonicalTitle?: string | null;
   kind?: "regular" | "super" | "special";
   emoji?: string | null;
 };
@@ -26,12 +25,13 @@ function pickFromBankCategory(r: BankCategory): PickedCategory {
     bankCategoryID: r.id,
     title: r.title,
     canonicalID: r.canonical_category_id ?? null,
-    canonicalTitle: r.canonical_title_ru ?? null,
     kind: r.kind as PickedCategory["kind"],
     emoji: r.emoji ?? null,
   };
 }
 
+// Rows carry the bank's own names only: they are matched against the bank's
+// app here, and what a row is compared as is said on CB-03.
 // Searchable popover select over the bank's category catalog (seeded from
 // the knowledge base), with an inline «добавить свою» escape hatch for
 // categories the bank introduced before the base learned them. Banks
@@ -43,6 +43,8 @@ export function CategoryPicker({
   periodID,
   value,
   suggestTitle,
+  suggestCanonicalID = null,
+  rememberNew = false,
   onChange,
 }: {
   bankID: number;
@@ -50,10 +52,15 @@ export function CategoryPicker({
   bankColor?: string | null;
   periodID?: number; // enables the alias pre-suggestion in the custom form
   value: PickedCategory | null;
-  // A title read off a screenshot that matched no catalog row. The trigger
-  // shows it as «не в каталоге» and opening prefills the search with it, so
-  // «Добавить «X»» is one tap — every menu row cites a catalog row (00039).
+  // A title read off a screenshot that matched no catalog row.
   suggestTitle?: string;
+  // The common category that title was linked to, for the form to start from.
+  suggestCanonicalID?: number | null;
+  // The form saves such a title as the user's own category by itself, so the
+  // picker is only for replacing it with one the bank already has. Without
+  // this, opening prefills the search with the title and «Добавить «X»» is
+  // one tap: every recorded row cites a catalog row (00039).
+  rememberNew?: boolean;
   onChange: (v: PickedCategory) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -104,14 +111,14 @@ export function CategoryPicker({
   });
   // Deleting a row that is currently picked keeps its title minus the FK, so
   // the entry form does not cite a row that is gone; the trigger shows it as
-  // «не в каталоге».
+  // «нет в списке банка».
   const remove = useMutation({
     mutationFn: async (r: BankCategory) =>
       unwrap(await api.DELETE("/api/v1/cashback/bank-categories/{id}", { params: { path: { id: r.id } } })),
     onSuccess: (_d, r) => {
       qc.invalidateQueries({ queryKey: ["bank-categories", bankID] });
       if (value?.bankCategoryID === r.id) {
-        onChange({ title: value.title, canonicalID: value.canonicalID, canonicalTitle: value.canonicalTitle, emoji: value.emoji });
+        onChange({ title: value.title, canonicalID: value.canonicalID, emoji: value.emoji });
       }
     },
   });
@@ -196,20 +203,15 @@ export function CategoryPicker({
           // A click here while the form is open is the mis-targeted tail of
           // the tap that opened it, never an intent to close.
           if (formOpen.current) return;
-          if (!open && !picked && missingTitle) setQuery(missingTitle);
+          if (!open && !picked && missingTitle && !rememberNew) setQuery(missingTitle);
           setOpen(!open);
         }}
-        className="flex w-full items-center gap-2 rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-left text-sm font-medium text-tx focus:border-acc focus:outline-none"
+        className="flex h-11 w-full items-center gap-2 rounded-xl border border-brd2 bg-srf2 px-3 text-left leading-tight text-sm font-medium text-tx focus:border-acc focus:outline-none"
       >
         {picked ? (
           <>
             <span className="flex-none">{picked.emoji ?? FALLBACK_EMOJI}</span>
-            <span className="min-w-0 flex-1 truncate">
-              {picked.title}
-              {picked.canonicalTitle && picked.canonicalTitle !== picked.title && (
-                <span className="text-[10px] font-medium text-tx4"> → {picked.canonicalTitle}</span>
-              )}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{picked.title}</span>
           </>
         ) : missingTitle ? (
           <>
@@ -217,14 +219,18 @@ export function CategoryPicker({
             {/* On its own line: in CB-02's narrow row a long title truncated
                 the one thing that says why the draft cannot be saved. */}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-tx3">{missingTitle}</span>
-              <span className="block text-[10px] font-bold text-warn">не в каталоге</span>
+              <span className={`block truncate ${rememberNew ? "" : "text-tx3"}`}>{missingTitle}</span>
+              {rememberNew ? (
+                <span className="block text-[10px] font-bold text-accl">новая, запомним её</span>
+              ) : (
+                <span className="block text-[10px] font-bold text-warn">нет в списке банка</span>
+              )}
             </span>
           </>
         ) : (
           <span className="flex-1 text-tx4">Выбери категорию…</span>
         )}
-        <span className="flex-none text-[9px] text-tx4">▾</span>
+        <Chevron open={open} />
       </button>
 
       {open && (
@@ -233,7 +239,7 @@ export function CategoryPicker({
             <BankBadge name={bankName} size={24} color={bankColor} />
             <span className="min-w-0 flex-1 truncate text-[11px] font-bold">{bankName}</span>
             <span className="text-[9.5px] font-medium text-tx4">
-              {fallbackMode ? "канонические категории" : "каталог банка"}
+              {fallbackMode ? "общие категории" : "категории банка"}
             </span>
           </div>
 
@@ -241,7 +247,8 @@ export function CategoryPicker({
             <CustomRowForm
               bankID={bankID}
               periodID={periodID}
-              initialTitle={query}
+              initialTitle={query.trim() || (rememberNew && !picked ? missingTitle : "")}
+              initialCanonicalID={rememberNew && !picked ? suggestCanonicalID : null}
               editing={editing}
               onCancel={() => {
                 setAdding(false);
@@ -289,11 +296,6 @@ export function CategoryPicker({
                             {/* ✎ and ✕ take most of a narrow popover, so a
                                 custom row wraps and drops its badge below. */}
                             <span className={`block text-[13px] ${r.is_custom ? "break-words" : "truncate"}`}>{r.title}</span>
-                            {r.canonical_title_ru && r.canonical_title_ru !== r.title && (
-                              <span className={`block truncate text-[10px] font-medium ${selected ? "text-white/75" : "text-tx4"}`}>
-                                → {r.canonical_title_ru}
-                              </span>
-                            )}
                             {r.is_custom && <Badge tone="slate">своя</Badge>}
                           </span>
                           {r.kind !== "regular" && <Badge tone="amber">{r.kind === "super" ? "барабан" : "спец"}</Badge>}
@@ -317,7 +319,7 @@ export function CategoryPicker({
                               onClick={() => {
                                 if (
                                   !window.confirm(
-                                    `Удалить «${r.title}» из каталога ${bankName}? Если она записана в каком-то месяце, удалить не получится — переименуй её.`,
+                                    `Удалить «${r.title}» из категорий ${bankName}? Если она записана в каком-то месяце, удалить не получится — переименуй её.`,
                                   )
                                 )
                                   return;
@@ -371,7 +373,9 @@ export function CategoryPicker({
                 <span className="text-tx4">＋</span>
                 {query.trim() && (fallbackMode ? fallbackRows : rows).length === 0
                   ? `Добавить «${query.trim()}»`
-                  : "Добавить свою категорию"}
+                  : rememberNew && !picked && missingTitle
+                    ? `Изменить «${missingTitle}»`
+                    : "Добавить свою категорию"}
               </button>
               <ErrMsg error={remove.error ?? adopt.error} />
             </>
@@ -393,6 +397,7 @@ function CustomRowForm({
   bankID,
   periodID,
   initialTitle,
+  initialCanonicalID = null,
   editing,
   onCancel,
   onSaved,
@@ -400,6 +405,7 @@ function CustomRowForm({
   bankID: number;
   periodID?: number;
   initialTitle: string;
+  initialCanonicalID?: number | null;
   editing: BankCategory | null;
   onCancel: () => void;
   onSaved: (r: BankCategory) => void;
@@ -408,7 +414,7 @@ function CustomRowForm({
   const categories = useCategories();
   const [title, setTitle] = useState(editing?.title ?? initialTitle.trim());
   const [emoji, setEmoji] = useState(editing?.emoji ?? "");
-  const [canonicalID, setCanonicalID] = useState(editing?.canonical_category_id ? String(editing.canonical_category_id) : "");
+  const [canonicalID, setCanonicalID] = useState(String(editing?.canonical_category_id ?? initialCanonicalID ?? ""));
   // An edit never asks the alias table what it thinks the title means: the
   // mapping on screen is the one the row already has.
   const [canonicalTouched, setCanonicalTouched] = useState(editing != null);
@@ -484,7 +490,7 @@ function CustomRowForm({
             className="!py-2 text-center"
           />
         </Field>
-        <Field label="Каноническая категория">
+        <Field label="Общая категория">
           <Select
             value={canonicalID}
             onChange={(e) => {

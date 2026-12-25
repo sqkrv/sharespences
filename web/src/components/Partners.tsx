@@ -218,7 +218,7 @@ export function PartnerSheet({ id, onClose }: { id: number; onClose: () => void 
             ))}
           </dl>
           <p className="text-[10px] leading-snug font-medium text-tx4">
-            Не занимает слот и не трогает лимит месяца — но ранжируется в ленте, поиске и точке продаж.
+            Не считается за выбранную категорию и не трогает лимит месяца, но участвует в ленте, поиске и точке продаж.
           </p>
           <div className="flex gap-2">
             <Btn variant="soft" className="flex-1" onClick={() => navigate(`/partners/new?id=${o.id}`)}>

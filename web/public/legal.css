@@ -100,7 +100,7 @@ body {
   margin: 0 auto;
 }
 
-/* Brand mark — the app's «S» tile and wordmark, so the page reads as part of
+/* Brand mark — the app's icon and wordmark, so the page reads as part of
    Sharespences rather than a stray document. */
 .brand {
   display: flex;
@@ -112,17 +112,11 @@ body {
 }
 
 .brand__tile {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(140deg, #8b6fff, #5b3fe0);
-  box-shadow: 0 6px 18px -6px rgba(139, 111, 255, 0.8);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 800;
+  background: url("/pwa-192.png") center / contain no-repeat;
+  /* The letter in the markup stands in only when this sheet is missing. */
+  font-size: 0;
 }
 
 .brand__name {
