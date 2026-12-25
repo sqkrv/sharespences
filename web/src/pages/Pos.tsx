@@ -11,7 +11,7 @@ import {
   POS_TYPE_RU,
   capNote,
   currencyWord,
-  fmtDateWords,
+  dayWords,
   initWithFriends,
   monthKey,
   plural,
@@ -235,7 +235,7 @@ export function AboutPoint({
             ? `${plural(Number(point.confirmations), "подтвердил", "подтвердили", "подтвердили")} ${point.confirmations} ${plural(Number(point.confirmations), "человек", "человека", "человек")}`
             : "пока без подтверждений"}
         </Chip>
-        {point.last_confirmed_at && <Chip>обновлено {fmtDateWords(point.last_confirmed_at)}</Chip>}
+        {point.last_confirmed_at && <Chip>обновлено {dayWords(point.last_confirmed_at.slice(0, 10))}</Chip>}
       </span>,
     ]);
   }

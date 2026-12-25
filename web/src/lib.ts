@@ -56,8 +56,12 @@ export function fmtDate(iso: string): string {
   return `${d}.${m}.${y}`;
 }
 
+// «1–31 декабря», «1 октября – 31 декабря», «15 декабря – 14 января 2027».
 export function fmtRange(start: string, end: string): string {
-  return `${fmtDate(start)} – ${fmtDate(end)}`;
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8, 10))}–${dayWords(end)}`;
+  const from = dayWords(start);
+  // One year for both is said once, at the end.
+  return `${start.slice(0, 4) === end.slice(0, 4) ? from.replace(/ \d{4}$/, "") : from} – ${dayWords(end)}`;
 }
 
 export function coversToday(start: string, end: string): boolean {
@@ -229,6 +233,14 @@ export function monthGenOf(iso: string): string {
   return MONTHS_GEN[Number(iso.slice(5, 7)) - 1];
 }
 
+// A date in words: «31 декабря», with the year only when it is not the current
+// one («31 января 2027»).
+export function dayWords(iso: string): string {
+  const year = iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric";
+  // With a year the locale appends « г.».
+  return new Date(`${iso}T00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year }).replace(" г.", "");
+}
+
 // Months (0-based) the recognizer's verbatim period_texts hint at: «на
 // август», «май», «до 31.07», «01.08–31.08». Used only to WARN when the
 // screenshots disagree with the month being filled (3b) — never to change
@@ -301,11 +313,6 @@ export function monthYear(iso: string): string {
 // «июле 2026», after «в» — how fresh a record is; the day says nothing more.
 export function monthYearIn(iso: string): string {
   return `${monthGenOf(iso).slice(0, -1)}е ${iso.slice(0, 4)}`;
-}
-
-// «31 июля 2026».
-export function fmtDateWords(iso: string): string {
-  return `${Number(iso.slice(8, 10))} ${monthGenOf(iso)} ${iso.slice(0, 4)}`;
 }
 
 // How far a chain's codes can be trusted; nothing is said when they are settled.

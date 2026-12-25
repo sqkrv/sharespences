@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange, groupDigits, monthNameOf, normalizeTitle, nowISO } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -1036,7 +1036,7 @@ export default function Period() {
                     </p>
                     {blocked && <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {h.slots_used} из {h.max_categories}, больше в этом месяце нельзя</p>}
                     {selected && offer.selected_at && (
-                      <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {new Date(offer.selected_at).toLocaleDateString("ru-RU")}</p>
+                      <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {dayWords(isoDate(new Date(offer.selected_at)))}</p>
                     )}
                     {offer.cap_value && (
                       <p className="mt-0.5 text-[9.5px] font-medium text-tx4">кешбэк до {offer.cap_value} {currency === "points" ? "баллов" : "₽"}</p>

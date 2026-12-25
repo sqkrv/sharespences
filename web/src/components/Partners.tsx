@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, unwrap } from "../api/client";
 import { Btn, ErrMsg, Pct, Spinner } from "./ui";
 import { Sheet } from "./Sheet";
-import { fmtDate } from "../lib";
+import { dayWords } from "../lib";
 
 // Партнёрки, extracted from CB-09 so the bank period screen (CB-03) can
 // carry the same chips + sheet — the offers' home stays the bank card, but
@@ -49,7 +49,7 @@ export function PartnerChips({ offers, onOpen }: { offers: PartnerChipOffer[]; o
           a percent that no longer pays is struck rather than merely dimmed. */}
       ★ {p.merchant_title}
       {p.percent != null && <span className={muted ? "line-through" : ""}> {p.percent}%</span>}
-      {p.valid_to && ` · по ${fmtDate(p.valid_to)}`}
+      {p.valid_to && ` · по ${dayWords(p.valid_to)}`}
       {muted && (
         <span className="ml-1.5 rounded bg-inset px-1 py-[1px] text-[9.5px] font-bold text-tx4">
           {p.status === "ended" ? "завершена" : "истекла"}
@@ -194,8 +194,8 @@ export function PartnerSheet({ id, onClose }: { id: number; onClose: () => void 
                 [
                   "Срок",
                   [
-                    o.valid_from && `с ${fmtDate(o.valid_from)}`,
-                    o.valid_to ? `по ${fmtDate(o.valid_to)}` : "бессрочно",
+                    o.valid_from && `с ${dayWords(o.valid_from)}`,
+                    o.valid_to ? `по ${dayWords(o.valid_to)}` : "бессрочно",
                     daysLeft != null && `осталось ${daysLeft} дн.`,
                   ]
                     .filter(Boolean)

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
@@ -12,7 +12,7 @@ import {
   plural,
   winnerOf,
   capNote,
-  fmtDate,
+  dayWords,
   FRIENDS_KEY,
   initWithFriends,
   monthKey,
@@ -157,10 +157,8 @@ function EntryRows({
                 chip off the end. They wrap to a second line when they cannot
                 fit instead of disappearing. */}
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs font-semibold text-tx2">
-              <span className="min-w-0 truncate">
-                {e.bank_name}
-                {e.holder_label ? ` · ${e.holder_label}` : e.friend_name || e.kind === "partner" || avail ? "" : " · Я"}
-              </span>
+              <span className="min-w-0 truncate">{e.bank_name}</span>
+              <WhoChip e={{ holder_label: e.holder_label }} />
               {avail && (
                 <span className="inline-flex flex-none items-baseline gap-1 text-[10px] font-semibold text-tx3">
                   <span className="h-1.5 w-1.5 flex-none self-center rounded-full border-[1.5px] border-tx4" />
@@ -170,7 +168,7 @@ function EntryRows({
               {avail && verdictNote(e as Schemas["AvailableEntryDTO"]) && (
                 <span className="flex-none text-[10px] font-medium text-tx4">{verdictNote(e as Schemas["AvailableEntryDTO"])}</span>
               )}
-              {!avail && e.friend_name && <span className="flex-none"><Chip tone="friend">друг · {e.friend_name}</Chip></span>}
+              {!avail && <WhoChip e={{ friend_name: e.friend_name }} />}
               {/* Same marker their own unpicked rows carry, so one legend
                   covers both: the outlined dot means «есть у банка, не выбрано». */}
               {unpicked && (
@@ -205,20 +203,51 @@ function EntryRows({
   );
 }
 
-// The caption line is part of every row's box, present or not: reserving it
-// with an invisible glyph makes captioned and captionless rows exactly the
-// same height, which a min-height could only approximate.
-function CaptionSlot() {
+// A feed row's title, two lines at most: all rows share one height, reserved in
+// RowValue. A name alone may take both lines; with status chips it keeps to
+// one, and the chips follow it or go under it.
+function FeedTitle({ name, children }: { name: string; children?: ReactNode }) {
+  if (Children.toArray(children).length === 0) return <span className="line-clamp-2 break-words">{name}</span>;
   return (
-    <span aria-hidden className="invisible text-[10px] font-semibold">
-      ·
+    <span className="flex flex-wrap items-center gap-x-1.5">
+      <span className="max-w-full truncate">{name}</span>
+      <span className="flex max-w-full gap-1 overflow-hidden">{children}</span>
+    </span>
+  );
+}
+
+// Whose card it is, when it is not the viewer's own: a держатель's label or a
+// friend's name. A friend goes first, because holder_label on a friend's entry
+// is THEIR держатель, and printing it would read as a card of the viewer's.
+function WhoChip({ e, short }: { short?: boolean; e: { holder_label?: string; friend_name?: string } }) {
+  const name = e.friend_name || e.holder_label;
+  if (!name) return null;
+  return (
+    <Chip tone={e.friend_name ? "friend" : "neutral"}>
+      <span className={`block truncate ${short ? "max-w-[min(5.5rem,20vw)] leading-[13px]" : "max-w-[8rem]"}`}>{name}</span>
+    </Chip>
+  );
+}
+
+// The right side of every feed row: the bank and the percent, with whose card it
+// is under them. Without a name the percent stays centred. The height is that of
+// a two-line title, reserved in every row, so that a wrapped name, a status chip
+// or a holder does not make its row taller than the neighbours.
+function RowValue({ who, percent, currency, children }: { who?: ReactNode; percent?: string | null; currency?: string; children: ReactNode }) {
+  return (
+    <span className="flex min-h-9 flex-none flex-col items-end justify-center gap-[3px]">
+      <span className="flex items-center gap-2">
+        {children}
+        <Pct percent={percent} currency={currency} className="text-base leading-none" />
+      </span>
+      {who}
     </span>
   );
 }
 
 // One feed row — the final anatomy (9a, 8d-2): single line, no bank name.
 // Status chips ride the title's tail; the right side is the overlap logo
-// stack with the percent, and the держатель/друг caption sits under them.
+// stack with the percent, and the держатель/друг chip under them.
 // Full bank names live a tap away, in the expansion.
 function FeedRow({
   g,
@@ -238,7 +267,7 @@ function FeedRow({
   const variant = state === "friend" ? "friend" : state === "available" || state === "friend-available" ? "dashed" : "solid";
   const stackBanks = (g.bank_stack ?? []).filter((b) => friendsOn || !b.friend).map((b) => b.bank_name);
   // A friend's unpicked row says itself: the dashed border means nobody has
-  // taken this, the caption says whose menu it is, and the logo joins the
+  // taken this, the chip says whose menu it is, and the logo joins the
   // stack. Words on top of that were the third copy of one fact.
   const availChip = state === "available" ? verdictNote(g.available!) || "можно выбрать" : "";
   return (
@@ -247,31 +276,15 @@ function FeedRow({
       variant={variant}
       onClick={() => setExpanded(!expanded)}
       title={
-        <>
-          {g.title_ru}
-          {mechanicChip(e) && <span className="ml-1.5 align-[1px]">{mechanicChip(e)}</span>}
-          {availChip && <span className="ml-1.5 align-[1px]"><Chip tone="friend">{availChip}</Chip></span>}
-        </>
+        <FeedTitle name={g.title_ru}>
+          {mechanicChip(e)}
+          {availChip ? <Chip tone="friend">{availChip}</Chip> : null}
+        </FeedTitle>
       }
       right={
-        <span className="flex flex-none flex-col items-end gap-0.5">
-          <span className="flex items-center gap-2">
-            <BankStack banks={stackBanks} winner={e.bank_name} />
-            <Pct percent={e.percent} currency={e.currency_kind} className="text-base" />
-          </span>
-          {/* One place names the friend. Which of the two friend states this
-              is comes from the border: dashed = nobody has taken it. Note
-              the explicit branch — `holder_label` on a friend's entry is
-              THEIR держатель, and falling through would print it as if the
-              viewer had a card there. */}
-          {state === "friend" || state === "friend-available" ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-bold text-accl">друг · {e.friend_name}</span>
-          ) : e.holder_label ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{e.holder_label}</span>
-          ) : (
-            <CaptionSlot />
-          )}
-        </span>
+        <RowValue who={<WhoChip e={e} short />} percent={e.percent} currency={e.currency_kind}>
+          <BankStack banks={stackBanks} winner={e.bank_name} />
+        </RowValue>
       }
     >
       {expanded && <ExpandedCategory slug={g.slug} date={date} friendsOn={friendsOn} openEntry={openEntry} />}
@@ -308,28 +321,15 @@ function SingleRow({
       variant={dashed ? "dashed" : "solid"}
       onClick={() => setExpanded(!expanded)}
       title={
-        <>
-          {g.title}
-          {mechanicChip(head) && <span className="ml-1.5 align-[1px]">{mechanicChip(head)}</span>}
-          {dashed && (
-            <span className="ml-1.5 align-[1px]">
-              <Chip tone="friend">{verdictNote(availableRows[0]) || "можно выбрать"}</Chip>
-            </span>
-          )}
-        </>
+        <FeedTitle name={g.title}>
+          {mechanicChip(head)}
+          {dashed && <Chip tone="friend">{verdictNote(availableRows[0]) || "можно выбрать"}</Chip>}
+        </FeedTitle>
       }
       right={
-        <span className="flex flex-none flex-col items-end gap-0.5">
-          <span className="flex items-center gap-2">
-            <BankBadge name={g.bank_name} size={18} />
-            <Pct percent={head.percent} currency={head.currency_kind} className="text-base" />
-          </span>
-          {head.holder_label ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{head.holder_label}</span>
-          ) : (
-            <CaptionSlot />
-          )}
-        </span>
+        <RowValue who={<WhoChip e={head} short />} percent={head.percent} currency={head.currency_kind}>
+          <BankBadge name={g.bank_name} size={18} />
+        </RowValue>
       }
     >
       {expanded && <EntryRows rows={rows} openEntry={openEntry} />}
@@ -348,29 +348,19 @@ function PartnerFeedRow({ p, onOpen }: { p: PartnerFeed; onOpen: () => void }) {
       variant="gold"
       onClick={onOpen}
       title={
-        <>
-          {p.raw_title}
+        <FeedTitle name={p.raw_title}>
           {(p.status === "scheduled" || p.valid_to) && (
-            <span className="ml-1.5 align-[1px]">
-              <Chip tone="gold">
-                {[p.status === "scheduled" && `с ${fmtDate(p.period_start)}`, p.valid_to && `по ${fmtDate(p.valid_to)}`].filter(Boolean).join(" ")}
-              </Chip>
-            </span>
+            <Chip tone="gold">
+              {[p.status === "scheduled" && `с ${dayWords(p.period_start)}`, p.valid_to && `по ${dayWords(p.valid_to)}`].filter(Boolean).join(" ")}
+            </Chip>
           )}
-          {p.needs_activation && <span className="ml-1.5 align-[1px]"><Chip tone="gold">требует активации</Chip></span>}
-        </>
+          {p.needs_activation && <Chip tone="gold">требует активации</Chip>}
+        </FeedTitle>
       }
       right={
-        // min-h matches the rows that carry a держатель/друг caption: the feed
-        // reads as a list, and a row that is 14px shorter than its neighbours
-        // makes the column ragged for a reason the user cannot see.
-        <span className="flex flex-none flex-col items-end gap-0.5">
-          <span className="flex items-center gap-2">
-            <BankBadge name={p.bank_name} size={18} />
-            <Pct percent={p.percent} currency={p.currency_kind} className="text-base" />
-          </span>
-          <CaptionSlot />
-        </span>
+        <RowValue percent={p.percent} currency={p.currency_kind}>
+          <BankBadge name={p.bank_name} size={18} />
+        </RowValue>
       }
     />
   );
@@ -386,19 +376,11 @@ function BaseFeedRow({ b }: { b: Schemas["OverviewBaseDTO"] }) {
       emoji={b.emoji || FALLBACK_EMOJI}
       variant="solid"
       onClick={() => navigate("/pos?cat=all-purchases")}
-      title="За все покупки"
+      title={<FeedTitle name="За все покупки" />}
       right={
-        <span className="flex flex-none flex-col items-end gap-0.5">
-          <span className="flex items-center gap-2">
-            <BankStack banks={(b.bank_stack ?? []).map((s) => s.bank_name)} winner={e.bank_name} />
-            <Pct percent={e.percent} currency={e.currency_kind} className="text-base" />
-          </span>
-          {e.holder_label ? (
-            <span className="max-w-[9rem] truncate text-[10px] font-semibold text-tx4">{e.holder_label}</span>
-          ) : (
-            <CaptionSlot />
-          )}
-        </span>
+        <RowValue who={<WhoChip e={e} short />} percent={e.percent} currency={e.currency_kind}>
+          <BankStack banks={(b.bank_stack ?? []).map((s) => s.bank_name)} winner={e.bank_name} />
+        </RowValue>
       }
     />
   );
@@ -681,8 +663,9 @@ export default function Overview() {
                     {unfilled.map((c) => (
                       <div key={c.id} className="flex items-center gap-2">
                         <BankBadge name={c.bank_name ?? ""} size={20} />
-                        <span className="min-w-0 flex-1 text-xs font-semibold text-tx2">
-                          {c.bank_name} · {c.label ?? "Я"}
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs font-semibold text-tx2">
+                          {c.bank_name}
+                          <WhoChip e={{ holder_label: c.label }} />
                         </span>
                         <Btn
                           variant="soft"
@@ -715,11 +698,8 @@ export default function Overview() {
                       <div key={c.bank_client_id} className="flex items-center gap-2">
                         <BankBadge name={c.bank_name} size={20} />
                         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-xs font-semibold text-tx2">
-                          <span className="min-w-0 truncate">
-                            {c.bank_name} · {c.holder_label ?? "Я"}
-                          </span>
-                          {/* The month is a third fact, not part of the
-                              банк · держатель pair it was hanging off. */}
+                          <span className="min-w-0 truncate">{c.bank_name}</span>
+                          <WhoChip e={{ holder_label: c.holder_label }} />
                           {openingMonths.size > 1 && (
                             <span className="flex-none rounded-md border border-brd2 px-1.5 py-[1px] text-[10.5px] font-medium text-tx4">
                               {monthNameOf(c.pending_from!)}
