@@ -305,7 +305,7 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 // so the SPA can use the fresh row without refetching the catalog.
 func writtenBankCategoryDTO(ctx context.Context, s *Service, bc db.BankCategory) BankCategoryDTO {
 	out := BankCategoryDTO{
-		ID: bc.ID, BankID: bc.BankID, Title: bc.Title,
+		ID: bc.ID, BankID: bc.BankID, Title: bc.Title, OtherSpelling: OtherSpelling(bc.Title),
 		CanonicalCategoryID: bc.CanonicalCategoryID,
 		Kind:                string(bc.Kind), Emoji: bc.Emoji, IsCustom: bc.IsCustom,
 	}
@@ -647,6 +647,7 @@ type BankCategoryDTO struct {
 	ID                  int64   `json:"id"`
 	BankID              int32   `json:"bank_id"`
 	Title               string  `json:"title"`
+	OtherSpelling       string  `json:"other_spelling,omitempty" doc:"the title's second spelling («Wildberries» for «Вайлдберриз»), for search"`
 	CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
 	CanonicalSlug       *string `json:"canonical_slug,omitempty"`
 	CanonicalTitleRu    *string `json:"canonical_title_ru,omitempty"`
@@ -858,7 +859,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				emoji = r.CanonicalEmoji
 			}
 			out[i] = BankCategoryDTO{
-				ID: r.ID, BankID: r.BankID, Title: r.Title,
+				ID: r.ID, BankID: r.BankID, Title: r.Title, OtherSpelling: OtherSpelling(r.Title),
 				CanonicalCategoryID: r.CanonicalCategoryID,
 				CanonicalSlug:       r.CanonicalSlug, CanonicalTitleRu: r.CanonicalTitleRu,
 				Kind: string(r.Kind), Emoji: emoji, IsCustom: r.IsCustom,

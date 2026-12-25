@@ -107,6 +107,8 @@ func TestSharedTitleArrives(t *testing.T) {
 	own("УБРиР", "Медицина", "pharmacies", "")
 	drop("Совкомбанк", "Медицина")
 	own("Совкомбанк", "Медицина", "medicine", "🦷")
+	drop("ВТБ", "Вайлдберриз")
+	own("ВТБ", "Wildberries", "", "")
 
 	seed()
 
@@ -130,6 +132,7 @@ func TestSharedTitleArrives(t *testing.T) {
 		{"Т-Банк", "Медицина", true, "own row without a mapping"},
 		{"УБРиР", "Медицина", false, "own row mapped to something else"},
 		{"Совкомбанк", "Медицина", false, "own row with its own icon"},
+		{"ВТБ", "Wildberries", true, "the shared title in its other spelling"},
 	} {
 		if n := count(cites, c.bank, c.raw, c.merged); n != 1 {
 			t.Errorf("%s (%s): menu cites the shared row = %v, want %v", c.bank, c.why, !c.merged, c.merged)

@@ -411,8 +411,8 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 }
 
 // matchCatalog resolves the constrained vocabulary: the model's
-// catalog_match first, then a deterministic normalized-title match, then
-// the existing alias table. All exact normalized equality — fuzzy
+// catalog_match first, then a deterministic normalized-title match, then the
+// title's other spelling, then the existing alias table. All exact normalized equality — fuzzy
 // matching would silently rewrite what the user sees.
 func matchCatalog(row *RecognitionRowDTO, norm string, catalog []CatalogRow, aliases []Alias) {
 	tryTitle := func(want string) bool {
@@ -433,6 +433,9 @@ func matchCatalog(row *RecognitionRowDTO, norm string, catalog []CatalogRow, ali
 	}
 	row.CatalogTitle = nil // the model named a title the catalog lacks
 	if tryTitle(norm) {
+		return
+	}
+	if other := OtherSpelling(row.RawTitle); other != "" && tryTitle(NormalizeTitle(other)) {
 		return
 	}
 	if id, ok := SuggestCanonical(row.RawTitle, aliases); ok {
