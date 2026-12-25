@@ -338,6 +338,15 @@ func (s *Service) setRemaining(ctx context.Context, q *db.Queries, p db.Perk, qu
 		ledger[i] = eventOf(e.ID, e.QuotaID, e.ParentQuotaID, e.Kind, e.Qty, e.EventDate)
 	}
 	w := Window{Start: day(row.WindowStart), End: day(row.WindowEnd)}
+	months, monthEvents, err := sharedMonths(ctx, q, p.UserID, p.ID)
+	if err != nil {
+		return err
+	}
+	for _, e := range monthEvents {
+		ledger = append(ledger, eventOf(e.ID, e.QuotaID, e.ParentQuotaID, e.Kind, e.Qty, e.EventDate))
+	}
+	quota := Quota{ID: row.ID, ParentID: row.ParentQuotaID, Size: int(row.Size)}
+	ledger, _ = Shared(quota, w, months, ledger)
 	at := on
 	if at.After(w.End) {
 		at = w.End
@@ -345,7 +354,7 @@ func (s *Service) setRemaining(ctx context.Context, q *db.Queries, p db.Perk, qu
 	if at.Before(w.Start) {
 		at = w.Start
 	}
-	delta := left - Remaining(Quota{ID: row.ID, ParentID: row.ParentQuotaID, Size: int(row.Size)}, ledger, on)
+	delta := left - Remaining(quota, ledger, on)
 	if delta == 0 {
 		return nil
 	}
@@ -378,10 +387,22 @@ func (s *Service) setRemaining(ctx context.Context, q *db.Queries, p db.Perk, qu
 		return err
 	}
 	// Newest first, and never one with a note: that one was written down on
-	// purpose, so it is corrected rather than erased.
-	for i := len(events) - 1; i >= 0 && delta > 0; i-- {
-		e := events[i]
-		if e.QuotaID != quotaID || e.Kind != db.PerkEventKindUse || e.Note != nil || day(e.EventDate).After(on) {
+	// purpose, so it is corrected rather than erased. A shared month falls back
+	// to uses made on the other perks, which gives them their year back too.
+	inWindow := map[int64]bool{}
+	for _, e := range ledger {
+		if e.QuotaID == quotaID {
+			inWindow[e.ID] = true
+		}
+	}
+	uses := make([]db.ListPerkEventsForQuotaTreeRow, 0, len(monthEvents)+len(events))
+	uses = append(uses, monthEvents...)
+	for _, e := range events {
+		uses = append(uses, db.ListPerkEventsForQuotaTreeRow(e))
+	}
+	for i := len(uses) - 1; i >= 0 && delta > 0; i-- {
+		e := uses[i]
+		if !inWindow[e.ID] || e.Kind != db.PerkEventKindUse || e.Note != nil || day(e.EventDate).After(on) {
 			continue
 		}
 		if rest := int(e.Qty) - delta; rest > 0 {
@@ -437,6 +458,9 @@ func (s *Service) SetSchedule(ctx context.Context, userID uuid.UUID, perkID int6
 			return err
 		}
 		was := ScheduleOf(p)
+		if err := s.shareMonthLimit(ctx, q, p, sc, on); err != nil {
+			return err
+		}
 		if err := s.rerate(ctx, q, userID, month, was.MonthLimit, sc.MonthLimit, on); err != nil {
 			return err
 		}
@@ -460,6 +484,38 @@ func (s *Service) SetSchedule(ctx context.Context, userID uuid.UUID, perkID int6
 		}
 		return s.setCurrent(ctx, q, p, false, *yearLeft, on)
 	})
+}
+
+// shareMonthLimit carries a new monthly limit to the perks that spend the same
+// one. Left behind, they would start counting apart.
+func (s *Service) shareMonthLimit(ctx context.Context, q *db.Queries, p db.Perk, sc Schedule, on time.Time) error {
+	if p.MonthLimit == nil || sc.MonthLimit == nil ||
+		(int(*p.MonthLimit) == *sc.MonthLimit && int(p.MonthStartDay) == sc.MonthDay) {
+		return nil
+	}
+	others, err := q.ListPerksSharingMonth(ctx, db.ListPerksSharingMonthParams{ID: p.ID, UserID: p.UserID})
+	if err != nil {
+		return err
+	}
+	for _, o := range others {
+		if o.MonthLimit == nil || *o.MonthLimit != *p.MonthLimit || o.MonthStartDay != p.MonthStartDay {
+			continue
+		}
+		if err := q.SetPerkSchedule(ctx, db.SetPerkScheduleParams{
+			ID: o.ID, UserID: o.UserID, MonthLimit: toInt32(sc.MonthLimit), MonthStartDay: int32(sc.MonthDay),
+			YearLimit: o.YearLimit, YearStartMonth: o.YearStartMonth, YearStartDay: o.YearStartDay, YearFrom: o.YearFrom,
+		}); err != nil {
+			return err
+		}
+		quotas, err := q.ListPerkQuotasForPerk(ctx, db.ListPerkQuotasForPerkParams{PerkID: o.ID, UserID: o.UserID})
+		if err != nil {
+			return err
+		}
+		if err := s.rerate(ctx, q, o.UserID, current(quotas, true, on), toInt(o.MonthLimit), sc.MonthLimit, on); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rerate moves a running window to a new limit. A window with a history gets a

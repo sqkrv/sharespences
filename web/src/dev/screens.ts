@@ -40,7 +40,7 @@ export const SCREENS: Screen[] = [
   { id: "CB-08", path: "/join/:token", title: "Приглашение в друзья", file: "web/src/pages/FriendJoin.tsx" },
   { id: "CB-08", path: "/friends/join/:token", title: "Приглашение в друзья", file: "web/src/pages/FriendJoin.tsx" },
   // Sub-regions:
-  //   PV-01.a держатель · .b строка привилегии · .u «−» · .n новая привилегия
+  //   PV-01.a держатель · .b строка привилегии · .u «−» · .n новая привилегия · .t тарифы банка
   //         · .empty пусто
   //   PV-02.h сколько осталось · .c прошлые месяцы · .y прошлые годы
   //         · .m прошлый период · .p изменить привилегию

@@ -1195,6 +1195,21 @@ type PerkSplit struct {
 	N            int64
 }
 
+type PerkTariff struct {
+	ID             int64
+	BankID         int32
+	Level          string
+	Condition      *string
+	Name           string
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	Note           *string
+	MonthShared    bool
+}
+
 type PointOfSale struct {
 	ID            uuid.UUID
 	Name          string

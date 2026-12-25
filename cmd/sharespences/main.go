@@ -10,6 +10,8 @@
 //	sharespences mcc-import <snapshot.json> [--dry-run]   apply an ADR-0004
 //	    category→MCC / exclusions snapshot (diff + journal; --dry-run prints
 //	    the diff and writes nothing)
+//	sharespences perk-tariffs-import <file.json> [--dry-run]   replace the perk
+//	    limits of the banks in the file (internal/perks/tariff.go)
 //
 // Config via env: DATABASE_URL (required), LISTEN_ADDR (default :8080),
 // ATTACHMENTS_DIR (default ./attachments), COOKIE_SECURE (default true —
@@ -47,6 +49,7 @@ import (
 	"github.com/sqkrv/sharespences/internal/db"
 	"github.com/sqkrv/sharespences/internal/mcc"
 	"github.com/sqkrv/sharespences/internal/migrations"
+	"github.com/sqkrv/sharespences/internal/perks"
 	"github.com/sqkrv/sharespences/internal/seed"
 	"github.com/sqkrv/sharespences/internal/server"
 	"github.com/sqkrv/sharespences/internal/vision"
@@ -161,7 +164,7 @@ func run() error {
 			return err
 		}
 		return mcc.ImportChains(ctx, pool, data, log.Printf)
-	case "mcc-import":
+	case "mcc-import", "perk-tariffs-import":
 		var path string
 		dryRun := false
 		for _, arg := range os.Args[2:] {
@@ -171,16 +174,19 @@ func run() error {
 			}
 			// A mistyped --dry-run must not turn into a real import.
 			if strings.HasPrefix(arg, "-") || path != "" {
-				return fmt.Errorf("mcc-import: unexpected argument %q; usage: sharespences mcc-import <snapshot.json> [--dry-run]", arg)
+				return fmt.Errorf("%[1]s: unexpected argument %[2]q; usage: sharespences %[1]s <file.json> [--dry-run]", cmd, arg)
 			}
 			path = arg
 		}
 		if path == "" {
-			return errors.New("usage: sharespences mcc-import <snapshot.json> [--dry-run]")
+			return fmt.Errorf("usage: sharespences %s <file.json> [--dry-run]", cmd)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if cmd == "perk-tariffs-import" {
+			return perks.ImportTariffs(ctx, pool, data, dryRun, log.Printf)
 		}
 		return mcc.ImportSnapshot(ctx, pool, data, dryRun, log.Printf)
 	case "openapi":

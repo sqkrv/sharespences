@@ -159,7 +159,8 @@ select q.*,
        cl.id     as client_id,
        cl.label  as client_label,
        b.id      as bank_id,
-       b.name    as bank_name
+       b.name    as bank_name,
+       exists (select 1 from perk_tariff t where t.bank_id = b.id and t.month_shared) as month_shared
 from perk_quota q
          join perk p on p.id = q.perk_id
          join bank_client cl on cl.id = p.bank_client_id
@@ -294,3 +295,34 @@ where q.id = s.quota_id
   and p.id = q.perk_id
   and s.id = $1
   and p.user_id = $2;
+
+-- Tariff rows keep the order of the imported file, which follows the bank's
+-- own table.
+-- name: ListPerkTariffs :many
+select * from perk_tariff where bank_id = $1 order by id;
+
+-- name: DeletePerkTariffs :execrows
+delete from perk_tariff where bank_id = $1;
+
+-- name: CreatePerkTariff :exec
+insert into perk_tariff (bank_id, level, condition, name, month_limit, month_start_day,
+                         year_limit, year_start_month, year_start_day, note, month_shared)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+
+-- ListPerksSharingMonth returns the держатель's other perks at a bank that
+-- counts the month once for all of them; no rows at any other bank.
+-- name: ListPerksSharingMonth :many
+select o.*
+from perk p
+         join perk o on o.bank_client_id = p.bank_client_id and o.id <> p.id
+         join bank_client cl on cl.id = p.bank_client_id
+where p.id = $1
+  and p.user_id = $2
+  and exists (select 1 from perk_tariff t where t.bank_id = cl.bank_id and t.month_shared)
+order by o.name, o.id;
+
+-- name: ListPerkMonths :many
+select *
+from perk_quota
+where perk_id = any (sqlc.arg(perk_ids)::bigint[])
+  and window_end - window_start <= 31;

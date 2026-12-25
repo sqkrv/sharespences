@@ -311,6 +311,7 @@ type QuotaView struct {
 	Note        *string
 	Discrepancy *Discrepancy
 	LastSeenOn  *time.Time
+	SharedWith  []string // perks that spend the same monthly count
 	Children    []QuotaView
 }
 
@@ -388,6 +389,14 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, on time.Time) 
 	if err != nil {
 		return nil, err
 	}
+	months := map[int64][]MonthWindow{} // by client, at banks with one monthly count
+	for _, r := range rows {
+		if w := (Window{Start: day(r.WindowStart), End: day(r.WindowEnd)}); r.MonthShared && w.IsMonth() {
+			months[r.ClientID] = append(months[r.ClientID], MonthWindow{
+				Quota: Quota{ID: r.ID, ParentID: r.ParentQuotaID, Size: int(r.Size)}, Window: w, Perk: r.PerkName,
+			})
+		}
+	}
 
 	// The query orders by bank, client, perk, roots before their children and
 	// then by window start, so one pass appends in render order.
@@ -414,8 +423,10 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, on time.Time) 
 				PerkID: r.PerkID, Name: r.PerkName, Unit: r.Unit, Note: r.PerkNote,
 			})
 		}
-		v := view(r.ID, r.ParentQuotaID, Window{Start: day(r.WindowStart), End: day(r.WindowEnd)},
-			int(r.Size), r.Note, events, snaps[r.ID], asOf)
+		w := Window{Start: day(r.WindowStart), End: day(r.WindowEnd)}
+		ledger, with := Shared(Quota{ID: r.ID, Size: int(r.Size)}, w, months[r.ClientID], events)
+		v := view(r.ID, r.ParentQuotaID, w, int(r.Size), r.Note, ledger, snaps[r.ID], asOf)
+		v.SharedWith = with
 
 		if r.ParentQuotaID == nil {
 			quotaAt[r.ID] = [2]int{ci, pi}
@@ -508,9 +519,23 @@ func (s *Service) PerkHistory(ctx context.Context, userID uuid.UUID, perkID int6
 		events[i] = eventOf(e.ID, e.QuotaID, e.ParentQuotaID, e.Kind, e.Qty, e.EventDate)
 		out.Events[i] = EventRow{ID: e.ID, QuotaID: e.QuotaID, Kind: Kind(e.Kind), Qty: int(e.Qty), Date: day(e.EventDate), Note: e.Note}
 	}
-	qByID := make(map[int64]Quota, len(quotas))
+	months, monthEvents, err := sharedMonths(ctx, s.Q, userID, perkID)
+	if err != nil {
+		return PerkHistory{}, err
+	}
+	for _, e := range monthEvents {
+		events = append(events, eventOf(e.ID, e.QuotaID, e.ParentQuotaID, e.Kind, e.Qty, e.EventDate))
+	}
+	type counted struct {
+		Quota
+		ledger []Event
+		with   []string
+	}
+	qByID := make(map[int64]counted, len(quotas))
 	for _, q := range quotas {
-		qByID[q.ID] = Quota{ID: q.ID, ParentID: q.ParentQuotaID, Size: int(q.Size)}
+		c := counted{Quota: Quota{ID: q.ID, ParentID: q.ParentQuotaID, Size: int(q.Size)}}
+		c.ledger, c.with = Shared(c.Quota, Window{Start: day(q.WindowStart), End: day(q.WindowEnd)}, months, events)
+		qByID[q.ID] = c
 	}
 
 	// The latest reading per window drives the badge; the rest are history the
@@ -520,7 +545,7 @@ func (s *Service) PerkHistory(ctx context.Context, userID uuid.UUID, perkID int6
 	for i, sn := range snapRows {
 		out.Snapshots[i] = SnapshotRow{
 			ID: sn.ID, QuotaID: sn.QuotaID, ObservedOn: day(sn.ObservedOn), Remaining: int(sn.Remaining),
-			Computed: Remaining(qByID[sn.QuotaID], events, day(sn.ObservedOn)), Note: sn.Note,
+			Computed: Remaining(qByID[sn.QuotaID].Quota, qByID[sn.QuotaID].ledger, day(sn.ObservedOn)), Note: sn.Note,
 		}
 		// ListPerkSnapshotsForPerk is ordered newest first, so the first row
 		// seen for a window is the one to reconcile against.
@@ -533,9 +558,10 @@ func (s *Service) PerkHistory(ctx context.Context, userID uuid.UUID, perkID int6
 	for i, q := range quotas {
 		out.Quotas[i] = HistoryQuota{
 			QuotaView: view(q.ID, q.ParentQuotaID, Window{Start: day(q.WindowStart), End: day(q.WindowEnd)},
-				int(q.Size), q.Note, events, latest[q.ID], asOf),
+				int(q.Size), q.Note, qByID[q.ID].ledger, latest[q.ID], asOf),
 			ClientLabel: q.ClientLabel, BankName: q.BankName,
 		}
+		out.Quotas[i].SharedWith = qByID[q.ID].with
 	}
 	return out, nil
 }

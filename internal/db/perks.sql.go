@@ -266,6 +266,43 @@ func (q *Queries) CreatePerkSnapshot(ctx context.Context, arg CreatePerkSnapshot
 	return i, err
 }
 
+const createPerkTariff = `-- name: CreatePerkTariff :exec
+insert into perk_tariff (bank_id, level, condition, name, month_limit, month_start_day,
+                         year_limit, year_start_month, year_start_day, note, month_shared)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type CreatePerkTariffParams struct {
+	BankID         int32
+	Level          string
+	Condition      *string
+	Name           string
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	Note           *string
+	MonthShared    bool
+}
+
+func (q *Queries) CreatePerkTariff(ctx context.Context, arg CreatePerkTariffParams) error {
+	_, err := q.db.Exec(ctx, createPerkTariff,
+		arg.BankID,
+		arg.Level,
+		arg.Condition,
+		arg.Name,
+		arg.MonthLimit,
+		arg.MonthStartDay,
+		arg.YearLimit,
+		arg.YearStartMonth,
+		arg.YearStartDay,
+		arg.Note,
+		arg.MonthShared,
+	)
+	return err
+}
+
 const deletePerkEventForUser = `-- name: DeletePerkEventForUser :execrows
 delete
 from perk_event e using perk_quota q, perk p
@@ -366,6 +403,18 @@ type DeletePerkSnapshotForUserParams struct {
 
 func (q *Queries) DeletePerkSnapshotForUser(ctx context.Context, arg DeletePerkSnapshotForUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deletePerkSnapshotForUser, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePerkTariffs = `-- name: DeletePerkTariffs :execrows
+delete from perk_tariff where bank_id = $1
+`
+
+func (q *Queries) DeletePerkTariffs(ctx context.Context, bankID int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePerkTariffs, bankID)
 	if err != nil {
 		return 0, err
 	}
@@ -489,7 +538,8 @@ select q.id, q.perk_id, q.parent_quota_id, q.window_start, q.window_end, q.size,
        cl.id     as client_id,
        cl.label  as client_label,
        b.id      as bank_id,
-       b.name    as bank_name
+       b.name    as bank_name,
+       exists (select 1 from perk_tariff t where t.bank_id = b.id and t.month_shared) as month_shared
 from perk_quota q
          join perk p on p.id = q.perk_id
          join bank_client cl on cl.id = p.bank_client_id
@@ -529,6 +579,7 @@ type ListActivePerkQuotasForUserRow struct {
 	ClientLabel   *string
 	BankID        int32
 	BankName      string
+	MonthShared   bool
 }
 
 // ListActivePerkQuotasForUser drives PV-01. A window counts as active when it
@@ -562,6 +613,7 @@ func (q *Queries) ListActivePerkQuotasForUser(ctx context.Context, arg ListActiv
 			&i.ClientLabel,
 			&i.BankID,
 			&i.BankName,
+			&i.MonthShared,
 		); err != nil {
 			return nil, err
 		}
@@ -733,6 +785,44 @@ func (q *Queries) ListPerkEventsForQuotaTree(ctx context.Context, quotaIds []int
 	return items, nil
 }
 
+const listPerkMonths = `-- name: ListPerkMonths :many
+select id, perk_id, parent_quota_id, window_start, window_end, size, note, created_at, is_child, parent_is_root
+from perk_quota
+where perk_id = any ($1::bigint[])
+  and window_end - window_start <= 31
+`
+
+func (q *Queries) ListPerkMonths(ctx context.Context, perkIds []int64) ([]PerkQuotum, error) {
+	rows, err := q.db.Query(ctx, listPerkMonths, perkIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PerkQuotum
+	for rows.Next() {
+		var i PerkQuotum
+		if err := rows.Scan(
+			&i.ID,
+			&i.PerkID,
+			&i.ParentQuotaID,
+			&i.WindowStart,
+			&i.WindowEnd,
+			&i.Size,
+			&i.Note,
+			&i.CreatedAt,
+			&i.IsChild,
+			&i.ParentIsRoot,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPerkQuotasForPerk = `-- name: ListPerkQuotasForPerk :many
 select q.id, q.perk_id, q.parent_quota_id, q.window_start, q.window_end, q.size, q.note, q.created_at, q.is_child, q.parent_is_root, cl.label as client_label, b.name as bank_name
 from perk_quota q
@@ -842,6 +932,45 @@ func (q *Queries) ListPerkSnapshotsForPerk(ctx context.Context, arg ListPerkSnap
 	return items, nil
 }
 
+const listPerkTariffs = `-- name: ListPerkTariffs :many
+select id, bank_id, level, condition, name, month_limit, month_start_day, year_limit, year_start_month, year_start_day, note, month_shared from perk_tariff where bank_id = $1 order by id
+`
+
+// Tariff rows keep the order of the imported file, which follows the bank's
+// own table.
+func (q *Queries) ListPerkTariffs(ctx context.Context, bankID int32) ([]PerkTariff, error) {
+	rows, err := q.db.Query(ctx, listPerkTariffs, bankID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PerkTariff
+	for rows.Next() {
+		var i PerkTariff
+		if err := rows.Scan(
+			&i.ID,
+			&i.BankID,
+			&i.Level,
+			&i.Condition,
+			&i.Name,
+			&i.MonthLimit,
+			&i.MonthStartDay,
+			&i.YearLimit,
+			&i.YearStartMonth,
+			&i.YearStartDay,
+			&i.Note,
+			&i.MonthShared,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPerkWindowsForUser = `-- name: ListPerkWindowsForUser :many
 select q.id, q.perk_id, q.parent_quota_id, q.window_start, q.window_end, q.size, q.note, q.created_at, q.is_child, q.parent_is_root
 from perk_quota q
@@ -935,6 +1064,58 @@ func (q *Queries) ListPerksForUser(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.BankID,
 			&i.ClientLabel,
 			&i.BankName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPerksSharingMonth = `-- name: ListPerksSharingMonth :many
+select o.id, o.user_id, o.name, o.unit, o.note, o.created_at, o.bank_client_id, o.month_limit, o.month_start_day, o.year_limit, o.year_start_month, o.year_start_day, o.year_from
+from perk p
+         join perk o on o.bank_client_id = p.bank_client_id and o.id <> p.id
+         join bank_client cl on cl.id = p.bank_client_id
+where p.id = $1
+  and p.user_id = $2
+  and exists (select 1 from perk_tariff t where t.bank_id = cl.bank_id and t.month_shared)
+order by o.name, o.id
+`
+
+type ListPerksSharingMonthParams struct {
+	ID     int64
+	UserID uuid.UUID
+}
+
+// ListPerksSharingMonth returns the держатель's other perks at a bank that
+// counts the month once for all of them; no rows at any other bank.
+func (q *Queries) ListPerksSharingMonth(ctx context.Context, arg ListPerksSharingMonthParams) ([]Perk, error) {
+	rows, err := q.db.Query(ctx, listPerksSharingMonth, arg.ID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Perk
+	for rows.Next() {
+		var i Perk
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.Unit,
+			&i.Note,
+			&i.CreatedAt,
+			&i.BankClientID,
+			&i.MonthLimit,
+			&i.MonthStartDay,
+			&i.YearLimit,
+			&i.YearStartMonth,
+			&i.YearStartDay,
+			&i.YearFrom,
 		); err != nil {
 			return nil, err
 		}

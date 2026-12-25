@@ -5,7 +5,7 @@ import { api, unwrap, type Perk as PerkInfo, type PerkHistoryQuota } from "../ap
 import { BackButton, BankBadge, Btn, Card, Chip, ErrMsg, Section, Spinner } from "../components/ui";
 import { Sheet } from "../components/Sheet";
 import { todayISO } from "../lib";
-import { currentOf, dayAfter, dayMonth, periodTitle, yearFrom } from "../perks";
+import { currentOf, dayAfter, dayMonth, periodTitle, quoted, yearFrom } from "../perks";
 import { PerkForm } from "./PerkForm";
 
 // PV-02 «Привилегия» and PV-03 «История» (docs/specs/perks.md).
@@ -245,6 +245,11 @@ export default function Perk() {
                   />
                 )}
               </Card>
+              {month?.shared_with && (
+                <p className="mt-2 px-0.5 text-[12px] font-medium text-tx3">
+                  Месяц общий с {quoted(month.shared_with)}, год у каждой привилегии свой.
+                </p>
+              )}
               {from && (
                 <p className="mt-2 px-0.5 text-[12px] font-medium text-tx3">
                   Счёт за год начнётся {dayMonth(from)}. Если узнаешь остаток раньше, впиши его через ⋯.

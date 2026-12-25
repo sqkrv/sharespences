@@ -1350,6 +1350,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/perks/tariffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perk limits by service level of a bank */
+        get: operations["perks-tariffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/perks/{id}": {
         parameters: {
             query?: never;
@@ -2929,6 +2946,8 @@ export interface components {
              * @description может быть отрицательным — это расхождение, а не ошибка
              */
             remaining: number;
+            /** @description привилегии, у которых с этой общий счёт за месяц */
+            shared_with?: string[] | null;
             /**
              * Format: int64
              * @description действующий размер: последний resize плюс grant'ы и adjust'ы
@@ -2989,6 +3008,8 @@ export interface components {
              * @description может быть отрицательным — это расхождение, а не ошибка
              */
             remaining: number;
+            /** @description привилегии, у которых с этой общий счёт за месяц */
+            shared_with?: string[] | null;
             /**
              * Format: int64
              * @description действующий размер: последний resize плюс grant'ы и adjust'ы
@@ -3057,6 +3078,19 @@ export interface components {
             quota_id: number;
             /** Format: int64 */
             remaining: number;
+        };
+        PerkTariffDTO: {
+            /** @description при каком условии действует строка: «Остатки от 1 млн ₽» */
+            condition?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description пакет или уровень обслуживания, как его называет банк */
+            level: string;
+            /** @description банк считает месяц один раз на все привилегии держателя */
+            month_shared?: boolean;
+            name: string;
+            note?: string;
+            schedule: components["schemas"]["PerkScheduleDTO"];
         };
         "Perks-createRequest": {
             /**
@@ -6439,6 +6473,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "perks-tariffs": {
+        parameters: {
+            query: {
+                bank_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerkTariffDTO"][] | null;
+                };
             };
             /** @description Error */
             default: {

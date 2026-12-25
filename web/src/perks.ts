@@ -1,4 +1,4 @@
-import type { Perk, PerkQuota } from "./api/client";
+import type { Perk, PerkQuota, PerkTariff } from "./api/client";
 import { isoDate, monthNameOf, MONTHS_GEN, MONTHS_SHORT } from "./lib";
 
 // Привилегии display helpers shared by PV-01…PV-03 (docs/specs/perks.md).
@@ -8,6 +8,7 @@ type Period = Pick<PerkQuota, "window_start" | "window_end" | "level">;
 const EMOJI: [RegExp, string][] = [
   [/такси/i, "🚕"],
   [/бизнес-?\s?зал|проход/i, "✈️"],
+  [/ресторан/i, "🍽️"],
   [/преференц/i, "🎁"],
 ];
 
@@ -49,6 +50,11 @@ export function periodTitle(q: Period, today: string): string {
   return `${d} ${MONTHS_SHORT[m]} ${y} – ${ed} ${MONTHS_SHORT[em]} ${ey}`;
 }
 
+// «Такси» и «Рестораны»
+export function quoted(names: string[]): string {
+  return names.map((n) => `«${n}»`).join(", ").replace(/, (?=[^,]*$)/, " и ");
+}
+
 // The running period of a level. Two can overlap while a start day moves; the
 // later one is current.
 export function currentOf<Q extends Period>(quotas: Q[], level: Q["level"], today: string): Q | undefined {
@@ -65,4 +71,14 @@ export function holderName(label?: string | null): string {
 // When the year starts counting, if the bank does not show it yet.
 export function yearFrom(perk: Pick<Perk, "schedule"> | undefined, year: unknown): string | undefined {
   return year ? undefined : perk?.schedule.year_from;
+}
+
+// «Премиум, остатки от 1 млн ₽»
+export function tariffTitle(t: PerkTariff): string {
+  return t.condition ? `${t.level}, ${t.condition.replace(/^./, (c) => c.toLowerCase())}` : t.level;
+}
+
+// «1 в месяц, 10 в год»
+export function tariffLimits({ schedule: s }: PerkTariff): string {
+  return [s.month_limit && `${s.month_limit} в месяц`, s.year_limit && `${s.year_limit} в год`].filter(Boolean).join(", ");
 }

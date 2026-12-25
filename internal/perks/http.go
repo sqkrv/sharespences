@@ -138,6 +138,7 @@ type PerkQuotaDTO struct {
 	Note          *string             `json:"note,omitempty"`
 	Discrepancy   *PerkDiscrepancyDTO `json:"discrepancy,omitempty"`
 	LastSeenOn    *string             `json:"last_seen_on,omitempty" format:"date" doc:"дата последней сверки со счётчиком банка"`
+	SharedWith    []string            `json:"shared_with,omitempty" doc:"привилегии, у которых с этой общий счёт за месяц"`
 	Children      []PerkQuotaDTO      `json:"children,omitempty" doc:"месячные подпериоды внутри годового пула"`
 }
 
@@ -154,6 +155,7 @@ func quotaDTO(v QuotaView) PerkQuotaDTO {
 		WindowStart: v.Window.Start.Format(dateFmt), WindowEnd: v.Window.End.Format(dateFmt),
 		Level: level(v.Window), Limit: v.Limit,
 		InitialSize: v.InitialSize, Size: v.Size, Used: v.Used, Remaining: v.Remaining, Note: v.Note,
+		SharedWith: v.SharedWith,
 	}
 	if v.Discrepancy != nil {
 		out.Discrepancy = &PerkDiscrepancyDTO{
@@ -232,6 +234,18 @@ type PerkHistoryQuotaDTO struct {
 	Active      bool    `json:"active" doc:"период идёт прямо сейчас"`
 }
 
+// PerkTariffDTO is one row the form can be filled from.
+type PerkTariffDTO struct {
+	ID        int64           `json:"id"`
+	Level     string          `json:"level" doc:"пакет или уровень обслуживания, как его называет банк"`
+	Condition *string         `json:"condition,omitempty" doc:"при каком условии действует строка: «Остатки от 1 млн ₽»"`
+	Name      string          `json:"name"`
+	Note      *string         `json:"note,omitempty"`
+	Schedule  PerkScheduleDTO `json:"schedule"`
+
+	MonthShared bool `json:"month_shared,omitempty" doc:"банк считает месяц один раз на все привилегии держателя"`
+}
+
 // ------------------------------------------------------------ registration
 
 // RegisterHTTP mounts the Привилегии operations.
@@ -284,6 +298,29 @@ func RegisterHTTP(api huma.API, s *Service) {
 			out[i] = perkDTO(r)
 		}
 		return &struct{ Body []PerkDTO }{out}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "perks-tariffs", Method: http.MethodGet,
+		Path: "/api/v1/perks/tariffs", Summary: "Perk limits by service level of a bank", Tags: []string{"perks"},
+	}, func(ctx context.Context, in *struct {
+		BankID int32 `query:"bank_id" required:"true"`
+	}) (*struct{ Body []PerkTariffDTO }, error) {
+		rows, err := s.Q.ListPerkTariffs(ctx, in.BankID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]PerkTariffDTO, len(rows))
+		for i, r := range rows {
+			out[i] = PerkTariffDTO{
+				ID: r.ID, Level: r.Level, Condition: r.Condition, Name: r.Name, Note: r.Note, MonthShared: r.MonthShared,
+				Schedule: PerkScheduleDTO{
+					MonthLimit: toInt(r.MonthLimit), MonthStartDay: int(r.MonthStartDay),
+					YearLimit: toInt(r.YearLimit), YearStartMonth: int(r.YearStartMonth), YearStartDay: int(r.YearStartDay),
+				},
+			}
+		}
+		return &struct{ Body []PerkTariffDTO }{out}, nil
 	})
 
 	huma.Register(api, huma.Operation{

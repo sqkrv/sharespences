@@ -27,6 +27,7 @@ export type FriendOffer = Schemas["FriendOfferDTO"];
 export type FriendPeriod = Schemas["FriendPeriodDTO"];
 export type PerkClient = Schemas["PerkClientDTO"];
 export type Perk = Schemas["PerkDTO"];
+export type PerkTariff = Schemas["PerkTariffDTO"];
 export type PerkQuota = Schemas["PerkQuotaDTO"];
 export type PerkHistoryQuota = Schemas["PerkHistoryQuotaDTO"];
 export type PerkEvent = Schemas["PerkEventDTO"];

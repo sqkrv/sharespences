@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, unwrap, type Perk } from "../api/client";
-import { BankBadge, Btn, ErrMsg, Field, Input, Select } from "../components/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, unwrap, type Perk, type PerkTariff } from "../api/client";
+import { BankBadge, Btn, Card, ErrMsg, Field, Input, Select } from "../components/ui";
 import { Sheet } from "../components/Sheet";
 import { useBanks, useClients } from "../hooks";
 import { MONTHS_GEN, MONTHS_NOM, pad2, todayISO } from "../lib";
-import { dayMonth, holderName } from "../perks";
+import { dayMonth, holderName, perkEmoji, quoted, tariffLimits, tariffTitle } from "../perks";
 
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
@@ -27,6 +27,49 @@ function NumField({ label, value, onChange, placeholder }: { label: string; valu
 }
 
 const Pair = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-2 gap-2.5">{children}</div>;
+
+// The bank's own limits by service level. A tap fills the form.
+function TariffSheet({ bank, tariffs, onPick, onClose }: {
+  bank: string;
+  tariffs: PerkTariff[];
+  onPick: (t: PerkTariff) => void;
+  onClose: () => void;
+}) {
+  const groups = new Map<string, PerkTariff[]>();
+  for (const t of tariffs) groups.set(tariffTitle(t), [...(groups.get(tariffTitle(t)) ?? []), t]);
+  return (
+    <Sheet onClose={onClose} title={`Тарифы ${bank}`} sid="PV-01.t">
+      <div className="space-y-4">
+        {[...groups].map(([title, rows]) => (
+          <section key={title}>
+            <h2 className="mx-0.5 mb-2 text-[14px] font-extrabold">{title}</h2>
+            <Card className="overflow-hidden !bg-srf2">
+              {rows.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onPick(t)}
+                  className="flex min-h-[56px] w-full items-center gap-3 border-t border-brd px-3.5 py-2 text-left first:border-t-0"
+                >
+                  <span className="w-6 flex-none text-center text-[17px]" aria-hidden="true">
+                    {perkEmoji(t.name)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] font-bold">{t.name}</span>
+                    <span className="block text-[12px] font-medium text-tx3">{tariffLimits(t)}</span>
+                  </span>
+                </button>
+              ))}
+            </Card>
+          </section>
+        ))}
+        <Btn variant="soft" className="w-full" onClick={onClose}>
+          Назад
+        </Btn>
+      </div>
+    </Sheet>
+  );
+}
 
 // The one form of the module: adds a perk, or edits it when `perk` is given.
 // Only the name and one limit are needed. Everything a period needs later
@@ -61,10 +104,50 @@ export function PerkForm({
   const [yearDay, setYearDay] = useState(s?.year_start_day ?? 1);
   const [yearMonth, setYearMonth] = useState(s?.year_start_month ?? 1);
   const [note, setNote] = useState(perk?.note ?? "");
+  const [picking, setPicking] = useState(false);
+  const [tariff, setTariff] = useState<PerkTariff | null>(null);
+  const bankOf = perk?.bank_id ?? Number(bankID);
+  const tariffs = useQuery({
+    queryKey: ["perks", "tariffs", bankOf],
+    enabled: bankOf > 0,
+    queryFn: async () => unwrap(await api.GET("/api/v1/perks/tariffs", { params: { query: { bank_id: bankOf } } })) ?? [],
+  });
+  const perks = useQuery({
+    queryKey: ["perks", "list"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/perks")) ?? [],
+  });
+
+  // Every field stays editable; the counts left are the user's own and start over.
+  const fill = (t: PerkTariff) => {
+    setTariff(t);
+    setName(t.name);
+    setMonthLimit(str(t.schedule.month_limit));
+    setYearLimit(str(t.schedule.year_limit));
+    setMonthLeft("");
+    setYearLeft("");
+    setMonthDay(t.schedule.month_start_day ?? 1);
+    setYearDay(t.schedule.year_start_day ?? 1);
+    setYearMonth(t.schedule.year_start_month ?? 1);
+    setNote(t.note ?? "");
+    setPicking(false);
+  };
 
   const holders = (clients.data ?? []).filter((c) => c.bank_id === Number(bankID));
   const holder = holders.find((h) => String(h.id) === picked) ?? holders[0];
   const bank = banks.data?.find((b) => b.id === Number(bankID));
+  // Perks that already spend this monthly count, where the bank has one for all.
+  const month = { limit: s?.month_limit ?? num(monthLimit), day: s?.month_start_day ?? monthDay };
+  const sharing = (tariffs.data ?? []).some((t) => t.month_shared)
+    ? (perks.data ?? []).filter(
+        (p) =>
+          p.id !== perk?.id &&
+          p.bank_client_id === (perk?.bank_client_id ?? holder?.id) &&
+          p.schedule.month_limit != null &&
+          p.schedule.month_limit === month.limit &&
+          p.schedule.month_start_day === month.day,
+      )
+    : [];
+  const asksMonth = !perk && monthLimit !== "" && sharing.length === 0;
   const today = todayISO();
   const [y, m] = today.split("-").map(Number);
   const thisYearStart = `${y}-${pad2(yearMonth)}-${pad2(yearDay)}`;
@@ -96,7 +179,7 @@ export function PerkForm({
             bank_client_id: holder!.id,
             unit: "раз",
             note: note.trim() || undefined,
-            month_left: monthLimit ? num(monthLeft) : undefined,
+            month_left: asksMonth ? num(monthLeft) : undefined,
           },
         }),
       );
@@ -110,6 +193,9 @@ export function PerkForm({
   // Editing may leave a perk with no limits: that is how it stops.
   const ready = name.trim() !== "" && (perk != null || (holder != null && (monthLimit !== "" || yearLimit !== "")));
 
+  if (picking) {
+    return <TariffSheet bank={bank?.name ?? ""} tariffs={tariffs.data ?? []} onPick={fill} onClose={() => setPicking(false)} />;
+  }
   return (
     <Sheet onClose={onClose} title={perk ? "Изменить" : "Новая привилегия"} sid={perk ? "PV-02.p" : "PV-01.n"}>
       <form
@@ -128,7 +214,7 @@ export function PerkForm({
                     <BankBadge name={bank.name} size={26} />
                   </span>
                 )}
-                <Select value={bankID} onChange={(e) => setBankID(e.target.value)} className={bank ? "!pl-12" : ""}>
+                <Select value={bankID} onChange={(e) => (setBankID(e.target.value), setTariff(null))} className={bank ? "!pl-12" : ""}>
                   <option value="">Выбери</option>
                   {(banks.data ?? []).map((b) => (
                     <option key={b.id} value={b.id}>
@@ -158,6 +244,21 @@ export function PerkForm({
             </Link>
           </p>
         )}
+        {!perk && (tariffs.data ?? []).length > 0 && (
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl bg-acc/15 px-3.5 py-2 text-left"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-bold text-accl">Заполнить по тарифу</span>
+              {tariff && <span className="block text-[12px] font-medium text-tx3">{tariffTitle(tariff)}</span>}
+            </span>
+            <span className="text-[15px] font-bold text-accl" aria-hidden="true">
+              ›
+            </span>
+          </button>
+        )}
         <Field label="Название">
           <Input placeholder="например, Такси" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} />
         </Field>
@@ -165,9 +266,9 @@ export function PerkForm({
           <NumField label="Раз в месяц" placeholder="нет" value={monthLimit} onChange={setMonthLimit} />
           <NumField label="Раз в год" placeholder="нет" value={yearLimit} onChange={setYearLimit} />
         </Pair>
-        {((!perk && monthLimit) || asksYear) && (
+        {(asksMonth || asksYear) && (
           <Pair>
-            {!perk && monthLimit && (
+            {asksMonth && (
               <NumField
                 label={monthDay === 1 ? `Осталось в ${prepositional(m - 1)}` : "Осталось за месяц"}
                 placeholder={monthLimit}
@@ -184,6 +285,12 @@ export function PerkForm({
               />
             )}
           </Pair>
+        )}
+        {sharing.length > 0 && (
+          <p className="text-[12px] font-medium text-tx3">
+            Месяц общий с {quoted(sharing.map((p) => p.name))}
+            {perk ? ", новый лимит будет и там." : ", остаток уже известен."}
+          </p>
         )}
         {asksYear && monthLimit && !yearLeft && (
           <p className="text-[12px] font-medium text-tx3">
