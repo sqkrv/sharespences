@@ -156,6 +156,7 @@ export function CategoryPicker({
         (r) =>
           nq === "" ||
           normalizeTitle(r.title).includes(nq) ||
+          (r.other_spelling != null && normalizeTitle(r.other_spelling).includes(nq)) ||
           (r.canonical_title_ru != null && normalizeTitle(r.canonical_title_ru).includes(nq)),
       ),
     [catalog, nq],

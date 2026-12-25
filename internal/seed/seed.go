@@ -1835,7 +1835,7 @@ func foldOwnRows(ctx context.Context, tx pgx.Tx, sharedID int64, title string) e
 	var id int64
 	var ownTitle string
 	if _, err := pgx.ForEachRow(rows, []any{&id, &ownTitle}, func() error {
-		if cashback.NormalizeTitle(ownTitle) == cashback.NormalizeTitle(title) {
+		if cashback.SameTitle(ownTitle, title) {
 			same = append(same, id)
 		}
 		return nil

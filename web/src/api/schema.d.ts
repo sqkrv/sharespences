@@ -1540,6 +1540,8 @@ export interface components {
             id: number;
             is_custom: boolean;
             kind: string;
+            /** @description the title's second spelling («Wildberries» for «Вайлдберриз»), for search */
+            other_spelling?: string;
             title: string;
         };
         BankClientDTO: {
