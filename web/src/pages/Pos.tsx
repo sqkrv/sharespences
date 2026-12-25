@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
-import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
 import { BackButton, BankBadge, Card, Chip, ErrMsg, Pct, Spinner } from "../components/ui";
 import {
@@ -158,7 +158,6 @@ export function AboutPoint({
   mcc: string | null;
   point?: Schemas["MerchantDTO"];
 }) {
-  const navigate = useNavigate();
   const resolve = useQuery({
     queryKey: ["mcc-resolve", mcc],
     enabled: mcc != null,
@@ -175,11 +174,13 @@ export function AboutPoint({
   if (mcc && resolve.data) {
     rows.push([
       "MCC",
-      <button key="mcc" type="button" className="text-left" onClick={() => navigate(`/mcc/${mcc}`)}>
+      // Inline, not a button: a button's baseline is its last line, and the
+      // label would sit beside that one when the name wraps.
+      <Link key="mcc" to={`/mcc/${mcc}`}>
         <span className="font-mono font-extrabold text-accl">{resolve.data.code.code}</span>
         <span className="text-tx2"> {resolve.data.code.name}</span>
         <span className="text-tx4"> ›</span>
-      </button>,
+      </Link>,
     ]);
   }
   if (canonicals.length > 0) {
@@ -355,15 +356,18 @@ export function Leaderboard({ board, matches, sid, titled = true }: { board: Mcc
 
   // friendAvailable belongs in this guard: it is served independently of the
   // viewer's own rows, so «your banks say nothing, a friend could pick it» is
-  // precisely the state that used to render «Точных ответов нет».
+  // precisely the state that used to render as an empty board.
   if (rows.length === 0 && base.length === 0 && blocked.length === 0 && friendAvailable.length === 0) {
     return (
-      <Card className="space-y-1.5 p-4 text-center">
-        <p className="text-sm font-semibold text-tx2">Точных ответов нет</p>
-        <p className="text-[10.5px] font-medium text-tx4">
-          Банк попадает сюда, когда известно, что он считает этот код в одной из категорий своего меню.
-        </p>
-      </Card>
+      <div className="space-y-1.5">
+        {titled && <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить</p>}
+        <Card className="space-y-1.5 p-4 text-center">
+          <p className="text-sm font-semibold text-tx2">Подходящей карты нет</p>
+          <p className="text-[10.5px] font-medium text-tx4">
+            Среди категорий твоих банков нет подходящей, или мы о ней пока не знаем.
+          </p>
+        </Card>
+      </div>
     );
   }
 
