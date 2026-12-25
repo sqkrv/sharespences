@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useBanks, useClients, usePrograms, useTierMap } from "../hooks";
+import { useBanks, useClients, usePeriods, usePrograms, useTierMap } from "../hooks";
 import { BackButton, Badge, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, Pct, Select, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
@@ -303,8 +303,13 @@ function ClientCard({
 }) {
   const navigate = useNavigate();
   const title = titleMode === "bank" ? c.bank_name : (c.holder_label ?? "Я");
+  // «Заполнить вручную» creates the month before its first category, so a
+  // record may be empty. It reads as an unfilled month, as it does in the feed
+  // and the month picker; the button then opens that record.
+  const periods = usePeriods();
+  const empty = (periods.data ?? []).some((p) => p.id === c.period_id && p.offer_count === 0);
 
-  if (c.period_id == null) {
+  if (c.period_id == null || empty) {
     return (
       <div className="rounded-2xl border border-dashed border-dash bg-srf/50 p-3.5">
         <div className="flex items-center gap-2.5">
@@ -325,7 +330,9 @@ function ClientCard({
               read as one more chip among the slot badges. */}
           <Btn
             className="flex-none"
-            onClick={() => navigate(`/periods/new?client=${c.bank_client_id}&month=${monthKey(monthDate)}`)}
+            onClick={() =>
+              navigate(c.period_id != null ? `/periods/${c.period_id}` : `/periods/new?client=${c.bank_client_id}&month=${monthKey(monthDate)}`)
+            }
           >
             Заполнить {monthName}
           </Btn>
