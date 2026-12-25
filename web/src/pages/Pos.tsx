@@ -331,7 +331,8 @@ type BoardRow =
 // name-matched партнёрки and the still-pickable «свободный слот» rows in one
 // list, nominal percent descending. The winner is the top row — bank-color
 // stripe and a bigger rate, no hero plaque.
-export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches: LookupEntry[]; sid?: string }) {
+// `titled` = false where the caller heads the list itself (CB-15 with places).
+export function Leaderboard({ board, matches, sid, titled = true }: { board: MccBoard; matches: LookupEntry[]; sid?: string; titled?: boolean }) {
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
   const banks = useBanks();
@@ -390,7 +391,7 @@ export function Leaderboard({ board, matches, sid }: { board: MccBoard; matches:
       {/* The label belongs to the list — with nothing rankable it used to
           head an empty div, which now reads as a section that lost its
           rows above «В меню, но не выбрано». */}
-      {rows.length > 0 && (
+      {titled && rows.length > 0 && (
         <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить — по убыванию</p>
       )}
       <div className="space-y-1.5" data-sid={sid}>

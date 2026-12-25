@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { BackButton, Card, ChainLogo, Chip, ErrMsg, SegTabs, Spinner } from "../components/ui";
+import { BackButton, Card, ChainLogo, Chip, ErrMsg, Spinner } from "../components/ui";
 import { CHAIN_CONFIDENCE, chainCodeCondition, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
 import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
@@ -58,6 +58,29 @@ function CodeRow({ c }: { c: ChainCode }) {
       </span>
       <span className="text-tx4">›</span>
     </button>
+  );
+}
+
+// The switch sits in the list's own heading: it changes the cards below it and
+// nothing else on the screen.
+function PlaceSwitch({ places, place, onPick }: { places: Place[]; place: Place; onPick: (p: Place) => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить</p>
+      <div className="flex rounded-[10px] border border-brd2 bg-srf2 p-0.5" data-sid="CB-15.b">
+        {places.map((p) => (
+          <button
+            key={p}
+            type="button"
+            aria-pressed={p === place}
+            onClick={() => onPick(p)}
+            className={`rounded-lg px-2.5 py-1.5 text-[11.5px] transition ${p === place ? "bg-acc/20 font-bold text-accl" : "font-semibold text-tx3"}`}
+          >
+            {chainPlaceRu(p)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -185,6 +208,9 @@ export default function Chain() {
   const board = useQuery({
     queryKey: ["chain-board", id, place],
     enabled: chain.data != null,
+    // The other place's cards stay, dimmed, until the new ones arrive, so the
+    // blocks below do not jump.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === id ? prev : undefined),
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, ...(place ? { place } : {}) } } })),
   });
@@ -213,17 +239,16 @@ export default function Chain() {
       {chain.isError && <ErrMsg error={chain.error} />}
       {chain.data && (
         <>
-          {places.length > 0 && (
-            <SegTabs
-              sid="CB-15.b"
-              value={place}
-              onChange={setPicked}
-              options={places.map((p) => ({ value: p, label: chainPlaceRu(p) }))}
-            />
-          )}
-          {board.isPending && <Spinner />}
-          {board.isError && <ErrMsg error={board.error} />}
-          {board.data && <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" />}
+          <div className="space-y-2.5">
+            {places.length > 0 && <PlaceSwitch places={places} place={place} onPick={setPicked} />}
+            {board.isPending && <Spinner />}
+            {board.isError && <ErrMsg error={board.error} />}
+            {board.data && (
+              <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
+                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" titled={places.length === 0} />
+              </div>
+            )}
+          </div>
           {(chain.data.codes ?? []).length > 0 && <ChainCodes codes={chain.data.codes ?? []} />}
           <AboutChain chain={chain.data} />
           {chain.data.points > 0 && <ChainPoints chain={chain.data} />}
