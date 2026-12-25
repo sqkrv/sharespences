@@ -62,7 +62,7 @@ type Config struct {
 	// development over plain http, where Safari (unlike Chrome and Firefox)
 	// refuses to store a Secure cookie even on localhost.
 	InsecureCookie bool
-	// Now is the clock behind «today» in the cashback module; nil = the
+	// Now is the clock behind «today» in the cashback and perks modules; nil = the
 	// system's. Tests set it to look at the turn of a month.
 	Now func() time.Time
 }
@@ -136,7 +136,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 	frSvc := &friends.Service{Q: q, Pool: cfg.Pool}
 	// Привилегии is self-contained: it reads bank and bank_client as reference
 	// data and owns everything else it touches, so it needs no seam wiring.
-	pvSvc := &perks.Service{Q: q}
+	pvSvc := &perks.Service{Pool: cfg.Pool, Q: q, Now: cfg.Now}
 	// The one function value crossing the friends→cashback seam (ADR-0002:
 	// injected here at the composition root, never a package import).
 	cbSvc.ListSharedWithMe = func(ctx context.Context, viewerID uuid.UUID) ([]cashback.SharedFriend, error) {

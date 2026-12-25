@@ -1296,6 +1296,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/perks/quotas/{id}/remaining": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set how much is left in a window
+         * @description The difference is written to the ledger. On a month it is a use, or one taken back, and the year follows. On a year with months inside it is a correction.
+         */
+        put: operations["perks-quota-remaining"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/perks/quotas/{id}/snapshots": {
         parameters: {
             query?: never;
@@ -1330,6 +1350,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/perks/tariffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perk limits by service level of a bank */
+        get: operations["perks-tariffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/perks/{id}": {
         parameters: {
             query?: never;
@@ -1344,7 +1381,7 @@ export interface paths {
         delete: operations["perks-delete"];
         options?: never;
         head?: never;
-        /** Rename a perk or edit its note */
+        /** Rename a perk, edit its note or its limits */
         patch: operations["perks-update"];
         trace?: never;
     };
@@ -2833,6 +2870,7 @@ export interface components {
             id: number;
             name: string;
             note?: string;
+            schedule: components["schemas"]["PerkScheduleDTO"];
             /** @description счётная единица в единственном числе: «поездка», «преференция», «проход» */
             unit: string;
         };
@@ -2893,6 +2931,13 @@ export interface components {
              * @description дата последней сверки со счётчиком банка
              */
             last_seen_on?: string;
+            /** @enum {string} */
+            level: "month" | "year";
+            /**
+             * Format: int64
+             * @description сколько даёт банк: размер без корректировок
+             */
+            limit: number;
             note?: string;
             /** Format: int64 */
             parent_quota_id?: number;
@@ -2901,6 +2946,8 @@ export interface components {
              * @description может быть отрицательным — это расхождение, а не ошибка
              */
             remaining: number;
+            /** @description привилегии, у которых с этой общий счёт за месяц */
+            shared_with?: string[] | null;
             /**
              * Format: int64
              * @description действующий размер: последний resize плюс grant'ы и adjust'ы
@@ -2946,6 +2993,13 @@ export interface components {
              * @description дата последней сверки со счётчиком банка
              */
             last_seen_on?: string;
+            /** @enum {string} */
+            level: "month" | "year";
+            /**
+             * Format: int64
+             * @description сколько даёт банк: размер без корректировок
+             */
+            limit: number;
             note?: string;
             /** Format: int64 */
             parent_quota_id?: number;
@@ -2954,6 +3008,8 @@ export interface components {
              * @description может быть отрицательным — это расхождение, а не ошибка
              */
             remaining: number;
+            /** @description привилегии, у которых с этой общий счёт за месяц */
+            shared_with?: string[] | null;
             /**
              * Format: int64
              * @description действующий размер: последний resize плюс grant'ы и adjust'ы
@@ -2968,6 +3024,38 @@ export interface components {
             window_end: string;
             /** Format: date */
             window_start: string;
+        };
+        PerkScheduleDTO: {
+            /**
+             * Format: int64
+             * @description раз в месяц; нет — месяцы не открываются
+             */
+            month_limit?: number;
+            /**
+             * Format: int64
+             * @default 1
+             */
+            month_start_day: number;
+            /**
+             * Format: date
+             * @description остаток за текущий год неизвестен, счёт начнётся с этой даты
+             */
+            readonly year_from?: string;
+            /**
+             * Format: int64
+             * @description раз в год; нет — годы не открываются
+             */
+            year_limit?: number;
+            /**
+             * Format: int64
+             * @default 1
+             */
+            year_start_day: number;
+            /**
+             * Format: int64
+             * @default 1
+             */
+            year_start_month: number;
         };
         PerkSnapshotDTO: {
             /**
@@ -2991,6 +3079,19 @@ export interface components {
             /** Format: int64 */
             remaining: number;
         };
+        PerkTariffDTO: {
+            /** @description при каком условии действует строка: «Остатки от 1 млн ₽» */
+            condition?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description пакет или уровень обслуживания, как его называет банк */
+            level: string;
+            /** @description банк считает месяц один раз на все привилегии держателя */
+            month_shared?: boolean;
+            name: string;
+            note?: string;
+            schedule: components["schemas"]["PerkScheduleDTO"];
+        };
         "Perks-createRequest": {
             /**
              * Format: uri
@@ -3003,11 +3104,31 @@ export interface components {
              * @description держатель, которому принадлежит привилегия
              */
             bank_client_id: number;
+            /**
+             * Format: int64
+             * @description осталось в этом месяце; нет — ничего не потрачено
+             */
+            month_left?: number;
             name: string;
             /** @description свободный текст: лимиты на поездку, как заявить, ссылка на тариф */
             note?: string;
-            /** @description счётная единица: «поездка», «преференция», «проход» */
+            /**
+             * Format: date
+             * @description по умолчанию сегодня
+             */
+            on?: string;
+            /** @description с лимитами текущие месяц и год открываются сразу, следующие — сами */
+            schedule?: components["schemas"]["PerkScheduleDTO"];
+            /**
+             * @description счётная единица: «поездка», «преференция», «проход»
+             * @default раз
+             */
             unit: string;
+            /**
+             * Format: int64
+             * @description осталось за год; нет — неизвестно, счёт начнётся со следующего года
+             */
+            year_left?: number;
         };
         "Perks-event-createRequest": {
             /**
@@ -3065,6 +3186,21 @@ export interface components {
             quotas: components["schemas"]["PerkHistoryQuotaDTO"][] | null;
             snapshots: components["schemas"]["PerkSnapshotDTO"][] | null;
         };
+        "Perks-quota-remainingRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Perks-quota-remainingRequest.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: date
+             * @description по умолчанию сегодня; в закончившийся период запись ложится его последним днём
+             */
+            on?: string;
+            /** Format: int64 */
+            remaining: number;
+        };
         "Perks-quota-updateRequest": {
             /**
              * Format: uri
@@ -3105,9 +3241,21 @@ export interface components {
             readonly $schema?: string;
             name?: string;
             note?: string;
+            /**
+             * Format: date
+             * @description по умолчанию сегодня
+             */
+            on?: string;
+            /** @description заменяет лимиты целиком; текущий период меняется сразу, прошлые — нет */
+            schedule?: components["schemas"]["PerkScheduleDTO"];
             /** @description true — записать note как есть (в том числе пустой, чтобы очистить) */
             set_note?: boolean;
             unit?: string;
+            /**
+             * Format: int64
+             * @description остаток за год, если он был неизвестен; только вместе со schedule
+             */
+            year_left?: number;
         };
         ProgramDTO: {
             /** @enum {string} */
@@ -6240,6 +6388,39 @@ export interface operations {
             };
         };
     };
+    "perks-quota-remaining": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Perks-quota-remainingRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "perks-snapshot-create": {
         parameters: {
             query?: never;
@@ -6304,9 +6485,43 @@ export interface operations {
             };
         };
     };
+    "perks-tariffs": {
+        parameters: {
+            query: {
+                bank_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerkTariffDTO"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "perks-delete": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description удалить вместе с периодами и всеми записями */
+                with_history?: boolean;
+            };
             header?: never;
             path: {
                 id: number;

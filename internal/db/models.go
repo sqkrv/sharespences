@@ -1144,10 +1144,17 @@ type Perk struct {
 	UserID uuid.UUID
 	Name   string
 	// the counted noun, singular: «поездка», «преференция», «проход» — rendered next to a number
-	Unit         string
-	Note         *string
-	CreatedAt    time.Time
-	BankClientID int64
+	Unit           string
+	Note           *string
+	CreatedAt      time.Time
+	BankClientID   int64
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	// the year's balance is unknown until this date; null when it is known
+	YearFrom *time.Time
 }
 
 type PerkEvent struct {
@@ -1186,6 +1193,21 @@ type PerkSplit struct {
 	PerkID       int64
 	BankClientID int64
 	N            int64
+}
+
+type PerkTariff struct {
+	ID             int64
+	BankID         int32
+	Level          string
+	Condition      *string
+	Name           string
+	MonthLimit     *int32
+	MonthStartDay  int32
+	YearLimit      *int32
+	YearStartMonth int32
+	YearStartDay   int32
+	Note           *string
+	MonthShared    bool
 }
 
 type PointOfSale struct {

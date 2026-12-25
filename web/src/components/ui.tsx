@@ -84,6 +84,26 @@ export function BackButton({ fallback = "/", small = false }: { fallback?: strin
   );
 }
 
+// «Opens something below»: the mark on a field or row that unfolds.
+export function Chevron({ open = false }: { open?: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="var(--t-tx3)"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`flex-none transition-transform ${open ? "rotate-180" : ""}`}
+    >
+      <path d="m6 9.5 6 6 6-6" />
+    </svg>
+  );
+}
+
 // Tiny in-row marker chip (the redesign's second-line vocabulary): gold =
 // спец/барабан/партнёрка, friend = «друг · Кирилл», points = «Баллы Плюс»,
 // neutral = everything stateless. Smaller than Badge on purpose — it lives
@@ -196,7 +216,14 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} {...validityProps<HTMLSelectElement>(props)} className={`${inputCls} ${props.className ?? ""}`} />;
+  return (
+    <span className="relative block w-full min-w-0">
+      <select {...props} {...validityProps<HTMLSelectElement>(props)} className={`${inputCls} appearance-none !pr-9 ${props.className ?? ""}`} />
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+        <Chevron />
+      </span>
+    </span>
+  );
 }
 
 export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" | "indigo" }) {
