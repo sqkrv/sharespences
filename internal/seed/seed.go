@@ -854,6 +854,32 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Деливери", emoji: "🛵"},
 	{bank: "Альфа-Банк", title: "KASSIR.RU", emoji: "🎫"},
 	{bank: "Альфа-Банк", title: "Подели", emoji: "💳"},
+	{bank: "Альфа-Банк", title: "Штрафы ГАИ", slug: "fines"},
+	// Own services, and shops the menu offers as categories that take a slot.
+	// No canonical: the rate holds in that shop or service only.
+	{bank: "Альфа-Банк", title: "Рестораны в городе", emoji: "🍽️"},
+	{bank: "Альфа-Банк", title: "Авиа в Тревел", emoji: "✈️"},
+	{bank: "Альфа-Банк", title: "Отели в Тревел", emoji: "🏨"},
+	{bank: "Альфа-Банк", title: "Ж/Д в Тревел", emoji: "🚆"},
+	{bank: "Альфа-Банк", title: "Альфа-Подписки", emoji: "⭐"},
+	{bank: "Альфа-Банк", title: "ВкусВилл", emoji: "🥬"},
+	{bank: "Альфа-Банк", title: "Глобус", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Детский мир", emoji: "🧸"},
+	{bank: "Альфа-Банк", title: "Перекрёсток доставка", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Перекрёсток оффлайн", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Пятёрочка", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Дикси Доставка", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Купер", emoji: "🛵"},
+	{bank: "Альфа-Банк", title: "Реми/РемиСити", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "Здравсити, Ригла", emoji: "💊"},
+	{bank: "Альфа-Банк", title: "М.Косметик", emoji: "💄"},
+	{bank: "Альфа-Банк", title: "Подружка", emoji: "💄"},
+	{bank: "Альфа-Банк", title: "Zolla", emoji: "👗"},
+	{bank: "Альфа-Банк", title: "Авторусь", emoji: "🚗"},
+	{bank: "Альфа-Банк", title: "Lusio", emoji: "🧺"},
+	{bank: "Альфа-Банк", title: "Tasty Coffee", emoji: "☕"},
+	{bank: "Альфа-Банк", title: "Комус", emoji: "✏️"},
+	{bank: "Альфа-Банк", title: "Вкусно и точка", emoji: "🍔"},
 	// Rows carried by the bank's MCC appendix:
 	{bank: "Альфа-Банк", title: "Спорт и красота у партнёра", emoji: "💪"}, // WellPass partner category
 	// The umbrella duplicate of Фастфуд + Кафе и рестораны: seeded hidden so
@@ -1323,6 +1349,7 @@ var bankCategories = []bankCategory{
 	{bank: "МТС Деньги", title: "Искусство", slug: "culture"},
 	{bank: "МТС Деньги", title: "Каршеринг", slug: "car-rental"},
 	{bank: "МТС Деньги", title: "Фастфуд и рестораны", slug: "restaurants"},
+	{bank: "МТС Деньги", title: "Кафе и рестораны", slug: "restaurants"},
 	{bank: "МТС Деньги", title: "Кино", slug: "cinema"},
 	{bank: "МТС Деньги", title: "Книги", slug: "books"},
 	{bank: "МТС Деньги", title: "Косметика и парфюмерия", slug: "cosmetics"},
@@ -1368,6 +1395,9 @@ var bankCategories = []bankCategory{
 	{bank: "МТС Деньги", title: "Экосистема", emoji: "🔗"},
 	{bank: "МТС Деньги", title: "Яндекс", emoji: "🟡"},
 	{bank: "МТС Деньги", title: "Билеты в кино на МТС Live", emoji: "🎟️"},
+	{bank: "МТС Деньги", title: "На концерт с Авиасейлс", emoji: "🎤"},
+	{bank: "МТС Деньги", title: "Школа: одежда и покупки", emoji: "🎒"},
+	{bank: "МТС Деньги", title: "Rostic's", emoji: "🍗"},
 	{bank: "МТС Деньги", title: "Гемотест", emoji: "🧪"},
 	{bank: "МТС Деньги", title: "Дом Лента", emoji: "🏠"},
 	{bank: "МТС Деньги", title: "Читай Город", emoji: "📚"},
@@ -1450,6 +1480,8 @@ var bankCategories = []bankCategory{
 	{bank: "Газпромбанк", title: "Дьюти-фри", slug: "duty-free"},
 	// Not in the appendix: offered to new clients alongside Супермаркеты.
 	{bank: "Газпромбанк", title: "1% на всё", slug: "all-purchases"},
+	// A service in place of cashback.
+	{bank: "Газпромбанк", title: "100% Газпром Бонус", emoji: "🎁"},
 
 	// СберБанк — Правила «СберСпасибо», Таблица 1 (редакция 01.09.2026),
 	// verbatim. The table is the pool; a client's rung (Таблица 2) fixes how
