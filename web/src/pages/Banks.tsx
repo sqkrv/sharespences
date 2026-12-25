@@ -386,7 +386,7 @@ function ClientCard({
               {c.slots_used}/{c.max_categories}
             </span>
           ) : c.currency_kind === "points" ? (
-            <Badge tone="indigo">баллы</Badge>
+            <Badge tone="points">баллы</Badge>
           ) : null}
           <button
             type="button"

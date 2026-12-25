@@ -873,7 +873,7 @@ export default function Period() {
               {/* «рубли» is gone: ₽ in the limit already says it. Only a
                   points programme needs the word, and it says which points. */}
               {currency === "points" && (
-                <span className="mt-1 inline-flex rounded-lg bg-lilac/15 px-1.5 py-0.5 text-[10px] font-bold text-lilac">
+                <span className="mt-1 inline-flex rounded-lg bg-pts/15 px-1.5 py-0.5 text-[10px] font-bold text-pts">
                   {currencyBadge(currency, tierInfo.program.points_label ?? undefined)}
                 </span>
               )}

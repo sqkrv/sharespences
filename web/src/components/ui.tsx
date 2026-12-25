@@ -5,7 +5,7 @@ import { POS_TYPE_RU, STATUS_URL } from "../lib";
 
 // Components mirror the Claude Design «Кэшбеки - Модуль» idiom: srf cards
 // with brd borders, the accent gradient for the primary action, mint for
-// ruble cashback, lilac (accl) for points, gold for спец-предложения.
+// ruble cashback, blue (pts) for points, gold for спец-предложения.
 
 // Card/Section forward the rest of their props so a caller can tag the block
 // with `data-sid` (dev mode — web/src/dev/), which costs one attribute and
@@ -131,7 +131,7 @@ export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone
   const tones = {
     gold: "bg-gold/15 text-gold",
     friend: "bg-acc/20 text-accl",
-    points: "bg-accl/15 text-accl",
+    points: "bg-pts/15 text-pts",
     neutral: "bg-inset text-tx3",
   }[tone];
   return <span className={`inline-block flex-none rounded-[5px] px-1.5 py-px text-[9.5px] font-bold whitespace-nowrap ${tones}`}>{children}</span>;
@@ -256,12 +256,12 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   );
 }
 
-export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" | "indigo" }) {
+export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" | "points" }) {
   const tones = {
     slate: "bg-inset text-tx3",
     amber: "bg-gold/10 text-gold border border-gold/25",
     green: "bg-mint/15 text-mint",
-    indigo: "bg-acc/15 text-accl",
+    points: "bg-pts/15 text-pts",
   }[tone];
   return <span className={`inline-block rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${tones}`}>{children}</span>;
 }
@@ -500,7 +500,7 @@ export function ListRow({
   );
 }
 
-// Percent colored by currency: mint = rubles, lilac = points (the design's
+// Percent colored by currency: mint = rubles, blue = points (the design's
 // core legend). Unknown currency stays muted.
 export function Pct({
   percent,
@@ -511,7 +511,7 @@ export function Pct({
   currency?: string;
   className?: string;
 }) {
-  const color = currency === "rub" ? "text-mint" : currency === "points" ? "text-accl" : "text-tx4";
+  const color = currency === "rub" ? "text-mint" : currency === "points" ? "text-pts" : "text-tx4";
   return (
     <span className={`font-extrabold ${color} ${className}`}>{percent != null ? `${percent}%` : "—%"}</span>
   );

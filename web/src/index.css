@@ -12,7 +12,8 @@
  * Palette from the Claude Design «Кэшбеки - Модуль» doc
  * (docs/claude-design/Sharespences-design.zip). Dark IS the design;
  * light is a derived variant so the System/Light/Dark toggle survives.
- * Semantics: mint = кешбек рублями, lilac (accl) = баллами, gold = спец.
+ * Semantics: mint = кешбек рублями, blue (pts) = баллами, gold = спец.
+ * Points do not take accl: it marks what can be tapped or is selected.
  * `ok` is the привилегии module's own green — «сверено с банком». Deliberately
  * not mint: reconciling a quota counter says nothing about a currency, and
  * reusing mint would read as «кешбек рублями».
@@ -32,6 +33,7 @@
   --t-acc: #6a4ce6;
   --t-acc2: #5b3fe0;
   --t-accl: #6f4fe0;
+  --t-pts: #0a5c9e;
   --t-mint: #0c9f78;
   --t-ok: #1f7a4d;
   --t-gold: #a8821b;
@@ -54,6 +56,7 @@
   --t-acc: #8b6fff;
   --t-acc2: #5b3fe0;
   --t-accl: #bcb4ff;
+  --t-pts: #7cc7ff;
   --t-mint: #6fe9c0;
   --t-ok: #7fd996;
   --t-gold: #e7ce86;
@@ -78,6 +81,7 @@
   --color-acc: var(--t-acc);
   --color-acc2: var(--t-acc2);
   --color-accl: var(--t-accl);
+  --color-pts: var(--t-pts);
   --color-mint: var(--t-mint);
   --color-ok: var(--t-ok);
   --color-gold: var(--t-gold);
@@ -130,7 +134,7 @@ input[type="date"] {
 /*
  * Dev mode (web/src/dev/): the .devmode class on <html> IS the region-label
  * mechanism — a labelled block costs one `data-sid` attribute and no React,
- * no wrapper, no re-render. Colors are deliberately neutral: mint/lilac/gold
+ * no wrapper, no re-render. Colors are deliberately neutral: mint/blue/gold
  * carry the currency legend (docs/design/ui-preferences.md) and must never
  * mean anything else.
  *

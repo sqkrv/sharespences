@@ -29,7 +29,7 @@ import { pushRecent } from "../recent";
 //
 // The board ranks by the nominal percent across currencies
 // (2026-08-27): ordering is not conversion, so invariant 5 stands — the
-// lilac percent and «баллами» wording carry the currency.
+// blue percent and «баллами» wording carry the currency.
 //
 // The category context (?cat=, from the feed's base row and search) keeps
 // the canonical lookup and the 2b verdict-row layout.
@@ -715,7 +715,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                   {best.kind === "partner" && <PartnerConditions e={best} />}
                   {capShort(best) && <span className="text-tx4">{capShort(best)}</span>}
                   {best.currency_kind === "points" && (
-                    <span className="rounded-md bg-lilac/15 px-1.5 py-[1px] font-bold text-lilac">
+                    <span className="rounded-md bg-pts/15 px-1.5 py-[1px] font-bold text-pts">
                       {currencyWord(best.currency_kind, best.points_label)}
                     </span>
                   )}

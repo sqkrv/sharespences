@@ -7,7 +7,7 @@ import { BackButton, BankBadge, Card, Empty, ErrMsg, Pct, Spinner } from "../com
 import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange } from "../lib";
 
 // CB-06 «Кешбэк друзей» v2 (redesign 4a): each friend's picture in chips
-// tinted by the currency legend — мята рубли, сирень баллы, золото спец —
+// tinted by the currency legend — мята рубли, синий баллы, золото спец —
 // without limits and without history (invariants 4 and 8). The unselected
 // menu stays collapsed; caps are absent by API shape, so no ProgressRing.
 
@@ -17,7 +17,7 @@ function OfferChip({ o, gold = false }: { o: FriendOffer; gold?: boolean }) {
   const wash = gold
     ? "border border-gold/30 bg-gold/10"
     : o.currency_kind === "points"
-      ? "bg-accl/10"
+      ? "bg-pts/10"
       : "bg-mint/10";
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-semibold text-tx2 ${wash}`}>
