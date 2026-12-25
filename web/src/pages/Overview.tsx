@@ -185,7 +185,7 @@ function EntryRows({
                 <span className="flex-none font-medium text-tx4">{categoryCap(e)}</span>
               )}
             </span>
-            <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
+            <Pct percent={e.percent} currency={e.currency_kind} unpicked={avail || unpicked} className="text-[13px]" />
             <span className="flex-none text-[10px] text-tx4">›</span>
           </button>
         ))}
@@ -223,12 +223,24 @@ function WhoChip({ e, short }: { short?: boolean; e: { holder_label?: string; fr
 // is under them. Without a name the percent stays centred. The height is that of
 // a two-line title, reserved in every row, so that a wrapped name, a status chip
 // or a holder does not make its row taller than the neighbours.
-function RowValue({ who, percent, currency, children }: { who?: ReactNode; percent?: string | null; currency?: string; children: ReactNode }) {
+function RowValue({
+  who,
+  percent,
+  currency,
+  unpicked,
+  children,
+}: {
+  who?: ReactNode;
+  percent?: string | null;
+  currency?: string;
+  unpicked?: boolean;
+  children: ReactNode;
+}) {
   return (
     <span className="flex min-h-9 flex-none flex-col items-end justify-center gap-[3px]">
       <span className="flex items-center gap-2">
         {children}
-        <Pct percent={percent} currency={currency} className="text-base leading-none" />
+        <Pct percent={percent} currency={currency} unpicked={unpicked} className="text-base leading-none" />
       </span>
       {who}
     </span>
@@ -272,7 +284,7 @@ function FeedRow({
         </FeedTitle>
       }
       right={
-        <RowValue who={<WhoChip e={e} short />} percent={e.percent} currency={e.currency_kind}>
+        <RowValue who={<WhoChip e={e} short />} percent={e.percent} currency={e.currency_kind} unpicked={variant === "dashed"}>
           <BankStack banks={stackBanks} winner={e.bank_name} />
         </RowValue>
       }
@@ -317,7 +329,7 @@ function SingleRow({
         </FeedTitle>
       }
       right={
-        <RowValue who={<WhoChip e={head} short />} percent={head.percent} currency={head.currency_kind}>
+        <RowValue who={<WhoChip e={head} short />} percent={head.percent} currency={head.currency_kind} unpicked={dashed}>
           <BankBadge name={g.bank_name} size={18} />
         </RowValue>
       }

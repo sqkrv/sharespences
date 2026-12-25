@@ -42,7 +42,7 @@ function PayLine({ card, conditions }: { card: ShopCard; conditions?: ChainCode[
         </span>
         <CardNotes card={card} conditions={conditions} />
       </span>
-      <Pct percent={e.percent} currency={e.currency_kind} className={`leading-5 ${card.state === "base" ? "text-[15px] opacity-70" : "text-[19px]"}`} />
+      <Pct percent={e.percent} currency={e.currency_kind} unpicked={card.state === "available"} className={`leading-5 ${card.state === "base" ? "text-[15px] opacity-70" : "text-[19px]"}`} />
     </span>
   );
 }
@@ -143,6 +143,7 @@ export function PointRow({ m, card, inChain }: { m: Schemas["MerchantDTO"]; card
           <Pct
             percent={card.entry.percent}
             currency={card.entry.currency_kind}
+            unpicked={card.state === "available"}
             className={card.state === "base" ? "text-[13px] opacity-70" : "text-[15px]"}
           />
         </span>

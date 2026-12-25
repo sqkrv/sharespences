@@ -287,7 +287,7 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
                 </span>
               </p>
             </div>
-            <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
+            <Pct percent={e.percent} currency={e.currency_kind} unpicked className="text-[13px]" />
             {CHEVRON}
           </button>
         ))}
@@ -314,7 +314,7 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
                 </span>
               </p>
             </div>
-            <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
+            <Pct percent={e.percent} currency={e.currency_kind} unpicked className="text-[13px]" />
           </div>
         ))}
       </div>
@@ -451,7 +451,7 @@ export function Leaderboard({
                     <CodesChip codes={a.codes} />
                   </p>
                 </div>
-                <Pct percent={a.percent} currency={a.currency_kind} className={pctCls} />
+                <Pct percent={a.percent} currency={a.currency_kind} unpicked className={pctCls} />
                 {CHEVRON}
               </button>
             );
@@ -818,7 +818,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                     <span className="text-tx4">{e.raw_title}</span>
                   </p>
                 </div>
-                <Pct percent={e.percent} currency={e.currency_kind} className="text-[15px]" />
+                <Pct percent={e.percent} currency={e.currency_kind} unpicked className="text-[15px]" />
                 {CHEVRON}
               </button>
             ))}

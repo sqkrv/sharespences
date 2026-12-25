@@ -499,17 +499,20 @@ export function ListRow({
 }
 
 // Percent colored by currency: mint = rubles, blue = points (the design's
-// core legend). Unknown currency stays muted.
+// core legend). Unknown currency stays muted, and so does a category that is
+// not picked: a colored percent is one that pays now.
 export function Pct({
   percent,
   currency,
+  unpicked = false,
   className = "",
 }: {
   percent?: string | null;
   currency?: string;
+  unpicked?: boolean;
   className?: string;
 }) {
-  const color = currency === "rub" ? "text-mint" : currency === "points" ? "text-pts" : "text-tx4";
+  const color = unpicked ? "text-tx3" : currency === "rub" ? "text-mint" : currency === "points" ? "text-pts" : "text-tx4";
   return (
     <span className={`font-extrabold ${color} ${className}`}>{percent != null ? `${percent}%` : "—%"}</span>
   );
