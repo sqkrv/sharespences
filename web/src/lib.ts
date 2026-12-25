@@ -418,6 +418,11 @@ export function pctNum(p?: string | null): number {
   return p != null ? parseFloat(p) : -1;
 }
 
+// What a category needs to be saved; the server reads a comma the same way.
+export function hasPercent(p: string): boolean {
+  return Number(p.trim().replace(",", ".")) > 0;
+}
+
 // The row's displayed winner: the best rate the row can honestly show —
 // 9a's own rule, «передний логотип — банк с максимальным процентом, ему и
 // принадлежит цифра». A friend's 9% must not front a row that has a

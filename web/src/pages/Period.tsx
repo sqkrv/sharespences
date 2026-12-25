@@ -8,7 +8,7 @@ import { CategoryPicker, type PickedCategory } from "../components/CategoryPicke
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, hasPercent, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -180,10 +180,10 @@ function AddOfferForm({
       <div className="flex items-end gap-2.5">
         <div className="w-24 flex-none">
           <Field label="Процент">
-            <Input inputMode="decimal" autoFocus={preset != null} value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="5" />
+            <Input inputMode="decimal" autoFocus={preset != null} value={percent} onChange={(e) => setPercent(e.target.value)} />
           </Field>
         </div>
-        <Btn type="submit" className="min-w-0 flex-1 !py-2.5" disabled={create.isPending || picked?.bankCategoryID == null}>
+        <Btn type="submit" className="min-w-0 flex-1 !py-2.5" disabled={create.isPending || picked?.bankCategoryID == null || !hasPercent(percent)}>
           Добавить
         </Btn>
       </div>
@@ -450,7 +450,7 @@ function EditOfferForm({
         </Field>
       </div>
       <div className="flex gap-2">
-        <Btn type="submit" disabled={save.isPending || picked.bankCategoryID == null}>
+        <Btn type="submit" disabled={save.isPending || picked.bankCategoryID == null || !hasPercent(percent)}>
           Сохранить
         </Btn>
         <Btn type="button" variant="ghost" onClick={onDone}>
@@ -470,6 +470,7 @@ function EditOfferForm({
           Удалить
         </Btn>
       </div>
+      {!hasPercent(percent) && <p className="text-[11px] font-medium text-warn">Впиши процент, без него не сохранить.</p>}
       <ErrMsg error={save.error ?? remove.error} />
     </form>
   );

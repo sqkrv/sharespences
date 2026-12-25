@@ -17,14 +17,10 @@ func TestRepeatedOfferE2E(t *testing.T) {
 	w := newWallet(t, base, "repeated")
 	period := w.month(bank)
 	row := func(title, percent, kind string) map[string]any {
-		body := map[string]any{
-			"offer_period_id": period, "raw_title": title, "kind": kind,
+		return map[string]any{
+			"offer_period_id": period, "raw_title": title, "percent": percent, "kind": kind,
 			"bank_category_id": bankCatalogRow(t, w.client, w.banks[bank], title),
 		}
-		if percent != "" {
-			body["percent"] = percent
-		}
-		return body
 	}
 	type offerJSON struct {
 		ID      int64   `json:"id"`
@@ -71,8 +67,8 @@ func TestRepeatedOfferE2E(t *testing.T) {
 	var other offerJSON
 	w.must("POST", create, row(title, "5", "special"), nil, http.StatusCreated)
 	w.must("POST", create, row(title, "3", "regular"), &other, http.StatusCreated)
-	w.must("POST", create, row(title, "", "regular"), nil, http.StatusCreated)
-	refused("POST", create, row(title, "", "regular"))
+	w.must("POST", create, row(title, "2,5", "regular"), nil, http.StatusCreated)
+	refused("POST", create, row(title, "2.5", "regular"))
 
 	// Editing follows the same rule, and a row never collides with itself.
 	path := func(id int64) string { return fmt.Sprintf("%s/%d", create, id) }

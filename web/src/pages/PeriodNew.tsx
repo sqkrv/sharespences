@@ -20,7 +20,7 @@ import {
 } from "../recognition";
 import { showSavedMonth } from "../month";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, hasPercent, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Добавить категории» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -606,6 +606,9 @@ function RecognizeReview({
   const pickedCount = rows.filter((r) => r.picked && r.title.trim() && r.kind === "regular").length;
   const pickLimit = state.slots ?? tierSlots;
   const partial = state.createdID != null;
+  // An empty row is not saved, so nothing is asked of it.
+  const lacksPercent = (r: ReviewRow) => (r.bankCategoryID != null || r.title.trim() !== "") && !hasPercent(r.percent);
+  const lacking = rows.filter(lacksPercent).length;
 
   return (
     <>
@@ -742,7 +745,7 @@ function RecognizeReview({
 
       <div className="space-y-2" data-sid="CB-02.e">
         {rows.map((row) => (
-          <div key={row.key} className={`rounded-xl border p-2.5 ${row.needsReview ? "border-warn/60 bg-warn/5" : "border-brd bg-srf"}`}>
+          <div key={row.key} className={`rounded-xl border p-2.5 ${row.needsReview || lacksPercent(row) ? "border-warn/60 bg-warn/5" : "border-brd bg-srf"}`}>
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -827,6 +830,9 @@ function RecognizeReview({
               </div>
             </div>
 
+            {lacksPercent(row) && (
+              <p className="mt-1.5 text-[11px] font-medium text-warn">Впиши процент или убери строку.</p>
+            )}
             {row.conflictPercents.length > 0 && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-warn">
                 <span>процент на скриншотах:</span>
@@ -897,13 +903,18 @@ function RecognizeReview({
       </div>
 
       <Card className="p-4" data-sid="CB-02.f">
-        <Btn type="button" disabled={commit.isPending || titledCount === 0 || client == null} className="w-full" onClick={() => commit.mutate()}>
+        <Btn type="button" disabled={commit.isPending || titledCount === 0 || lacking > 0 || client == null} className="w-full" onClick={() => commit.mutate()}>
           {commit.isPending
             ? "Сохранение…"
             : partial
               ? "Продолжить сохранение"
               : "Сохранить"}
         </Btn>
+        {lacking > 0 && (
+          <p className="mt-1.5 text-center text-[11px] font-medium text-warn">
+            {lacking} {plural(lacking, "категория", "категории", "категорий")} без процента. Впиши его или убери эти строки.
+          </p>
+        )}
         <p className="mt-1.5 text-center text-[10.5px] font-medium text-tx4">
           {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) сохранятся вместе с категориями. ` : ""}
           {backfill ? "Отметки запишутся задним числом. " : ""}

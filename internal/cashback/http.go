@@ -83,7 +83,8 @@ func httpErr(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrOutsidePeriod), errors.Is(err, ErrInvalidPeriod),
 		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages),
-		errors.Is(err, ErrInvalidEmoji), errors.Is(err, ErrBankCategoryRequired):
+		errors.Is(err, ErrInvalidEmoji), errors.Is(err, ErrBankCategoryRequired),
+		errors.Is(err, ErrPercentRequired):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, ErrRecognitionBusy):
 		return huma.Error409Conflict(err.Error())
@@ -170,7 +171,7 @@ type categoryOfferBody struct {
 	RawTitle            string  `json:"raw_title" minLength:"1"`
 	CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
 	BankCategoryID      *int64  `json:"bank_category_id,omitempty" doc:"the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words"`
-	Percent             *string `json:"percent,omitempty"`
+	Percent             *string `json:"percent,omitempty" doc:"above zero; required, but checked by the service so that its absence is answered in words"`
 	Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 	Notes               *string `json:"notes,omitempty"`
 	CapValue            *string `json:"cap_value,omitempty" doc:"per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking"`
@@ -1101,7 +1102,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			RawTitle            string  `json:"raw_title" minLength:"1"`
 			CanonicalCategoryID *int64  `json:"canonical_category_id,omitempty"`
 			BankCategoryID      *int64  `json:"bank_category_id,omitempty" doc:"the catalog row this menu row cites; required, but checked by the service so that its absence is answered in words"`
-			Percent             *string `json:"percent,omitempty"`
+			Percent             *string `json:"percent,omitempty" doc:"above zero; required, but checked by the service so that its absence is answered in words"`
 			Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 			Notes               *string `json:"notes,omitempty"`
 			CapValue            *string `json:"cap_value,omitempty" doc:"per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking"`

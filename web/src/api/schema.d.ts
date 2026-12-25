@@ -1750,6 +1750,7 @@ export interface components {
             notes?: string;
             /** Format: int64 */
             offer_period_id: number;
+            /** @description above zero; required, but checked by the service so that its absence is answered in words */
             percent?: string;
             raw_title: string;
         };
@@ -2065,6 +2066,7 @@ export interface components {
              */
             kind: "regular" | "super" | "special";
             notes?: string;
+            /** @description above zero; required, but checked by the service so that its absence is answered in words */
             percent?: string;
             raw_title: string;
         };

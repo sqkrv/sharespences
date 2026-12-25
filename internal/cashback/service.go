@@ -43,6 +43,17 @@ var ErrBankCategoryWrongBank = errors.New("категория из катало�
 // one category twice, as a choice and as a benefit already granted.
 var ErrOfferRepeated = errors.New("категория с таким же типом и процентом уже есть в этом месяце")
 
+// ErrPercentRequired: a row without a percent cannot be ranked against another
+// card. Rows stored without one stay readable and ask for it when edited.
+var ErrPercentRequired = errors.New("впиши процент больше нуля")
+
+func validatePercent(p *decimal.Decimal) error {
+	if p == nil || !p.IsPositive() {
+		return ErrPercentRequired
+	}
+	return nil
+}
+
 // Service wires the domain rules to storage. Reference reads of bank /
 // bank_client are the seam decided at skeleton time (00003_cashback.sql,
 // re-keyed card→client in 00006). RemoveAttachmentFile is injected at
@@ -650,6 +661,9 @@ func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 	if err != nil {
 		return db.CategoryOffer{}, err
 	}
+	if err := validatePercent(percent); err != nil {
+		return db.CategoryOffer{}, err
+	}
 	offer, err := s.writeOffer(ctx, offerPeriodID, rawTitle, db.HasSameOfferParams{
 		BankCategoryID: *bankCategoryID,
 		Kind:           db.CashbackOfferKind(kind),
@@ -747,6 +761,9 @@ func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 	}
 	inherited, err := s.resolveBankCategory(ctx, userID, bankCategoryID, int32(ctxRow.BankID))
 	if err != nil {
+		return db.CategoryOffer{}, err
+	}
+	if err := validatePercent(percent); err != nil {
 		return db.CategoryOffer{}, err
 	}
 	update := func(q *db.Queries) (db.CategoryOffer, error) {
