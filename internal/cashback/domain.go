@@ -534,7 +534,7 @@ func verdictOrder(v AvailabilityVerdict) int {
 
 // RankAvailable orders S3b rows: verdict actionability, then the ranked
 // ordering within (currency group rub→points, percent desc with unknown
-// last, bank name, client label).
+// last, whose card, bank name, client label).
 func RankAvailable(entries []AvailableEntry) []AvailableEntry {
 	out := append([]AvailableEntry(nil), entries...)
 	sort.SliceStable(out, func(i, j int) bool {
@@ -547,6 +547,9 @@ func RankAvailable(entries []AvailableEntry) []AvailableEntry {
 		}
 		if c := cmpPercentDesc(a.Entry.Percent, b.Entry.Percent); c != 0 {
 			return c < 0
+		}
+		if oa, ob := cardOwnerOrder(a.Entry), cardOwnerOrder(b.Entry); oa != ob {
+			return oa < ob
 		}
 		if a.Entry.BankName != b.Entry.BankName {
 			return a.Entry.BankName < b.Entry.BankName
@@ -656,10 +659,8 @@ func RankActiveSelections(onDate time.Time, entries []LookupEntry) LookupResult 
 			if c := cmpPercentDesc(a.Percent, b.Percent); c != 0 {
 				return c < 0
 			}
-			// On equal percent the own card wins — the app never sends the
-			// user to a friend for nothing (friends-sharing invariant 7).
-			if ownA, ownB := a.FriendName == "", b.FriendName == ""; ownA != ownB {
-				return ownA
+			if oa, ob := cardOwnerOrder(a), cardOwnerOrder(b); oa != ob {
+				return oa < ob
 			}
 			if a.BankName != b.BankName {
 				return a.BankName < b.BankName
@@ -680,6 +681,20 @@ func currencyOrder(k CurrencyKind) int {
 		return 1
 	default:
 		return 2
+	}
+}
+
+// cardOwnerOrder settles an equal percent in one currency by how close the card
+// is at hand: the viewer's own, another держатель's, a friend's — the app never
+// sends the user to a friend for nothing (friends-sharing invariant 7).
+func cardOwnerOrder(e LookupEntry) int {
+	switch {
+	case e.FriendName != "":
+		return 2
+	case e.HolderLabel != "":
+		return 1
+	default:
+		return 0
 	}
 }
 
