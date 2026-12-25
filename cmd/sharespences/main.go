@@ -5,6 +5,8 @@
 //	sharespences serve     run the HTTP API + embedded SPA (default)
 //	sharespences openapi   print the OpenAPI 3.1 doc (frontend type codegen)
 //	sharespences import-pos <csv>   load the merchant base (mcc-codes.ru scrape)
+//	sharespences import-chains <chains.json>   replace the chains, their
+//	    spellings and codes with the file's
 //	sharespences mcc-import <snapshot.json> [--dry-run]   apply an ADR-0004
 //	    category→MCC / exclusions snapshot (diff + journal; --dry-run prints
 //	    the diff and writes nothing)
@@ -150,6 +152,15 @@ func run() error {
 			log.Printf("skipped %d rows with MCCs missing from the dictionary: %v", stats.UnknownMCCRows, stats.UnknownMCCCodes)
 		}
 		return nil
+	case "import-chains":
+		if len(os.Args) != 3 {
+			return errors.New("usage: sharespences import-chains <chains.json>")
+		}
+		data, err := os.ReadFile(os.Args[2])
+		if err != nil {
+			return err
+		}
+		return mcc.ImportChains(ctx, pool, data, log.Printf)
 	case "mcc-import":
 		var path string
 		dryRun := false
@@ -221,6 +232,6 @@ func run() error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q (want migrate|seed|serve|openapi|import-pos|mcc-import)", cmd)
+		return fmt.Errorf("unknown command %q (want migrate|seed|serve|openapi|import-pos|import-chains|mcc-import)", cmd)
 	}
 }

@@ -453,7 +453,7 @@ function CustomRowForm({
       qc.invalidateQueries({ queryKey: ["bank-categories", bankID] });
       // Recorded menus follow an edited row's title and mapping.
       if (editing) {
-        for (const key of ["period", "helper", "overview", "lookup", "mcc-board"]) qc.invalidateQueries({ queryKey: [key] });
+        for (const key of ["period", "helper", "overview", "lookup", "mcc-board", "chain-board", "shop-cards"]) qc.invalidateQueries({ queryKey: [key] });
       }
       onSaved(r);
     },

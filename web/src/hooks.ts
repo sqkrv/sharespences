@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, type Program, type Tier } from "./api/client";
 
@@ -126,4 +128,22 @@ export function useInvalidateFriends() {
       qc.invalidateQueries({ queryKey: ["cashback-friends"] }),
       qc.invalidateQueries({ queryKey: ["lookup"] }),
     ]);
+}
+
+// useState that survives «назад»: the value is kept on the screen's own
+// history entry, so returning to that entry restores it and opening the
+// screen anew starts from `initial`. Not in the URL and not in browser
+// storage. Browsers limit how often an entry may be rewritten, so typed text
+// belongs here only after a debounce.
+export function useKeptState<T extends string>(key: string, initial: T): [T, (v: T) => void] {
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const [value, setValue] = useState<T>(() => (state as Record<string, T> | null)?.[key] ?? initial);
+  useEffect(() => {
+    // Read from the entry itself: several values may be written in one pass.
+    const kept = (window.history.state as { usr?: Record<string, string> } | null)?.usr;
+    if ((kept?.[key] ?? initial) === value) return;
+    navigate(window.location.pathname + window.location.search, { replace: true, state: { ...kept, [key]: value } });
+  }, [key, initial, value, navigate]);
+  return [value, setValue];
 }

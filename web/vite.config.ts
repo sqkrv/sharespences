@@ -97,6 +97,18 @@ export default defineConfig({
             },
           },
           {
+            // A logo's address changes with the picture, and hundreds of them
+            // would push the readable data out of the cache below.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/api\/v1\/mcc\/chains\/\d+\/logo$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "chain-logos",
+              cacheableResponse: { statuses: [200] },
+              matchOptions: { ignoreVary: true },
+              expiration: { maxEntries: 400, maxAgeSeconds: 365 * 24 * 3600 },
+            },
+          },
+          {
             // Read endpoints only: runtime caching matches GET by default, so
             // POST login/register/logout never enter the cache. Attachments
             // are heavy and personal — excluded. The recognition poll is

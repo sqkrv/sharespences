@@ -3,6 +3,7 @@ package mcc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -84,6 +85,95 @@ type MerchantSearchDTO struct {
 	Total int64         `json:"total" doc:"matches in the whole base, not just this page"`
 }
 
+// ChainCodeDTO is one code of a chain and what it depends on. Every condition
+// is optional: a code with none applies whatever the purchase looks like.
+type ChainCodeDTO struct {
+	MCC           string `json:"mcc"`
+	Name          string `json:"name"`
+	ShownFirst    bool   `json:"shown_first" doc:"false — «также встречается»: met in the records, not expected"`
+	Place         string `json:"place,omitempty" enum:"offline,online,app,pickup" doc:"where the purchase is paid; pickup = on receiving the order"`
+	PaymentSystem string `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express"`
+	PaymentMethod string `json:"payment_method,omitempty" enum:"sbp,yandex_pay" doc:"set when the code belongs to a way of paying, not to a card"`
+	Note          string `json:"note,omitempty"`
+	RecentCount   int32  `json:"recent_count"`
+}
+
+// ChainDTO is a shop brand. Clients must expect several codes shown first.
+type ChainDTO struct {
+	ID          int64          `json:"id"`
+	Name        string         `json:"name"`
+	Kind        string         `json:"kind"`
+	Confidence  string         `json:"confidence,omitempty" enum:"few,changing" doc:"few — «Мало данных», changing — «Код меняется»; absent — the code is settled"`
+	Codes       []ChainCodeDTO `json:"codes"`
+	Places      []string       `json:"places,omitempty" doc:"the places the codes differ by, the default first; absent when the place changes nothing"`
+	RecentCount int32          `json:"recent_count" doc:"records of the last two years behind the codes"`
+	LastSeen    *string        `json:"last_seen,omitempty" doc:"YYYY-MM-DD of the newest record"`
+	Points      int64          `json:"points" doc:"known points of sale of the chain"`
+	LogoURL     string         `json:"logo_url,omitempty" doc:"the address changes with the picture, so it may be kept forever"`
+}
+
+func chainDTO(c Chain) ChainDTO {
+	d := ChainDTO{
+		ID: c.ID, Name: c.Name, Kind: c.Kind, Confidence: c.Confidence,
+		RecentCount: c.RecentCount, Points: c.Points, Places: c.Places(),
+		Codes: make([]ChainCodeDTO, len(c.Codes)),
+	}
+	if c.LogoVersion != "" {
+		d.LogoURL = fmt.Sprintf("/api/v1/mcc/chains/%d/logo?v=%s", c.ID, c.LogoVersion)
+	}
+	if c.LastSeen != nil {
+		seen := c.LastSeen.Format(time.DateOnly)
+		d.LastSeen = &seen
+	}
+	for i, code := range c.Codes {
+		d.Codes[i] = ChainCodeDTO{
+			MCC: FormatCode(code.MccCode), Name: code.MccName, ShownFirst: code.ShownFirst,
+			Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
+			RecentCount: code.RecentCount,
+		}
+		if code.Note != nil {
+			d.Codes[i].Note = *code.Note
+		}
+	}
+	return d
+}
+
+type logoOutput struct {
+	ContentType  string `header:"Content-Type"`
+	CacheControl string `header:"Cache-Control"`
+	Body         []byte
+}
+
+// ShopDTO is one row of the shop search: exactly one of the two is set.
+type ShopDTO struct {
+	Chain *ChainDTO    `json:"chain,omitempty"`
+	Point *MerchantDTO `json:"point,omitempty"`
+}
+
+type ShopSearchDTO struct {
+	Items []ShopDTO `json:"items"`
+	Total int64     `json:"total" doc:"rows in the whole answer, not just this page"`
+}
+
+func pointDTO(r db.ListPointsByIDRow) MerchantDTO {
+	d := MerchantDTO{
+		ID: r.ID.String(), Name: r.Name, MerchantTitle: r.MerchantTitle,
+		Address: r.Address, LastConfirmedAt: r.LastConfirmedAt,
+		Status: string(r.Status),
+		Origin: r.Origin, UserConfirmations: r.UserConfirmations,
+	}
+	if r.MccCode != nil {
+		d.MCC = FormatCode(*r.MccCode)
+	}
+	if r.PosType != "" {
+		d.Type = &r.PosType
+	}
+	if r.Confirmations != nil {
+		d.Confirmations = *r.Confirmations
+	}
+	return d
+}
+
 type ChangeDTO struct {
 	ID             int64     `json:"id"`
 	BankID         int32     `json:"bank_id"`
@@ -101,6 +191,8 @@ func httpErr(err error) error {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(ErrNotFound.Error())
+	case errors.Is(err, ErrChainNotFound):
+		return huma.Error404NotFound(ErrChainNotFound.Error())
 	case errors.Is(err, ErrBadCode):
 		return huma.Error422UnprocessableEntity(ErrBadCode.Error())
 	case errors.Is(err, ErrNotModerator):
@@ -246,6 +338,84 @@ func RegisterHTTP(api huma.API, s *Service) {
 				d.Confirmations = *r.Confirmations
 			}
 			out[i] = d
+		}
+		return &struct{ Body MerchantSearchDTO }{MerchantSearchDTO{Items: out, Total: total}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-shop-search", Method: http.MethodGet,
+		Path: "/api/v1/mcc/shops", Summary: "Search shops by name: one row per chain, single points as they are", Tags: []string{"mcc"},
+	}, func(ctx context.Context, in *struct {
+		Query  string `query:"query" required:"true" minLength:"2"`
+		Type   string `query:"type" enum:",offline,online,app,other" doc:"point-of-sale type; empty means any"`
+		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"50"`
+		Offset int32  `query:"offset" default:"0" minimum:"0"`
+	}) (*struct{ Body ShopSearchDTO }, error) {
+		rows, total, err := s.SearchShops(ctx, auth.UserID(ctx), in.Query, in.Type, in.Limit, in.Offset)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ShopDTO, len(rows))
+		for i, r := range rows {
+			if r.Chain != nil {
+				d := chainDTO(*r.Chain)
+				out[i].Chain = &d
+			} else {
+				d := pointDTO(*r.Point)
+				out[i].Point = &d
+			}
+		}
+		return &struct{ Body ShopSearchDTO }{ShopSearchDTO{Items: out, Total: total}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-chain-get", Method: http.MethodGet,
+		Path: "/api/v1/mcc/chains/{id}", Summary: "One chain with its codes and what they depend on", Tags: []string{"mcc"},
+	}, func(ctx context.Context, in *struct {
+		ID int64 `path:"id"`
+	}) (*struct{ Body ChainDTO }, error) {
+		c, err := s.Chain(ctx, in.ID)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{ Body ChainDTO }{chainDTO(c)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-chain-logo", Method: http.MethodGet,
+		Path: "/api/v1/mcc/chains/{id}/logo", Summary: "A chain's logo", Tags: []string{"mcc"},
+		Responses: map[string]*huma.Response{"200": {Description: "PNG, JPEG or WebP", Content: map[string]*huma.MediaType{"image/*": {}}}},
+	}, func(ctx context.Context, in *struct {
+		ID      int64  `path:"id"`
+		Version string `query:"v" doc:"as given in logo_url"`
+	}) (*logoOutput, error) {
+		image, err := s.ChainLogo(ctx, in.ID)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &logoOutput{ContentType: LogoType(image), CacheControl: "private, max-age=31536000, immutable", Body: image}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-chain-points", Method: http.MethodGet,
+		Path: "/api/v1/mcc/chains/{id}/points", Summary: "A chain's points of sale, freshest first", Tags: []string{"mcc"},
+	}, func(ctx context.Context, in *struct {
+		ID     int64  `path:"id"`
+		Query  string `query:"query" doc:"words of the address, the name or the выписка string"`
+		Limit  int32  `query:"limit" default:"10" minimum:"1" maximum:"50"`
+		Offset int32  `query:"offset" default:"0" minimum:"0"`
+	}) (*struct{ Body MerchantSearchDTO }, error) {
+		rows, total, err := s.ChainPoints(ctx, in.ID, in.Query, in.Limit, in.Offset)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]MerchantDTO, len(rows))
+		for i, r := range rows {
+			out[i] = pointDTO(db.ListPointsByIDRow{
+				ID: r.ID, Name: r.Name, MerchantTitle: r.MerchantTitle, MccCode: r.MccCode, PosType: r.PosType,
+				Address: r.Address, Confirmations: r.Confirmations, UserConfirmations: r.UserConfirmations,
+				LastConfirmedAt: r.LastConfirmedAt, Status: r.Status, Origin: r.Origin,
+			})
 		}
 		return &struct{ Body MerchantSearchDTO }{MerchantSearchDTO{Items: out, Total: total}}, nil
 	})

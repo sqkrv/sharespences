@@ -317,6 +317,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cashback/chain-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Чем платить» in a chain — the MCC board over the codes each client's cards get there */
+        get: operations["cashback-chain-board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cashback/friends": {
         parameters: {
             query?: never;
@@ -730,6 +747,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cashback/shop-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The one card to pay with, for each chain and MCC of a search page */
+        get: operations["cashback-shop-cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/friends": {
         parameters: {
             query?: never;
@@ -920,6 +954,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcc/chains/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One chain with its codes and what they depend on */
+        get: operations["mcc-chain-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcc/chains/{id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A chain's logo */
+        get: operations["mcc-chain-logo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcc/chains/{id}/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A chain's points of sale, freshest first */
+        get: operations["mcc-chain-points"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcc/changes": {
         parameters: {
             query?: never;
@@ -1048,6 +1133,23 @@ export interface paths {
         };
         /** Which bank category the MCC falls into, per bank */
         get: operations["mcc-resolve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcc/shops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search shops by name: one row per chain, single points as they are */
+        get: operations["mcc-shop-search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1935,6 +2037,169 @@ export interface components {
             /** Format: int64 */
             selection_id?: number;
         };
+        ChainAvailableDTO: {
+            /**
+             * @description next_day (МКБ): a fresh pick won't cover a purchase made right now
+             * @enum {string}
+             */
+            activation: "immediate" | "next_day" | "unknown";
+            /**
+             * Format: int64
+             * @description absent when the row belongs to no single client — a bank-wide партнёрка
+             */
+            bank_client_id?: number;
+            bank_name: string;
+            cap_per_category?: string;
+            cap_scope?: string;
+            cap_value?: string;
+            client_label: string;
+            /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
+            codes?: string[] | null;
+            currency_kind: string;
+            /** @description the row's icon: its catalog row's, else the canonical's */
+            emoji?: string;
+            /** @description карта друга («картой Стаса»); пусто — своя карта. Caps на карте друга не сериализуются никогда */
+            friend_name?: string;
+            friend_username?: string;
+            holder_label?: string;
+            kind: string;
+            needs_activation?: boolean;
+            /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
+            offer_cap_value?: string;
+            /**
+             * Format: int64
+             * @description category_offer id — «Отметить выбранной» posts the ordinary selection for it
+             */
+            offer_id: number;
+            /** Format: int64 */
+            partner_id?: number;
+            /** @enum {string} */
+            partner_scope?: "merchant" | "category" | "";
+            percent?: string;
+            period_end: string;
+            period_start: string;
+            points_label?: string;
+            /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
+            raw_title: string;
+            /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
+            stacked_regular?: string;
+            /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
+            stacked_super?: string;
+            /** @enum {string} */
+            verdict: "free" | "paid" | "unknown" | "slots_full" | "locked";
+        };
+        ChainBoardDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ChainBoardDTO.json
+             */
+            readonly $schema?: string;
+            available?: components["schemas"]["ChainAvailableDTO"][] | null;
+            base?: components["schemas"]["ChainEntryDTO"][] | null;
+            blocked?: components["schemas"]["ChainAvailableDTO"][] | null;
+            friend_available?: components["schemas"]["ChainAvailableDTO"][] | null;
+            ranked?: components["schemas"]["ChainEntryDTO"][] | null;
+        };
+        ChainCardsDTO: {
+            cards: components["schemas"]["ShopCardDTO"][] | null;
+            /** Format: int64 */
+            chain: number;
+        };
+        ChainCodeDTO: {
+            mcc: string;
+            name: string;
+            note?: string;
+            /**
+             * @description set when the code belongs to a way of paying, not to a card
+             * @enum {string}
+             */
+            payment_method?: "sbp" | "yandex_pay";
+            /** @enum {string} */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
+            /**
+             * @description where the purchase is paid; pickup = on receiving the order
+             * @enum {string}
+             */
+            place?: "offline" | "online" | "app" | "pickup";
+            /** Format: int32 */
+            recent_count: number;
+            /** @description false — «также встречается»: met in the records, not expected */
+            shown_first: boolean;
+        };
+        ChainDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ChainDTO.json
+             */
+            readonly $schema?: string;
+            codes: components["schemas"]["ChainCodeDTO"][] | null;
+            /**
+             * @description few — «Мало данных», changing — «Код меняется»; absent — the code is settled
+             * @enum {string}
+             */
+            confidence?: "few" | "changing";
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            /** @description YYYY-MM-DD of the newest record */
+            last_seen?: string;
+            /** @description the address changes with the picture, so it may be kept forever */
+            logo_url?: string;
+            name: string;
+            /** @description the places the codes differ by, the default first; absent when the place changes nothing */
+            places?: string[] | null;
+            /**
+             * Format: int64
+             * @description known points of sale of the chain
+             */
+            points: number;
+            /**
+             * Format: int32
+             * @description records of the last two years behind the codes
+             */
+            recent_count: number;
+        };
+        ChainEntryDTO: {
+            /**
+             * Format: int64
+             * @description absent when the row belongs to no single client — a bank-wide партнёрка
+             */
+            bank_client_id?: number;
+            bank_name: string;
+            cap_per_category?: string;
+            cap_scope?: string;
+            cap_value?: string;
+            client_label: string;
+            /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
+            codes?: string[] | null;
+            currency_kind: string;
+            /** @description the row's icon: its catalog row's, else the canonical's */
+            emoji?: string;
+            /** @description карта друга («картой Стаса»); пусто — своя карта. Caps на карте друга не сериализуются никогда */
+            friend_name?: string;
+            friend_username?: string;
+            holder_label?: string;
+            kind: string;
+            needs_activation?: boolean;
+            /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
+            offer_cap_value?: string;
+            /** Format: int64 */
+            partner_id?: number;
+            /** @enum {string} */
+            partner_scope?: "merchant" | "category" | "";
+            percent?: string;
+            period_end: string;
+            period_start: string;
+            points_label?: string;
+            /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
+            raw_title: string;
+            /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
+            stacked_regular?: string;
+            /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
+            stacked_super?: string;
+        };
         ChangeDTO: {
             /** @enum {string} */
             action: "imported" | "added" | "removed" | "category_added" | "category_removed" | "excluded_imported" | "excluded_added" | "excluded_removed";
@@ -1962,6 +2227,10 @@ export interface components {
             inviter: components["schemas"]["FoundUserDTO"];
             /** @enum {string} */
             status: "request_sent" | "accepted" | "already_requested" | "already_friends";
+        };
+        CodeCardDTO: {
+            card: components["schemas"]["ShopCardDTO"];
+            code: string;
         };
         CodeDTO: {
             code: string;
@@ -2962,6 +3231,49 @@ export interface components {
             bank_client_id: number;
             friend_user_id: string;
         };
+        ShopCardDTO: {
+            entry: components["schemas"]["ChainEntryDTO"];
+            /**
+             * @description set when the best card differs by place
+             * @enum {string}
+             */
+            place?: "offline" | "online" | "app" | "pickup";
+            /**
+             * @description available — the category still has to be picked; base — «Кешбэк на всё»
+             * @enum {string}
+             */
+            state: "selected" | "available" | "partner" | "base";
+        };
+        ShopCardsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ShopCardsDTO.json
+             */
+            readonly $schema?: string;
+            /** @description chains no card answers for are absent */
+            chains: components["schemas"]["ChainCardsDTO"][] | null;
+            /** @description codes no card answers for are absent */
+            codes: components["schemas"]["CodeCardDTO"][] | null;
+        };
+        ShopDTO: {
+            chain?: components["schemas"]["ChainDTO"];
+            point?: components["schemas"]["MerchantDTO"];
+        };
+        ShopSearchDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ShopSearchDTO.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["ShopDTO"][] | null;
+            /**
+             * Format: int64
+             * @description rows in the whole answer, not just this page
+             */
+            total: number;
+        };
         SimilarPointDTO: {
             id: string;
             mcc: string;
@@ -3799,6 +4111,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-chain-board": {
+        parameters: {
+            query: {
+                chain: number;
+                /** @description one of the chain's places; empty — any */
+                place?: "" | "offline" | "online" | "app" | "pickup";
+                /** @description YYYY-MM-DD; defaults to today */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainBoardDTO"];
+                };
             };
             /** @description Error */
             default: {
@@ -4722,6 +5069,42 @@ export interface operations {
             };
         };
     };
+    "cashback-shop-cards": {
+        parameters: {
+            query?: {
+                chain?: number[] | null;
+                code?: number[] | null;
+                /** @description let friends' cards answer too */
+                friends?: boolean;
+                /** @description YYYY-MM-DD; defaults to today */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopCardsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "friends-list": {
         parameters: {
             query?: never;
@@ -5140,6 +5523,109 @@ export interface operations {
             };
         };
     };
+    "mcc-chain-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-chain-logo": {
+        parameters: {
+            query?: {
+                /** @description as given in logo_url */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PNG, JPEG or WebP */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-chain-points": {
+        parameters: {
+            query?: {
+                /** @description words of the address, the name or the выписка string */
+                query?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantSearchDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "mcc-changes": {
         parameters: {
             query?: {
@@ -5386,6 +5872,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Mcc-resolveResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-shop-search": {
+        parameters: {
+            query: {
+                query: string;
+                /** @description point-of-sale type; empty means any */
+                type?: "" | "offline" | "online" | "app" | "other";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopSearchDTO"];
                 };
             };
             /** @description Error */

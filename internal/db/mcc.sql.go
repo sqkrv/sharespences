@@ -15,7 +15,7 @@ import (
 const createUserPointOfSale = `-- name: CreateUserPointOfSale :one
 insert into point_of_sale (name, merchant_title, mcc_code, type, address, status, author_user_id, origin)
 values ($1, $2, $3, $4, $5, 'pending', $6, 'user_manual')
-returning id, name, merchant_title, mcc_code, type, address, confirmations, created_at, last_confirmed_at, location, status, author_user_id, origin, user_confirmations, moderation_note, moderated_at
+returning id, name, merchant_title, mcc_code, type, address, confirmations, created_at, last_confirmed_at, location, status, author_user_id, origin, user_confirmations, moderation_note, moderated_at, name_key
 `
 
 type CreateUserPointOfSaleParams struct {
@@ -54,6 +54,7 @@ func (q *Queries) CreateUserPointOfSale(ctx context.Context, arg CreateUserPoint
 		&i.UserConfirmations,
 		&i.ModerationNote,
 		&i.ModeratedAt,
+		&i.NameKey,
 	)
 	return i, err
 }
@@ -67,8 +68,8 @@ where mcc_code = $1
   -- a different MCC at the till than in its app, so «где я плачу» is a real
   -- question the base can answer.
   and ($3::text = '' or coalesce(type::text, '') = $3::text)
-  and (name ilike '%' || $4::text || '%'
-    or $4::text ilike '%' || name || '%')
+  and (translate(lower(name), 'ё', 'е') like '%' || translate(lower($4::text), 'ё', 'е') || '%'
+    or translate(lower($4::text), 'ё', 'е') like '%' || translate(lower(name), 'ё', 'е') || '%')
 order by confirmations desc nulls last, name
 limit 3
 `
@@ -117,6 +118,17 @@ func (q *Queries) FindSimilarPointsOfSale(ctx context.Context, arg FindSimilarPo
 		return nil, err
 	}
 	return items, nil
+}
+
+const getChainLogo = `-- name: GetChainLogo :one
+select image from chain_logo where chain_id = $1
+`
+
+func (q *Queries) GetChainLogo(ctx context.Context, chainID int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getChainLogo, chainID)
+	var image []byte
+	err := row.Scan(&image)
+	return image, err
 }
 
 const getMCC = `-- name: GetMCC :one
@@ -225,6 +237,189 @@ func (q *Queries) ListCategoriesWithCodes(ctx context.Context) ([]int64, error) 
 			return nil, err
 		}
 		items = append(items, bank_category_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChainCodes = `-- name: ListChainCodes :many
+select cc.chain_id, cc.mcc_code, m.name as mcc_name, cc.shown_first,
+       coalesce(cc.place, '')::text as place,
+       coalesce(cc.payment_system::text, '')::text as payment_system,
+       coalesce(cc.payment_method, '')::text as payment_method,
+       cc.note, cc.recent_count
+from chain_code cc
+         join mcc m on m.code = cc.mcc_code
+where cc.chain_id = any ($1::bigint[])
+order by cc.chain_id, cc.position
+`
+
+type ListChainCodesRow struct {
+	ChainID       int64
+	MccCode       int16
+	MccName       string
+	ShownFirst    bool
+	Place         string
+	PaymentSystem string
+	PaymentMethod string
+	Note          *string
+	RecentCount   int32
+}
+
+func (q *Queries) ListChainCodes(ctx context.Context, ids []int64) ([]ListChainCodesRow, error) {
+	rows, err := q.db.Query(ctx, listChainCodes, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainCodesRow
+	for rows.Next() {
+		var i ListChainCodesRow
+		if err := rows.Scan(
+			&i.ChainID,
+			&i.MccCode,
+			&i.MccName,
+			&i.ShownFirst,
+			&i.Place,
+			&i.PaymentSystem,
+			&i.PaymentMethod,
+			&i.Note,
+			&i.RecentCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChainPoints = `-- name: ListChainPoints :many
+select p.id, p.name, p.merchant_title, p.mcc_code, coalesce(p.type::text, '')::text as pos_type, p.address,
+       p.confirmations, p.user_confirmations, p.last_confirmed_at, p.status, p.origin::text as origin,
+       count(*) over ()::bigint as total_rows
+from chain_spelling s
+         join point_of_sale p on p.name_key = s.spelling
+where s.chain_id = $1
+  and p.status = 'approved'
+  and p.mcc_code is not null
+  and translate(lower(concat_ws(' ', p.name, p.merchant_title, p.address)), 'ё', 'е') like all ($2::text[])
+order by greatest(p.last_confirmed_at, p.created_at) desc, p.id
+limit $4 offset $3
+`
+
+type ListChainPointsParams struct {
+	ChainID  int64
+	Patterns []string
+	SkipRows int32
+	MaxRows  int32
+}
+
+type ListChainPointsRow struct {
+	ID                uuid.UUID
+	Name              string
+	MerchantTitle     *string
+	MccCode           *int16
+	PosType           string
+	Address           *string
+	Confirmations     *int64
+	UserConfirmations int64
+	LastConfirmedAt   *time.Time
+	Status            PointOfSaleStatus
+	Origin            string
+	TotalRows         int64
+}
+
+// One chain's places, freshest first; the words narrow them by address, name
+// or выписка string.
+func (q *Queries) ListChainPoints(ctx context.Context, arg ListChainPointsParams) ([]ListChainPointsRow, error) {
+	rows, err := q.db.Query(ctx, listChainPoints,
+		arg.ChainID,
+		arg.Patterns,
+		arg.SkipRows,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainPointsRow
+	for rows.Next() {
+		var i ListChainPointsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.MerchantTitle,
+			&i.MccCode,
+			&i.PosType,
+			&i.Address,
+			&i.Confirmations,
+			&i.UserConfirmations,
+			&i.LastConfirmedAt,
+			&i.Status,
+			&i.Origin,
+			&i.TotalRows,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChainsByID = `-- name: ListChainsByID :many
+select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.recent_count, c.last_seen,
+       (select count(*) from chain_spelling s join point_of_sale p on p.name_key = s.spelling
+        where s.chain_id = c.id and p.status = 'approved' and p.mcc_code is not null)::bigint as points,
+       coalesce(l.version, '')::text as logo_version,
+       array(select s.spelling from chain_spelling s where s.chain_id = c.id)::text[] as spellings
+from chain c
+         left join chain_logo l on l.chain_id = c.id
+where c.id = any ($1::bigint[])
+`
+
+type ListChainsByIDRow struct {
+	ID          int64
+	Name        string
+	Kind        string
+	Confidence  string
+	RecentCount int32
+	LastSeen    *time.Time
+	Points      int64
+	LogoVersion string
+	Spellings   []string
+}
+
+func (q *Queries) ListChainsByID(ctx context.Context, ids []int64) ([]ListChainsByIDRow, error) {
+	rows, err := q.db.Query(ctx, listChainsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainsByIDRow
+	for rows.Next() {
+		var i ListChainsByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Confidence,
+			&i.RecentCount,
+			&i.LastSeen,
+			&i.Points,
+			&i.LogoVersion,
+			&i.Spellings,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -343,6 +538,60 @@ func (q *Queries) ListMerchantsByCode(ctx context.Context, arg ListMerchantsByCo
 	var items []ListMerchantsByCodeRow
 	for rows.Next() {
 		var i ListMerchantsByCodeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.MerchantTitle,
+			&i.MccCode,
+			&i.PosType,
+			&i.Address,
+			&i.Confirmations,
+			&i.UserConfirmations,
+			&i.LastConfirmedAt,
+			&i.Status,
+			&i.Origin,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPointsByID = `-- name: ListPointsByID :many
+select id, name, merchant_title, mcc_code, coalesce(type::text, '')::text as pos_type, address,
+       confirmations, user_confirmations, last_confirmed_at, status, origin::text as origin
+from point_of_sale
+where id = any ($1::uuid[])
+`
+
+type ListPointsByIDRow struct {
+	ID                uuid.UUID
+	Name              string
+	MerchantTitle     *string
+	MccCode           *int16
+	PosType           string
+	Address           *string
+	Confirmations     *int64
+	UserConfirmations int64
+	LastConfirmedAt   *time.Time
+	Status            PointOfSaleStatus
+	Origin            string
+}
+
+// The points of one page of SearchShops, which has applied the visibility rule.
+func (q *Queries) ListPointsByID(ctx context.Context, ids []uuid.UUID) ([]ListPointsByIDRow, error) {
+	rows, err := q.db.Query(ctx, listPointsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPointsByIDRow
+	for rows.Next() {
+		var i ListPointsByIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -694,11 +943,12 @@ where mcc_code is not null -- a merchant row without an MCC answers nothing here
   -- gin_trgm_ops indexes can serve: a BitmapOr over name/merchant_title
   -- instead of a 62k-row scan (11 ms vs 115 ms on the live base). It is
   -- implied by the ALL below, so it changes no result — only the plan.
-  and (name ilike $3::text or merchant_title ilike $3::text)
+  and (translate(lower(name), 'ё', 'е') like $3::text
+    or translate(lower(merchant_title), 'ё', 'е') like $3::text)
   -- Every word, against the two fields joined. Matching the concatenation is
   -- the same as matching either column, because the words come from a
   -- whitespace split: a spaceless pattern cannot straddle the joining space.
-  and name || ' ' || coalesce(merchant_title, '') ilike all ($4::text[])
+  and translate(lower(name || ' ' || coalesce(merchant_title, '')), 'ё', 'е') like all ($4::text[])
 order by confirmations desc nulls last, last_confirmed_at desc nulls last, name, id
 limit $6 offset $5
 `
@@ -732,7 +982,8 @@ type SearchMerchantsRow struct {
 // the author included (roles-moderation invariant 3).
 // Every word of the query must appear somewhere in the row, in any order:
 // «доставка яндекс» and «яндекс доставка» are the same question. The words
-// arrive already wrapped in %…% (the service builds them).
+// arrive already folded (lower case, ё as е) and wrapped in %…%; the columns
+// are folded by the indexed expression (00043).
 //
 // total_rows rides along as a window count over the whole match set: the
 // caller pages with offset, and «яндекс» matches 500+ rows — without the
@@ -772,6 +1023,131 @@ func (q *Queries) SearchMerchants(ctx context.Context, arg SearchMerchantsParams
 			&i.Origin,
 			&i.TotalRows,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchShops = `-- name: SearchShops :many
+with matched as (
+    select p.id, p.name, p.last_confirmed_at, coalesce(p.confirmations, 0) as confirmations, sp.chain_id
+    from point_of_sale p
+             left join chain_spelling sp on sp.spelling = p.name_key and p.status = 'approved'
+    where p.mcc_code is not null
+      and (p.status = 'approved' or (p.author_user_id = $3::uuid and p.status = 'pending'))
+      and ($4::text = '' or coalesce(p.type::text, '') = $4::text)
+      and (translate(lower(p.name), 'ё', 'е') like $5::text
+        or translate(lower(p.merchant_title), 'ё', 'е') like $5::text)
+      and translate(lower(p.name || ' ' || coalesce(p.merchant_title, '')), 'ё', 'е') like all ($6::text[])
+),
+words as (
+    select array_agg('%' || w || '%') as patterns
+    from unnest(string_to_array(shop_name_key($7::text), ' ')) w
+),
+named as (
+    select c.id,
+           c.name,
+           c.recent_count,
+           case
+               when exists(select from chain_spelling s
+                           where s.chain_id = c.id and s.spelling = shop_name_key($7::text)) then 0
+               when shop_name_key(c.name) like shop_name_key($7::text) || '%' then 1
+               when shop_name_key(c.name) like all (words.patterns) then 2
+               when exists(select from chain_spelling s
+                           where s.chain_id = c.id and s.spelling like shop_name_key($7::text) || '%') then 2
+               when exists(select from chain_spelling s
+                           where s.chain_id = c.id and s.spelling like all (words.patterns)) then 3
+               end as tier
+    from chain c, words
+    where words.patterns is not null
+      and ($4::text = '' or exists(
+            select from chain_spelling s join point_of_sale p on p.name_key = s.spelling
+            where s.chain_id = c.id and p.status = 'approved' and p.type::text = $4::text))
+),
+chains as (
+    select c.id as chain_id, c.name, coalesce(n.tier, 3) as tier,
+           coalesce(n.tier < 2 or shop_name_key(c.name) like all ((select patterns from words)::text[]), false) as by_name,
+           case when n.tier < 3 then c.recent_count else coalesce(m.confirmations, 0) end as weight,
+           m.last_confirmed_at
+    from chain c
+             left join named n on n.id = c.id and n.tier is not null
+             left join (select chain_id, max(confirmations) as confirmations, max(last_confirmed_at) as last_confirmed_at
+                        from matched m where chain_id is not null group by chain_id
+                        having count(*) * 10 >= (select count(*) from chain_spelling s
+                                                     join point_of_sale p on p.name_key = s.spelling
+                                                 where s.chain_id = m.chain_id and p.status = 'approved')) m on m.chain_id = c.id
+    where n.tier < 3
+       or (n.id is not null or m.chain_id is not null) and not exists(select from named where tier < 3)
+),
+found as (
+    select chain_id, null::uuid as point_id, name, tier, weight, last_confirmed_at
+    from chains
+    where by_name or (select count(*) from chains where not by_name) <= 5
+    union all
+    select null, id, name, 3, confirmations, last_confirmed_at
+    from matched
+    where chain_id is null
+)
+select coalesce(chain_id, 0)::bigint as chain_id,
+       coalesce(point_id, '00000000-0000-0000-0000-000000000000')::uuid as point_id,
+       count(*) over ()::bigint as total_rows
+from found
+order by chain_id is null, tier, weight desc, last_confirmed_at desc nulls last, name, chain_id, point_id
+limit $2 offset $1
+`
+
+type SearchShopsParams struct {
+	SkipRows int32
+	MaxRows  int32
+	UserID   uuid.UUID
+	PosType  string
+	Head     string
+	Patterns []string
+	Query    string
+}
+
+type SearchShopsRow struct {
+	ChainID   int64
+	PointID   uuid.UUID
+	TotalRows int64
+}
+
+// The merchant search with one row per chain: a chain is hundreds of points,
+// and listing them buries every other answer. Points of no known chain stay
+// rows of their own.
+//
+// Chains come before points, so that a client can show them apart and paging
+// never brings one in below. A chain answers when its name holds every word
+// or one of its spellings starts with them. Only when no chain does, one may
+// answer by the middle of a spelling («… через Яндекс Пэй» is no answer to
+// «яндекс») or by the выписка string of its points, of which a tenth must
+// match: one odd point does not put a big chain into somebody else's search.
+// Words that lead to more than five chains by their spellings alone («магазин»,
+// «аптека») name none of them, and those chains are left out.
+// The author's pending point stays a row of its own until it is approved.
+func (q *Queries) SearchShops(ctx context.Context, arg SearchShopsParams) ([]SearchShopsRow, error) {
+	rows, err := q.db.Query(ctx, searchShops,
+		arg.SkipRows,
+		arg.MaxRows,
+		arg.UserID,
+		arg.PosType,
+		arg.Head,
+		arg.Patterns,
+		arg.Query,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchShopsRow
+	for rows.Next() {
+		var i SearchShopsRow
+		if err := rows.Scan(&i.ChainID, &i.PointID, &i.TotalRows); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

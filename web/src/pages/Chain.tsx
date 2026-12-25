@@ -1,0 +1,257 @@
+import { useEffect, useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "react-router-dom";
+import { api, unwrap, type Schemas } from "../api/client";
+import { BackButton, Card, ChainLogo, Chip, ErrMsg, Spinner } from "../components/ui";
+import { CHAIN_CONFIDENCE, chainCodeCondition, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
+import { useKeptState } from "../hooks";
+import { CodeCondition } from "../components/PaymentSystemLogo";
+import { PointRow } from "../components/Shops";
+import { pushRecent } from "../recent";
+import { Leaderboard, PayHeading } from "./Pos";
+
+// CB-15 «Сеть» — where a chain's search row leads. Same order as CB-11: what
+// to pay with first, then the codes, then what is known about the shop. A
+// chain charges under several codes, so the board is asked by chain: the
+// server judges each client by the codes its own cards get, and a row that
+// holds for some codes only says for which.
+
+type Place = "offline" | "online" | "app" | "pickup";
+type ChainCode = Schemas["ChainCodeDTO"];
+
+const PAGE = 10;
+
+// One code, in the shape of a card on the board above: the codes to expect
+// carry the stripe, the ones merely met do not.
+function CodeRow({ c }: { c: ChainCode }) {
+  const navigate = useNavigate();
+  const condition = chainCodeCondition(c);
+  const main = c.shown_first;
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(`/mcc/${c.mcc}`)}
+      style={main ? { borderLeft: "3px solid var(--t-acc)" } : undefined}
+      className={`flex w-full items-center gap-2.5 rounded-2xl border border-brd2 bg-srf py-2.5 pr-3 text-left ${main ? "pl-3" : "pl-3.5"}`}
+    >
+      <span
+        className={`flex h-[26px] w-[46px] flex-none items-center justify-center rounded-[9px] font-mono text-[13px] font-extrabold ${main ? "bg-acc/15 text-accl" : "bg-inset text-tx3"}`}
+      >
+        {c.mcc}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-[13px] leading-snug font-bold ${main ? "" : "text-tx3"}`}>{c.name}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+          <span className={`h-1.5 w-1.5 flex-none rounded-full ${main ? "bg-acc" : "border-[1.5px] border-tx4"}`} />
+          <span className={main ? "text-accl" : "text-tx4"}>{main ? "основной" : "также встречается"}</span>
+          {condition && (
+            <Chip>
+              <CodeCondition c={c} />
+            </Chip>
+          )}
+          {c.recent_count > 0 && (
+            <Chip>
+              {c.recent_count} {plural(c.recent_count, "запись", "записи", "записей")}
+            </Chip>
+          )}
+        </span>
+      </span>
+      <span className="text-tx4">›</span>
+    </button>
+  );
+}
+
+// The switch sits in the list's own heading: it changes the cards below it and
+// nothing else on the screen.
+function PlaceSwitch({ places, place, onPick }: { places: Place[]; place: Place; onPick: (p: Place) => void }) {
+  return (
+    <div className="flex rounded-[10px] border border-brd2 bg-srf2 p-0.5" data-sid="CB-15.b">
+      {places.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={p === place}
+          onClick={() => onPick(p)}
+          className={`rounded-lg px-2.5 py-1.5 text-[11.5px] transition ${p === place ? "bg-acc/20 font-bold text-accl" : "font-semibold text-tx3"}`}
+        >
+          {chainPlaceRu(p)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ChainCodes({ codes }: { codes: ChainCode[] }) {
+  // The main ones first; within a group the server's order stands.
+  const rows = [...codes.filter((c) => c.shown_first), ...codes.filter((c) => !c.shown_first)];
+  return (
+    <div className="space-y-1.5" data-sid="CB-15.e">
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Коды MCC</p>
+      {rows.map((c, i) => (
+        <CodeRow key={i} c={c} />
+      ))}
+    </div>
+  );
+}
+
+function AboutChain({ chain }: { chain: Schemas["ChainDTO"] }) {
+  const confidence = chain.confidence && CHAIN_CONFIDENCE[chain.confidence];
+  const rows: [string, string][] = [];
+  rows.push(["записей", chain.recent_count > 0 ? `${chain.recent_count} за два года` : "нет за два года"]);
+  // Only where the records are scarce does their age say anything.
+  if (chain.confidence === "few" && chain.last_seen) rows.push(["последняя", monthYear(chain.last_seen)]);
+  rows.push(["данные", "mcc-codes.ru"]);
+  return (
+    <Card className="space-y-1.5 p-3.5" data-sid="CB-15.a">
+      <p className="text-[10px] font-extrabold tracking-[.14em] text-tx3 uppercase">О сети</p>
+      <dl className="space-y-1.5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-baseline gap-2">
+            <dt className="w-[78px] flex-none text-[10px] font-medium tracking-[.06em] text-tx4 uppercase">{label}</dt>
+            <dd className="min-w-0 flex-1 text-[12px] font-semibold text-tx2">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {confidence && (
+        <p className="pt-1 text-[11px] font-medium text-tx4">
+          {confidence.label}: {confidence.why}.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ChainPoints({ chain, withFriends }: { chain: Schemas["ChainDTO"]; withFriends: boolean }) {
+  const [query, setQuery] = useKeptState<string>("q", "");
+  const [q, setQ] = useState(query);
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(q.trim()), 400);
+    return () => clearTimeout(t);
+  }, [q, setQuery]);
+  const points = useInfiniteQuery({
+    queryKey: ["chain-points", chain.id, query],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await api.GET("/api/v1/mcc/chains/{id}/points", {
+          params: { path: { id: chain.id }, query: { query, limit: PAGE, offset: pageParam } },
+        }),
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + (p?.items?.length ?? 0), 0);
+      return loaded < (last?.total ?? 0) ? loaded : undefined;
+    },
+  });
+  const rows = (points.data?.pages ?? []).flatMap((p) => p?.items ?? []);
+  const total = points.data?.pages[0]?.total ?? 0;
+  const codes = [...new Set(rows.map((m) => m.mcc))].sort();
+  const cards = useQuery({
+    queryKey: ["shop-cards", [], codes, withFriends],
+    enabled: codes.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { code: codes.map(Number), friends: withFriends } } })),
+  });
+  const cardOf = new Map((cards.data?.codes ?? []).map((x) => [x.code, x.card]));
+  return (
+    <div className="space-y-1.5" data-sid="CB-15.c">
+      <p className="mx-0.5 flex items-center gap-1.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
+        Точки сети
+        <span className="rounded-full bg-inset px-1.5 py-px text-[10px] tracking-normal text-tx2">{chain.points}</span>
+      </p>
+      <p className="mx-0.5 text-[11px] font-medium text-tx4">У отдельного магазина код может быть своим — найди его по адресу.</p>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Город или улица"
+        aria-label="Адрес точки"
+        className="h-10 w-full rounded-2xl border border-brd2 bg-srf2 px-3.5 text-[13px] font-medium outline-none placeholder:text-tx4"
+      />
+      {rows.length > 0 && (
+        <div className="divide-y divide-brd overflow-hidden rounded-2xl border border-brd bg-srf">
+          {rows.map((m) => (
+            <PointRow key={m.id} m={m} card={cardOf.get(m.mcc)} inChain />
+          ))}
+        </div>
+      )}
+      {points.isPending && <Spinner />}
+      {points.isError && <ErrMsg error={points.error} />}
+      {points.data && rows.length === 0 && <p className="py-2 text-center text-[12px] font-medium text-tx4">По этому адресу точек нет.</p>}
+      {points.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => points.fetchNextPage()}
+          disabled={points.isFetchingNextPage}
+          className="w-full rounded-2xl border border-dashed border-dash py-2.5 text-center text-[12px] font-semibold text-tx3 disabled:opacity-50"
+        >
+          {points.isFetchingNextPage ? "Загрузка…" : `Показать ещё ${total - rows.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function Chain() {
+  const id = Number(useParams().id);
+  const [picked, setPicked] = useKeptState<Place | "">("place", "");
+  const chain = useQuery({
+    queryKey: ["chain", id],
+    retry: false,
+    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}", { params: { path: { id } } })),
+  });
+  const [withFriends, setWithFriends] = useState(initWithFriends);
+  const places = (chain.data?.places ?? []) as Place[];
+  const place = picked || places[0];
+  const placeSwitch = places.length > 0 && <PlaceSwitch places={places} place={place} onPick={setPicked} />;
+  const board = useQuery({
+    queryKey: ["chain-board", id, place],
+    enabled: chain.data != null,
+    // The other place's cards stay, dimmed, until the new ones arrive, so the
+    // blocks below do not jump.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === id ? prev : undefined),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, ...(place ? { place } : {}) } } })),
+  });
+  const name = chain.data?.name;
+  const confidence = chain.data?.confidence && CHAIN_CONFIDENCE[chain.data.confidence];
+  const partners = useQuery({
+    queryKey: ["partner-match", name],
+    enabled: name != null,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: name! } } })),
+  });
+
+  useEffect(() => {
+    if (name) pushRecent({ label: name, sub: "сеть", to: `/chain/${id}` });
+  }, [name, id]);
+
+  return (
+    <>
+      <div className="flex items-center gap-2.5">
+        <BackButton fallback="/search" />
+        {chain.data && <ChainLogo name={chain.data.name} url={chain.data.logo_url} size={36} />}
+        <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">{name ?? "…"}</h1>
+        {confidence && <span className="relative top-px flex-none rounded-md bg-warn/10 px-1.5 py-[1px] text-[10px] font-bold text-warn">{confidence.label}</span>}
+      </div>
+      {chain.isPending && <Spinner />}
+      {chain.isError && <ErrMsg error={chain.error} />}
+      {chain.data && (
+        <>
+          <div className="space-y-2.5">
+            {!board.data && placeSwitch && <PayHeading>{placeSwitch}</PayHeading>}
+            {board.isPending && <Spinner />}
+            {board.isError && <ErrMsg error={board.error} />}
+            {board.data && (
+              <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
+                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
+              </div>
+            )}
+          </div>
+          {(chain.data.codes ?? []).length > 0 && <ChainCodes codes={chain.data.codes ?? []} />}
+          <AboutChain chain={chain.data} />
+          {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} />}
+        </>
+      )}
+    </>
+  );
+}
