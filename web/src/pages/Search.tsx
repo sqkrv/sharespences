@@ -366,7 +366,7 @@ export default function Search() {
                         </span>
                       )}
                     </span>
-                    {winner && <Pct percent={winner.percent} currency={winner.currency_kind} className="text-base" />}
+                    {winner && <Pct percent={winner.percent} currency={winner.currency_kind} unpicked={w?.state === "available" || w?.state === "friend-available"} className="text-base" />}
                   </button>
                 );
               })}

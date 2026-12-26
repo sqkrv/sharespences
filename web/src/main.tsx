@@ -10,6 +10,8 @@ import RecognitionChip from "./components/RecognitionChip";
 import NavBar from "./components/NavBar";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import Welcome from "./pages/Welcome";
+import Home from "./pages/Home";
 import Overview from "./pages/Overview";
 import Banks from "./pages/Banks";
 import BankNew from "./pages/BankNew";
@@ -23,7 +25,7 @@ import PosNew from "./pages/PosNew";
 import PartnerNew from "./pages/PartnerNew";
 import Friends from "./pages/Friends";
 import FriendsSettings from "./pages/FriendsSettings";
-import FriendJoin from "./pages/FriendJoin";
+import FriendJoin, { InviteGate } from "./pages/FriendJoin";
 import Perks from "./pages/Perks";
 import Perk, { PerkHistory } from "./pages/Perk";
 import Services from "./pages/Services";
@@ -138,6 +140,22 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/welcome" element={<Welcome />} />
+          {/* /join is the short form printed on the invite (4e); the old
+              /friends/join links keep working. Without a session both show the
+              guest page instead of the sign-in form. */}
+          <Route
+            element={
+              <InviteGate>
+                <RequireAuth>
+                  <Shell />
+                </RequireAuth>
+              </InviteGate>
+            }
+          >
+            <Route path="/join/:token" element={<FriendJoin />} />
+            <Route path="/friends/join/:token" element={<FriendJoin />} />
+          </Route>
           <Route
             element={
               <RequireAuth>
@@ -165,16 +183,12 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/partners/new" element={<PartnerNew />} />
             <Route path="/friends" element={<Friends />} />
             <Route path="/friends/settings" element={<FriendsSettings />} />
-            {/* /join is the short form printed on the invite (4e); the old
-                /friends/join links keep working. */}
-            <Route path="/join/:token" element={<FriendJoin />} />
-            <Route path="/friends/join/:token" element={<FriendJoin />} />
             <Route path="/perks" element={<Perks />} />
             <Route path="/perks/:perkId" element={<Perk />} />
             <Route path="/perks/:perkId/history" element={<PerkHistory />} />
             <Route path="/services" element={<Services />} />
             <Route path="/moderation" element={<Moderation />} />
-            <Route path="/home" element={<Stub title="Главная" />} />
+            <Route path="/home" element={<Home />} />
             <Route path="/groups" element={<Stub title="Группы" />} />
             <Route path="/history" element={<Stub title="История" />} />
           </Route>

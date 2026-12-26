@@ -254,6 +254,8 @@ func chainBoard(codes []ChainCode, systems map[int64][]string, lookup func(code 
 				cmp.Compare(verdictOrder(a.Verdict), verdictOrder(b.Verdict)),
 				cmpPercentDesc(a.Entry.Percent, b.Entry.Percent),
 				cmp.Compare(min(len(a.Codes), 1), min(len(b.Codes), 1)),
+				cmp.Compare(currencyOrder(a.Entry.CurrencyKind), currencyOrder(b.Entry.CurrencyKind)),
+				cmp.Compare(cardOwnerOrder(a.Entry), cardOwnerOrder(b.Entry)),
 			)
 		})
 	}

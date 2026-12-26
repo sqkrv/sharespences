@@ -816,6 +816,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friends/invites/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Who an invite link is from; works without signing in */
+        post: operations["friends-invite-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/friends/invites/{id}": {
         parameters: {
             query?: never;
@@ -1733,6 +1750,7 @@ export interface components {
             notes?: string;
             /** Format: int64 */
             offer_period_id: number;
+            /** @description above zero; required, but checked by the service so that its absence is answered in words */
             percent?: string;
             raw_title: string;
         };
@@ -2048,6 +2066,7 @@ export interface components {
              */
             kind: "regular" | "super" | "special";
             notes?: string;
+            /** @description above zero; required, but checked by the service so that its absence is answered in words */
             percent?: string;
             raw_title: string;
         };
@@ -2404,6 +2423,15 @@ export interface components {
             readonly $schema?: string;
             token: string;
         };
+        "Friends-invite-previewRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Friends-invite-previewRequest.json
+             */
+            readonly $schema?: string;
+            token: string;
+        };
         "Friends-request-createRequest": {
             /**
              * Format: uri
@@ -2473,6 +2501,15 @@ export interface components {
             token?: string;
             /** @description путь ссылки-приглашения; хост добавляет клиент */
             url?: string;
+        };
+        InvitePreviewDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/InvitePreviewDTO.json
+             */
+            readonly $schema?: string;
+            display_name: string;
         };
         LookupEntryDTO: {
             /**
@@ -5362,6 +5399,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimResultDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "friends-invite-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Friends-invite-previewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewDTO"];
                 };
             };
             /** @description Error */

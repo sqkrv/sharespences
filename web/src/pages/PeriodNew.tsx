@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, UserError, api, attachmentURL, unwrap, uploadAttachment } from "../api/client";
-import { useBankCategories, useCategories, useClients, useTierMap } from "../hooks";
-import { BackButton, Badge, Btn, Card, ErrMsg, errorText, Field, Input, Select, Spinner } from "../components/ui";
+import { useBankCategories, useCategories, useClients, usePeriods, useTierMap } from "../hooks";
+import { BackButton, Badge, BankBadge, Btn, Card, ErrMsg, errorText, Field, Hint, Input, Select, Spinner } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import {
@@ -18,8 +18,9 @@ import {
   type JobState,
   type ReviewRow,
 } from "../recognition";
+import { showSavedMonth } from "../month";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, isoDate, monthNameOf, monthRange, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, hasPercent, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Добавить категории» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -40,7 +41,15 @@ export default function PeriodNew() {
   return <PeriodForm />;
 }
 
+// Nothing recorded yet in any bank: the one time the month screens explain
+// themselves. Unknown says no.
+function useFirstMonth(): boolean {
+  const periods = usePeriods();
+  return periods.data != null && periods.data.every((p) => p.offer_count === 0);
+}
+
 function PeriodForm() {
+  const firstMonth = useFirstMonth();
   const clients = useClients();
   const tierMap = useTierMap();
   const [params, setParams] = useSearchParams();
@@ -158,7 +167,7 @@ function PeriodForm() {
   // always the fallback path.
   const recognizeError =
     recognize.error instanceof ApiError && recognize.error.status === 503
-      ? new UserError("Распознавание сейчас недоступно — создай период вручную, скриншоты всё равно приложатся")
+      ? new UserError("Распознавание сейчас недоступно — заполни категории вручную, скриншоты всё равно приложатся")
       : recognize.error;
 
   if (clients.isPending) return <Spinner />;
@@ -166,9 +175,15 @@ function PeriodForm() {
   return (
     <>
       <div className="flex items-center gap-2.5">
-        <BackButton small />
+        {!firstMonth && <BackButton small />}
         <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Добавить категории</h1>
-        {client && <Badge tone="indigo">{client.bank_name}</Badge>}
+        {/* The first visit is a step after «Какие карты у тебя есть?» and is
+            put off the same way; the feed lists the banks left to fill. */}
+        {firstMonth && (
+          <button type="button" className="px-1 py-1.5 text-sm font-semibold text-accl" onClick={() => navigate("/", { replace: true })}>
+            Позже
+          </button>
+        )}
       </div>
 
       <Card className="p-4" data-sid="CB-02.a">
@@ -183,7 +198,7 @@ function PeriodForm() {
             <div className="min-w-0 flex-1">
               <p className="text-[17px] font-extrabold tracking-tight">Категории на {monthNameOf(monthISO)}</p>
               <p className="mt-0.5 text-[11px] font-medium text-tx4">
-                {client ? "слоты и лимит из каталога" : "выбери банк — месяц уже известен"}
+                {client ? "лимит и число категорий подставятся по тарифу" : "выбери банк, месяц уже известен"}
               </p>
             </div>
             {isQuarter && (
@@ -192,16 +207,23 @@ function PeriodForm() {
               </Badge>
             )}
           </div>
-          <Field label="Банк · держатель">
-            <Select required value={clientID} onChange={(e) => setClientID(e.target.value)}>
-              <option value="">— выбери —</option>
-              {(clients.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.bank_name}
-                  {c.label ? ` · ${c.label}` : ""}
-                </option>
-              ))}
-            </Select>
+          <Field label="Банк">
+            <span className="relative block">
+              {client && (
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                  <BankBadge name={client.bank_name ?? ""} size={26} />
+                </span>
+              )}
+              <Select required value={clientID} onChange={(e) => setClientID(e.target.value)} className={client ? "!pl-12" : ""}>
+                <option value="">— выбери —</option>
+                {(clients.data ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.bank_name}
+                    {c.label ? ` · ${c.label}` : ""}
+                  </option>
+                ))}
+              </Select>
+            </span>
           </Field>
           {isQuarter && (
             <p className="flex items-center gap-2 rounded-xl border border-acc/25 bg-acc/10 px-3 py-2 text-[11px] leading-snug font-medium text-tx2">
@@ -209,16 +231,27 @@ function PeriodForm() {
               У {client?.bank_name} категории на квартал: заполни {monthNameOf(monthISO)} — весь квартал заполнится так же
             </p>
           )}
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-dash px-3 py-2.5">
-            <span className="h-[26px] w-[26px] flex-none rounded-md" style={{ background: "repeating-linear-gradient(120deg, var(--t-inset) 0 5px, var(--t-srf2) 5px 10px)" }} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-semibold text-tx2">Скриншоты из банка</span>
-              <span className="block text-[9px] font-medium text-tx4">{files.length > 0 ? `${files.length} фото` : "пока нет"}</span>
+          <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed border-dash px-3 py-6 text-center">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--t-accl)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3.5" y="5" width="17" height="14" rx="3" />
+              <circle cx="9" cy="10" r="1.5" />
+              <path d="m5 17 5-4 3 2.5 3-3 4 4" />
+            </svg>
+            <span className="text-[13px] font-bold text-accl">
+              {files.length > 0
+                ? `${files.length} ${plural(files.length, "скриншот", "скриншота", "скриншотов")}, выбрать другие`
+                : "Добавить скриншоты"}
             </span>
+            <span className="text-[11px] font-medium text-tx4">Список кешбэка из приложения банка</span>
             {/* The recognizer decodes PNG/JPEG/WebP; HEIC and PDF would only
                 skip with a note, so the picker doesn't offer them. */}
             <input type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
           </label>
+          {firstMonth && !recorded && files.length === 0 && (
+            <Hint title="Сними список кешбэка" sid="CB-02.h">
+              Открой его в приложении банка, сделай скриншот и добавь сюда. Категории и проценты прочитаем сами.
+            </Hint>
+          )}
           {/* Recognize leads (the ritual's main path); manual is the honest
               fallback and creates the period straight away. The recognize
               button shows even with no files picked (disabled): it IS how
@@ -241,11 +274,12 @@ function PeriodForm() {
             onClick={() => recognize.mutate()}
             title={files.length === 0 ? "Сначала приложи скриншоты выше" : undefined}
           >
-            {recognize.isPending ? "Загрузка скриншотов…" : "Распознать со скриншотов"}
+            {recognize.isPending ? "Загрузка скриншотов…" : "Распознать"}
           </Btn>
           <Btn type="submit" variant="soft" disabled={recorded || recordedPeriods.isLoading || create.isPending || recognize.isPending || !clientID} className="w-full">
             {create.isPending ? "Создание…" : "Заполнить вручную"}
           </Btn>
+          <p className="text-center text-[11px] font-medium text-tx4">Скриншоты читает наш сервер, около 30 секунд на каждый.</p>
           <ErrMsg error={create.error} />
           <ErrMsg error={recognizeError} />
         </form>
@@ -296,7 +330,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
     <div className="flex items-center gap-2.5">
       <BackButton small />
       <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Распознавание</h1>
-      {client && <Badge tone="indigo">{client.bank_name}</Badge>}
+      {client && <BankBadge name={client.bank_name ?? ""} size={28} />}
     </div>
   );
 
@@ -310,7 +344,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
             Он уже сохранён, отменён или старше суток. Чтобы начать заново, скриншоты придётся выбрать ещё раз.
           </p>
           <Btn variant="soft" className="mt-3 w-full" onClick={backToForm}>
-            К форме периода
+            Начать заново
           </Btn>
         </Card>
       </>
@@ -332,7 +366,7 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
                   ? "Задание не найдено — истёк срок хранения или сервер перезапускался."
                   : (poll.data?.error ?? errorText(poll.error))}
               </p>
-              <p className="mt-1 text-[12px] font-medium text-tx3">Период всегда можно заполнить вручную — скриншоты уже загружены.</p>
+              <p className="mt-1 text-[12px] font-medium text-tx3">Категории всегда можно вписать вручную.</p>
               <Btn
                 variant="soft"
                 className="mt-3 w-full"
@@ -468,7 +502,12 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
         qc.invalidateQueries({ queryKey: ["overview"] });
         qc.invalidateQueries({ queryKey: ["periods"] });
         qc.invalidateQueries({ queryKey: ["period", periodID] });
-        navigate(`/periods/${periodID}`, { replace: true });
+        // Titles the bank's list lacked became the user's own categories.
+        qc.invalidateQueries({ queryKey: ["bank-categories"] });
+        // The review showed everything there is to check, so the next thing
+        // to see is what the month pays.
+        showSavedMonth(state.start, state.end);
+        navigate("/", { replace: true });
       }}
     />
   );
@@ -491,6 +530,7 @@ function RecognizeReview({
 }) {
   const rows = state.rows ?? [];
   const meta = state.meta;
+  const firstMonth = useFirstMonth();
   const [viewing, setViewing] = useState<number | null>(null);
   const setRows = (next: ReviewRow[]) => persist({ ...state, rows: next });
   const patchRow = (key: number, patch: Partial<ReviewRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -509,9 +549,21 @@ function RecognizeReview({
     const canon = canonID != null ? (canonicals.data ?? []).find((c) => c.id === canonID) : undefined;
     return {
       emoji: bc?.emoji ?? canon?.emoji ?? null,
-      canonicalTitle: bc?.canonical_title_ru ?? canon?.title_ru ?? null,
     };
   };
+
+  // A new title that is word for word a common category starts linked to it.
+  // Once per visit, so that unlinking it by hand stays.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || canonicals.data == null) return;
+    linked.current = true;
+    const byTitle = new Map(canonicals.data.map((c) => [normalizeTitle(c.title_ru), c.id]));
+    const next = rows.map((r) =>
+      r.bankCategoryID == null && r.canonicalID == null ? { ...r, canonicalID: byTitle.get(normalizeTitle(r.title)) ?? null } : r,
+    );
+    if (next.some((r, i) => r.canonicalID !== rows[i].canonicalID)) setRows(next);
+  });
 
   // Distinct slot counts across the screenshots: one value means they
   // agree (the server already prefilled it), more means a real conflict.
@@ -545,40 +597,42 @@ function RecognizeReview({
   const tierMap = useTierMap();
   const tierSlots = client?.program_tier_id != null ? (tierMap.data?.get(client.program_tier_id)?.tier.max_categories ?? null) : null;
   const commit = useMutation({
-    mutationFn: () => commitDraft(jobID, tierSlots),
+    mutationFn: () => commitDraft(jobID, tierSlots, client!.bank_id),
     onSuccess: onCommitted,
   });
 
   const titledCount = rows.filter((r) => r.title.trim()).length;
-  const pickedCount = rows.filter((r) => r.picked).length;
-  // A row without a catalog row cannot be recorded at all (00039), so the
-  // button waits for the last one rather than failing halfway through a
-  // commit that has already written the rows before it.
-  const committable = rows.some((r) => r.bankCategoryID != null) && rows.every((r) => r.title.trim() === "" || r.bankCategoryID != null);
+  // Bonuses the bank grants by itself do not count against the limit.
+  const pickedCount = rows.filter((r) => r.picked && r.title.trim() && r.kind === "regular").length;
+  const pickLimit = state.slots ?? tierSlots;
   const partial = state.createdID != null;
+  // An empty row is not saved, so nothing is asked of it.
+  const lacksPercent = (r: ReviewRow) => (r.bankCategoryID != null || r.title.trim() !== "") && !hasPercent(r.percent);
+  const lacking = rows.filter(lacksPercent).length;
 
   return (
     <>
       <div className="flex items-center gap-2.5">
         {/* Leaving keeps the draft — the shell chip brings you back. */}
         <BackButton small />
-        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Проверь распознанное</h1>
-        {client && <Badge tone="indigo">{client.bank_name}</Badge>}
+        <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">Проверь категории</h1>
       </div>
 
       <Card className="p-4" data-sid="CB-02.c">
         <div className="space-y-3">
           <div className="flex items-center gap-2.5">
+            {client && <BankBadge name={client.bank_name ?? ""} />}
             <div className="min-w-0 flex-1">
               <p className="text-[16px] font-extrabold tracking-tight">Категории на {monthNameOf(state.start)}</p>
               <p className="mt-0.5 text-[11px] font-medium text-tx4">
-                {[client && [client.bank_name, client.label].filter(Boolean).join(" · "), "слоты и лимит из каталога"]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {client && [client.bank_name, client.label].filter(Boolean).join(" · ")}
               </p>
             </div>
-            <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[11px] font-bold text-tx3">
-              {state.attachmentIDs.length} {plural(state.attachmentIDs.length, "скриншот", "скриншота", "скриншотов")}
+            <span
+              className={`flex-none rounded-lg px-2 py-1 text-[11px] font-bold ${pickLimit != null && pickedCount > pickLimit ? "bg-warn/10 text-warn" : "bg-inset text-tx3"}`}
+            >
+              выбрано {pickedCount}
+              {pickLimit != null && ` из ${pickLimit}`}
             </span>
           </div>
           {/* Month check without date fields (3b): the verbatim screenshot
@@ -683,9 +737,15 @@ function RecognizeReview({
         </Card>
       )}
 
+      {firstMonth && !partial && (
+        <Hint title="Сверь с приложением банка" sid="CB-02.i">
+          Отмечено то, что там уже выбрано. Если что-то не так, поправь галочку или процент.
+        </Hint>
+      )}
+
       <div className="space-y-2" data-sid="CB-02.e">
         {rows.map((row) => (
-          <div key={row.key} className={`rounded-xl border p-2.5 ${row.needsReview ? "border-warn/60 bg-warn/5" : "border-brd bg-srf"}`}>
+          <div key={row.key} className={`rounded-xl border p-2.5 ${row.needsReview || lacksPercent(row) ? "border-warn/60 bg-warn/5" : "border-brd bg-srf"}`}>
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -697,8 +757,7 @@ function RecognizeReview({
               {/* The row IS its catalog row since 00039: a free-typed title
                   was a second vocabulary for the same thing, and one no MCC
                   board could answer for. A title read off a screenshot that
-                  matched nothing shows here as «не в каталоге» until it is
-                  picked or added. */}
+                  matched nothing is saved as the user's own category. */}
               <div className="min-w-0 flex-1">
                 {client ? (
                   <CategoryPicker
@@ -706,6 +765,8 @@ function RecognizeReview({
                     bankName={client.bank_name ?? ""}
                     periodID={state.createdID ?? undefined}
                     suggestTitle={row.title}
+                    suggestCanonicalID={row.canonicalID}
+                    rememberNew
                     value={
                       row.bankCategoryID != null
                         ? {
@@ -734,25 +795,44 @@ function RecognizeReview({
                   inputMode="decimal"
                   value={row.percent}
                   onChange={(e) => patchRow(row.key, { percent: e.target.value })}
-                  className="!py-1.5 !pl-2 !pr-5 text-right text-[13px]"
+                  className="h-11 !py-0 !pl-2 !pr-6 text-right text-[13px]"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[11px] text-tx4">%</span>
+                <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[12px] text-tx4">%</span>
               </div>
               <button
                 type="button"
                 onClick={() => setRows(rows.filter((r) => r.key !== row.key))}
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-lg border border-brd text-[13px] text-tx3"
+                className="flex h-11 w-9 flex-none items-center justify-center rounded-xl border border-brd2 text-[14px] text-tx3"
                 aria-label="убрать строку"
               >
                 ✕
               </button>
             </div>
 
-            {/* The bank's own subtitle: the only thing distinguishing two
+            {/* The bank's own subtitle is the only thing distinguishing two
                 rows it lists under one title, so it is shown even though
-                nothing here edits it. */}
-            {row.subtitle && <p className="mt-1 pl-7 text-[11px] text-tx3">{row.subtitle}</p>}
+                nothing here edits it. The limit stands under the percent. */}
+            <div className="mt-2 flex items-center gap-2 pl-7">
+              <div className="min-w-0 flex-1 text-[11px] leading-snug text-tx3">
+                {row.kind !== "regular" && <Badge tone="amber">{row.kind === "super" ? "барабан" : "спец"}</Badge>}
+                {row.subtitle && <p>{row.subtitle}</p>}
+              </div>
+              <div className="relative w-[108px] flex-none">
+                <Input
+                  inputMode="numeric"
+                  placeholder="лимит"
+                  aria-label="лимит"
+                  value={row.cap}
+                  onChange={(e) => patchRow(row.key, { cap: e.target.value })}
+                  className="h-11 !py-0 !pl-2 !pr-6 text-right text-[13px]"
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[12px] text-tx4">₽</span>
+              </div>
+            </div>
 
+            {lacksPercent(row) && (
+              <p className="mt-1.5 text-[11px] font-medium text-warn">Впиши процент или убери строку.</p>
+            )}
             {row.conflictPercents.length > 0 && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-warn">
                 <span>процент на скриншотах:</span>
@@ -783,20 +863,6 @@ function RecognizeReview({
                 ))}
               </div>
             )}
-
-            <div className="mt-2 flex items-center gap-2">
-              {row.kind !== "regular" && <Badge tone="amber">{row.kind === "super" ? "барабан" : "спец"}</Badge>}
-              <div className="relative w-[86px] flex-none">
-                <Input
-                  inputMode="numeric"
-                  placeholder="лимит"
-                  value={row.cap}
-                  onChange={(e) => patchRow(row.key, { cap: e.target.value })}
-                  className="!py-1.5 !pl-2 !pr-5 text-right text-[12px]"
-                />
-                <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[11px] text-tx4">₽</span>
-              </div>
-            </div>
 
             {row.notes.map((n, i) => (
               <p key={i} className="mt-1 text-[11px] font-medium text-warn">
@@ -837,15 +903,20 @@ function RecognizeReview({
       </div>
 
       <Card className="p-4" data-sid="CB-02.f">
-        <Btn type="button" disabled={commit.isPending || !committable} className="w-full" onClick={() => commit.mutate()}>
+        <Btn type="button" disabled={commit.isPending || titledCount === 0 || lacking > 0 || client == null} className="w-full" onClick={() => commit.mutate()}>
           {commit.isPending
             ? "Сохранение…"
             : partial
               ? "Продолжить сохранение"
-              : `Создать период · ${titledCount} ${plural(titledCount, "категория", "категории", "категорий")}, ${pickedCount} выбрано`}
+              : "Сохранить"}
         </Btn>
+        {lacking > 0 && (
+          <p className="mt-1.5 text-center text-[11px] font-medium text-warn">
+            {lacking} {plural(lacking, "категория", "категории", "категорий")} без процента. Впиши его или убери эти строки.
+          </p>
+        )}
         <p className="mt-1.5 text-center text-[10.5px] font-medium text-tx4">
-          {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) приложатся к периоду. ` : ""}
+          {state.attachmentIDs.length > 0 ? `Скриншоты (${state.attachmentIDs.length}) сохранятся вместе с категориями. ` : ""}
           {backfill ? "Отметки запишутся задним числом. " : ""}
           {partial ? "" : "Ничего не сохранится, пока не нажмёшь. "}Черновик ждёт, даже если закрыть приложение.
         </p>

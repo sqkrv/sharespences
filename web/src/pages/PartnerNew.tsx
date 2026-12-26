@@ -160,7 +160,7 @@ export default function PartnerNew() {
             if (bankID != null) save.mutate();
           }}
         >
-          <Field label="Банк · держатель">
+          <Field label="Банк и чья карта">
             <Select required value={subject} onChange={(e) => setSubject(e.target.value)}>
               <option value="">— выбери —</option>
               {(banks.data ?? [])
@@ -314,7 +314,7 @@ export default function PartnerNew() {
       </Card>
 
       <p className="mx-0.5 text-[11px] leading-snug font-medium text-tx4">
-        Разовые акции не занимают слоты и не трогают лимиты месяца — но ранжируются в ленте и в точке продаж наравне с категориями.
+        Разовые акции не считаются за выбранные категории и не трогают лимиты месяца, но участвуют в ленте и в точке продаж наравне с категориями.
       </p>
     </>
   );

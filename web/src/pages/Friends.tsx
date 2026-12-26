@@ -7,7 +7,7 @@ import { BackButton, BankBadge, Card, Empty, ErrMsg, Pct, Spinner } from "../com
 import { FALLBACK_EMOJI, coversToday, currencyBadge, fmtRange } from "../lib";
 
 // CB-06 «Кешбэк друзей» v2 (redesign 4a): each friend's picture in chips
-// tinted by the currency legend — мята рубли, сирень баллы, золото спец —
+// tinted by the currency legend — мята рубли, синий баллы, золото спец —
 // without limits and without history (invariants 4 and 8). The unselected
 // menu stays collapsed; caps are absent by API shape, so no ProgressRing.
 
@@ -17,7 +17,7 @@ function OfferChip({ o, gold = false }: { o: FriendOffer; gold?: boolean }) {
   const wash = gold
     ? "border border-gold/30 bg-gold/10"
     : o.currency_kind === "points"
-      ? "bg-accl/10"
+      ? "bg-pts/10"
       : "bg-mint/10";
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] font-semibold text-tx2 ${wash}`}>
@@ -132,7 +132,7 @@ function FriendCard({ f }: { f: FriendCashback }) {
           <p className="text-[10.5px] font-medium text-tx4">
             @{f.username} ·{" "}
             {empty
-              ? "ничего не расшарено — так по умолчанию"
+              ? "пока ничего не открыто тебе"
               : `${clients.length} ${clients.length === 1 ? "клиент" : clients.length < 5 ? "клиента" : "клиентов"}`}
           </p>
         </div>
@@ -168,9 +168,8 @@ export default function Friends() {
         </Link>
       </div>
 
-      {/* What CB-01.a's dot is about. The icon there leads here, so the
-          answer to «что за точка» has to be the first thing on this screen —
-          and one tap from being dealt with, on the tab that holds it. */}
+      {/* A waiting request is one tap from being dealt with, on the tab that
+          holds it. */}
       {incoming > 0 && (
         <Link
           to="/friends/settings?tab=requests"
@@ -204,7 +203,7 @@ export default function Friends() {
               ))}
             </div>
             <p className="mx-0.5 text-[10.5px] leading-snug font-medium text-tx4">
-              Карты друзей уже ранжируются в твоей ленте и точке продаж — чип «друг». При равном проценте своя карта выше.
+              Карты друзей уже есть в твоей ленте и точке продаж, рядом с ними имя друга. При равном проценте своя карта выше.
             </p>
           </>
         ) : (
@@ -212,8 +211,8 @@ export default function Friends() {
             <Empty>Друзей пока нет</Empty>
             <Card className="space-y-2 p-4 text-[12px] font-medium text-tx3">
               <p>
-                Друзья видят выбранные категории друг друга — и лента сможет ответить «картой друга». По умолчанию ничего
-                не расшарено: каждый сам отмечает, какие банки видны кому.
+                Друзья видят выбранные категории друг друга — и лента сможет ответить «картой друга». Сначала
+                ничего не открыто: каждый сам отмечает, какие банки видны кому.
               </p>
               <Link to="/friends/settings" className="block">
                 <span className="block w-full rounded-xl bg-acc/15 py-2 text-center text-sm font-semibold text-accl">Добавить друга</span>

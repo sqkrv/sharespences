@@ -56,8 +56,12 @@ export function fmtDate(iso: string): string {
   return `${d}.${m}.${y}`;
 }
 
+// «1–31 декабря», «1 октября – 31 декабря», «15 декабря – 14 января 2027».
 export function fmtRange(start: string, end: string): string {
-  return `${fmtDate(start)} – ${fmtDate(end)}`;
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8, 10))}–${dayWords(end)}`;
+  const from = dayWords(start);
+  // One year for both is said once, at the end.
+  return `${start.slice(0, 4) === end.slice(0, 4) ? from.replace(/ \d{4}$/, "") : from} – ${dayWords(end)}`;
 }
 
 export function coversToday(start: string, end: string): boolean {
@@ -76,15 +80,6 @@ export function currencyBadge(kind?: string, pointsLabel?: string): string {
   if (kind === "points") return pointsLabel || "баллы";
   if (kind === "rub") return "₽";
   return "?";
-}
-
-// Long form of the same fact, for the best-card headline. A tier-less bank
-// client has currency_kind=unknown — say so rather than defaulting to
-// «баллами», which reads as a claim the data does not support.
-export function currencyWord(kind?: string, pointsLabel?: string): string {
-  if (kind === "points") return pointsLabel || "баллами";
-  if (kind === "rub") return "рублями";
-  return "неизвестно чем";
 }
 
 // Monogram for a partner-offer avatar. Bank offers are habitually written
@@ -141,6 +136,14 @@ export function capNote(e: {
   }
 }
 
+// The limit of one category, the only one a list of cards shows: it changes
+// what the percent is worth. The bank's overall limit says nothing about what
+// is left of it, so it stays on the bank's own screens (capNote).
+export function categoryCap(e: Parameters<typeof capNote>[0]): string {
+  const cap = e.offer_cap_value || (e.cap_scope === "per_category" || e.cap_scope === "both" ? e.cap_per_category : undefined);
+  return cap ? `до ${groupDigits(cap)} ${e.currency_kind === "points" ? "баллов" : "₽"}` : "";
+}
+
 export function fmtPercent(p?: string): string {
   return p != null ? `${p}%` : "—%";
 }
@@ -182,6 +185,24 @@ export function normalizeUsername(s: string): string {
   return s.trim().replace(/^@/, "").toLowerCase();
 }
 
+const TRANSLIT: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "sch",
+  ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+};
+
+// A логин offered for a name: «Аня Петрова» → anya_petrova. Empty when the
+// name has nothing to build one from.
+export function usernameFromName(name: string): string {
+  return [...name.toLowerCase()]
+    .map((ch) => TRANSLIT[ch] ?? ch)
+    .join("")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, USERNAME_MAX)
+    .replace(/_+$/, "");
+}
+
 // This moment with the device's own offset, for a timestamp the server judges
 // by its calendar date: on the 1st a UTC one still belongs to last month.
 export function nowISO(): string {
@@ -209,6 +230,14 @@ export function monthNameOf(iso: string): string {
 // Genitive month of an ISO date («августа») — «Категории августа» headlines.
 export function monthGenOf(iso: string): string {
   return MONTHS_GEN[Number(iso.slice(5, 7)) - 1];
+}
+
+// A date in words: «31 декабря», with the year only when it is not the current
+// one («31 января 2027»).
+export function dayWords(iso: string): string {
+  const year = iso.slice(0, 4) === todayISO().slice(0, 4) ? undefined : "numeric";
+  // With a year the locale appends « г.».
+  return new Date(`${iso}T00:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year }).replace(" г.", "");
 }
 
 // Months (0-based) the recognizer's verbatim period_texts hint at: «на
@@ -285,11 +314,6 @@ export function monthYearIn(iso: string): string {
   return `${monthGenOf(iso).slice(0, -1)}е ${iso.slice(0, 4)}`;
 }
 
-// «31 июля 2026».
-export function fmtDateWords(iso: string): string {
-  return `${Number(iso.slice(8, 10))} ${monthGenOf(iso)} ${iso.slice(0, 4)}`;
-}
-
 // How far a chain's codes can be trusted; nothing is said when they are settled.
 export const CHAIN_CONFIDENCE: Record<string, { label: string; why: string }> = {
   few: { label: "Мало данных", why: "свежих записей меньше пяти или нет совсем — код мог смениться" },
@@ -348,13 +372,13 @@ export function verdictNote(e: { verdict: string; kind?: string; activation?: st
   const parts: string[] = [];
   switch (e.verdict) {
     case "free":
-      if (e.kind === "super") parts.push("барабан — не занимает слот");
+      if (e.kind === "super") parts.push("барабан — сверх выбранных");
       break;
     case "paid":
       parts.push("платно");
       break;
     case "slots_full":
-      parts.push("слоты заняты");
+      parts.push("выбрано максимум");
       break;
     case "locked":
       parts.push("выбор закрыт");
@@ -391,6 +415,11 @@ export function currencyRank(kind?: string): number {
 
 export function pctNum(p?: string | null): number {
   return p != null ? parseFloat(p) : -1;
+}
+
+// What a category needs to be saved; the server reads a comma the same way.
+export function hasPercent(p: string): boolean {
+  return Number(p.trim().replace(",", ".")) > 0;
 }
 
 // The row's displayed winner: the best rate the row can honestly show —

@@ -218,31 +218,36 @@ func (s *Service) DeleteInvite(ctx context.Context, userID uuid.UUID, id uuid.UU
 	return nil
 }
 
+// InviterByToken returns whose live link the token is. It changes nothing.
+func (s *Service) InviterByToken(ctx context.Context, token string) (db.User, error) {
+	inv, err := s.Q.GetInviteByTokenHash(ctx, HashInviteToken(token))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.User{}, ErrNotFound
+	}
+	if err != nil {
+		return db.User{}, err
+	}
+	// Pre-00037 rows were one-shot and may sit in the burned terminal state.
+	if inv.ClaimedAt != nil {
+		return db.User{}, ErrInviteBurned
+	}
+	if !inv.ExpiresAt.After(time.Now()) {
+		return db.User{}, ErrInviteExpired
+	}
+	return s.Q.GetUserByID(ctx, inv.CreatedByUserID)
+}
+
 // ClaimInvite resolves a live link into an incoming friend request to the
 // inviter (4e: «переход сам по себе не делает другом — человек падает во
 // входящие»). Multi-use: nothing burns, the link keeps working until it
 // expires or is replaced. The mutual-pending collapse still applies — if the
 // inviter already sent this user a заявка, the claim accepts it.
 func (s *Service) ClaimInvite(ctx context.Context, userID uuid.UUID, token string) (db.User, RequestOutcome, error) {
-	inv, err := s.Q.GetInviteByTokenHash(ctx, HashInviteToken(token))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return db.User{}, RequestOutcome{}, ErrNotFound
-	}
+	inviter, err := s.InviterByToken(ctx, token)
 	if err != nil {
 		return db.User{}, RequestOutcome{}, err
 	}
-	// Pre-00037 rows were one-shot and may sit in the burned terminal state.
-	if inv.ClaimedAt != nil {
-		return db.User{}, RequestOutcome{}, ErrInviteBurned
-	}
-	if !inv.ExpiresAt.After(time.Now()) {
-		return db.User{}, RequestOutcome{}, ErrInviteExpired
-	}
-	inviter, err := s.Q.GetUserByID(ctx, inv.CreatedByUserID)
-	if err != nil {
-		return db.User{}, RequestOutcome{}, err
-	}
-	res, err := s.sendRequestTo(ctx, userID, inv.CreatedByUserID, true)
+	res, err := s.sendRequestTo(ctx, userID, inviter.ID, true)
 	if err != nil {
 		return inviter, RequestOutcome{}, err
 	}

@@ -17,6 +17,15 @@ function currentMonth(): string {
   return midMonthISO(now.getFullYear(), now.getMonth());
 }
 
+// Points the feed at a month just saved, unless it already shows a month the
+// saved period covers (a quarter spans three).
+export function showSavedMonth(start: string, end: string) {
+  const now = currentMonth();
+  const shown = viewed?.pickedIn === now ? viewed.month : now;
+  if (start <= shown && shown <= end) return;
+  viewed = { month: midMonthISO(Number(start.slice(0, 4)), Number(start.slice(5, 7)) - 1), pickedIn: now };
+}
+
 export function useViewedMonth(initial?: string): [string, (iso: string) => void] {
   const [shown, setShown] = useState(() => {
     const now = currentMonth();

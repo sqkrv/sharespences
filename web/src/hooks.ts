@@ -103,17 +103,21 @@ export function usePeriods() {
   });
 }
 
-// How many friend requests are waiting for an answer — the one number
-// CB-01.a's dot and SYS-03.f's chip both show. It shares FriendsSettings'
+// The friend requests waiting for an answer: HM-01 lists them, and the
+// navbar's dot and SYS-03.f's chip show that there are any. It shares FriendsSettings'
 // query key, so answering a request refreshes every badge without a second
 // fetch, and useInvalidateFriends already lists that key.
-export function useIncomingRequests(): number {
+export function useIncomingRequestList() {
   const requests = useQuery({
     queryKey: ["friend-requests"],
     queryFn: async () => unwrap(await api.GET("/api/v1/friends/requests")),
     staleTime: 30_000,
   });
-  return requests.data?.incoming?.length ?? 0;
+  return requests.data?.incoming ?? [];
+}
+
+export function useIncomingRequests(): number {
+  return useIncomingRequestList().length;
 }
 
 // One invalidation set for every friend-graph change: the graph, the

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useClients, usePeriods } from "../hooks";
-import { BankBadge, Chip } from "./ui";
+import { BankBadge, Chevron, Chip } from "./ui";
 import { Sheet } from "./Sheet";
 import { MONTHS_NOM, fmtMonthYear, midMonthISO, monthKey, pad2, todayISO } from "../lib";
 
@@ -71,7 +71,7 @@ export function MonthPicker({
         className="flex items-center gap-1.5 rounded-[11px] bg-inset px-2.5 py-1.5 text-[13px] font-bold text-tx"
       >
         {fmtMonthYear(new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1))}
-        <span className="text-[9px] text-tx4">{open ? "▲" : "▼"}</span>
+        <Chevron open={open} />
       </button>
 
       {open && (

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
-import { useBanks, useClients, usePrograms, useTierMap } from "../hooks";
-import { BackButton, Badge, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, Pct, Select, Spinner } from "../components/ui";
+import { useBanks, useClients, usePeriods, usePrograms, useTierMap } from "../hooks";
+import { BackButton, BankBadge, Btn, Card, Empty, ErrMsg, Field, Input, Pct, Select, Spinner } from "../components/ui";
 import { MonthPicker } from "../components/MonthPicker";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { capNote, monthKey, monthNameOf, quarterNote } from "../lib";
@@ -130,7 +130,7 @@ function ClientEditForm({ client, onDone }: { client: OverviewClient; onDone: ()
         save.mutate();
       }}
     >
-      <Field label="Держатель">
+      <Field label="Чья карта">
         <Input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Я" />
       </Field>
       {tiers.length > 0 && (
@@ -243,7 +243,7 @@ function AddCardForm({ onDone }: { onDone: () => void }) {
           create.mutate();
         }}
       >
-        <Field label="Банк и держатель">
+        <Field label="Банк и чья карта">
           <Select required value={clientID} onChange={(e) => setClientID(e.target.value)}>
             <option value="">— выбери —</option>
             {options.map((c) => (
@@ -303,8 +303,13 @@ function ClientCard({
 }) {
   const navigate = useNavigate();
   const title = titleMode === "bank" ? c.bank_name : (c.holder_label ?? "Я");
+  // «Заполнить вручную» creates the month before its first category, so a
+  // record may be empty. It reads as an unfilled month, as it does in the feed
+  // and the month picker; the button then opens that record.
+  const periods = usePeriods();
+  const empty = (periods.data ?? []).some((p) => p.id === c.period_id && p.offer_count === 0);
 
-  if (c.period_id == null) {
+  if (c.period_id == null || empty) {
     return (
       <div className="rounded-2xl border border-dashed border-dash bg-srf/50 p-3.5">
         <div className="flex items-center gap-2.5">
@@ -325,11 +330,13 @@ function ClientCard({
               read as one more chip among the slot badges. */}
           <Btn
             className="flex-none"
-            onClick={() => navigate(`/periods/new?client=${c.bank_client_id}&month=${monthKey(monthDate)}`)}
+            onClick={() =>
+              navigate(c.period_id != null ? `/periods/${c.period_id}` : `/periods/new?client=${c.bank_client_id}&month=${monthKey(monthDate)}`)
+            }
           >
             Заполнить {monthName}
           </Btn>
-          <button type="button" className="px-1 text-tx4" title="Держатель / тариф" onClick={onToggleEdit}>
+          <button type="button" className="px-1 text-tx4" title="Чья карта и тариф" onClick={onToggleEdit}>
             ✎
           </button>
         </div>
@@ -385,13 +392,11 @@ function ClientCard({
             >
               {c.slots_used}/{c.max_categories}
             </span>
-          ) : c.currency_kind === "points" ? (
-            <Badge tone="indigo">баллы</Badge>
           ) : null}
           <button
             type="button"
             className="px-1 text-tx4"
-            title="Держатель / тариф"
+            title="Чья карта и тариф"
             onClick={(e) => {
               e.stopPropagation();
               onToggleEdit();
@@ -416,7 +421,7 @@ function ClientCard({
             </span>
           ))}
           {c.max_categories != null && c.slots_used < c.max_categories && (
-            <span className="rounded-lg border border-dashed border-dash px-2 py-1 text-[10.5px] font-semibold text-tx3">+ слот</span>
+            <span className="rounded-lg border border-dashed border-dash px-2 py-1 text-[10.5px] font-semibold text-tx3">можно ещё {c.max_categories - c.slots_used}</span>
           )}
         </div>
         <PartnerChips offers={c.partner_offers ?? []} onOpen={onOpenPartner} />
@@ -513,7 +518,7 @@ export default function Banks() {
             type="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Банк, держатель или ··1234"
+            placeholder="Банк, имя или ··1234"
             data-sid="CB-09.g"
           />
         )}
@@ -524,7 +529,7 @@ export default function Banks() {
               {(
                 [
                   ["bank", "по банкам"],
-                  ["holder", "по держателям"],
+                  ["holder", "по людям"],
                 ] as const
               ).map(([g, label]) => (
                 <button

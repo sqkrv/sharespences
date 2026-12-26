@@ -4,8 +4,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../api/client";
 import { purgeResponseCaches } from "../auth";
 import { Btn, Card, Field, Input, ErrMsg, validityProps } from "../components/ui";
-import { USERNAME_HINT, USERNAME_MAX, USERNAME_MIN, USERNAME_PATTERN } from "../lib";
-import { BrandMark, LegalFooter } from "./Login";
+import { USERNAME_HINT, USERNAME_MAX, USERNAME_MIN, USERNAME_PATTERN, usernameFromName } from "../lib";
+import { BrandMark, LegalFooter, type AuthState } from "./Login";
 import DevChip from "../dev/DevChip";
 
 export default function Register() {
@@ -13,14 +13,22 @@ export default function Register() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const { from = "/", invite } = (location.state as AuthState | null) ?? {};
+  // The логин follows the name until it is edited by hand.
+  const [ownUsername, setOwnUsername] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   // The логин field lowercases as it is typed rather than rejecting capitals:
   // the server folds case anyway, and mobile keyboards capitalize the first
   // letter — a field stricter than the server would fail on its own default.
-  const setUsername = (e: React.ChangeEvent<HTMLInputElement>) =>
+  const setUsername = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setOwnUsername(e.target.value !== "");
     setForm((f) => ({ ...f, username: e.target.value.toLowerCase() }));
+  };
+  const setName = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const name = e.target.value;
+    setForm((f) => ({ ...f, display_name: name, ...(ownUsername ? {} : { username: usernameFromName(name) }) }));
+  };
 
   const register = useMutation({
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/register", { body: form })),
@@ -32,7 +40,10 @@ export default function Register() {
       // render for this one until each query refetched.
       qc.clear();
       qc.setQueryData(["me"], user);
-      navigate(from, { replace: true });
+      navigate(from, { replace: true, state: { claim: invite } });
+      // A new account has no banks yet. The feed stays behind in history, so
+      // «назад» leads there and not to this form.
+      if (from === "/") navigate("/banks/new");
     },
   });
 
@@ -47,6 +58,10 @@ export default function Register() {
             register.mutate();
           }}
         >
+          <h1 className="text-xl font-extrabold tracking-tight">Создай аккаунт</h1>
+          <Field label="Имя">
+            <Input required maxLength={64} value={form.display_name} onChange={setName} autoComplete="given-name" />
+          </Field>
           <Field label="Логин">
             <Input
               required
@@ -63,17 +78,16 @@ export default function Register() {
               // means nothing to the user without its explanation).
               title={USERNAME_HINT}
             />
-            <p className="mt-1 text-[11px] font-medium text-tx4">{USERNAME_HINT}. По нему друзья найдут тебя.</p>
-          </Field>
-          <Field label="Имя">
-            <Input required maxLength={64} value={form.display_name} onChange={set("display_name")} />
           </Field>
           <Field label="Email">
             <Input type="email" required value={form.email} onChange={set("email")} autoComplete="email" />
           </Field>
-          <Field label="Пароль (мин. 8 символов)">
+          <Field label="Пароль, от 8 символов">
             <Input type="password" required minLength={8} value={form.password} onChange={set("password")} autoComplete="new-password" />
           </Field>
+          <p className="text-[11px] leading-snug font-medium text-tx4">
+            Логин подставлен из имени, его можно изменить: по нему тебя найдут друзья. {USERNAME_HINT}.
+          </p>
           {/*
             Consent is collected as an affirmative act, unticked by default:
             the primary legal basis is п. 5 ч. 1 ст. 6 ФЗ-152 (processing needed

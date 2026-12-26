@@ -1,188 +1,225 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, unwrap } from "../api/client";
-import { useBanks, usePrograms, useTierMap } from "../hooks";
-import { BackButton, BankBadge, Btn, Card, ErrMsg, Field, Input, Spinner } from "../components/ui";
-import { monthKey, normalizeTitle, todayISO } from "../lib";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ApiError, UserError, api, unwrap, type Tier } from "../api/client";
+import { useBanks, useClients, usePrograms, useTierMap } from "../hooks";
+import { BackButton, BankBadge, Btn, Card, ErrMsg, Field, Input, Select, Spinner } from "../components/ui";
+import { monthKey, normalizeTitle, plural, todayISO } from "../lib";
 
-// CB-10 «Новый банк» (mock 2g): the catalog is the single source — bank,
-// tariff and держатель are all that is asked; cycle, slots, currency and
-// limits ride in with the tariff. A bank without a seeded program (Сбербанк,
-// reference-only) gets no tariff section and an honest note instead — the
-// wiki holds no facts to offer.
+// CB-10 «Новый банк»: every bank a person has is ticked at once, each with
+// the bank's ordinary tariff already set, and the next screen is the first
+// bank's month. The same screen opens right after registration, where it asks
+// «Какие карты у тебя есть?» and can be put off.
 
-const PERIOD_WORD: Record<string, string> = {
-  calendar_month: "месяц",
-  quarter: "квартал",
-  week: "неделя",
-  rolling: "скользящий период",
-};
+// The banks shown before searching. Anything else is behind «Найти другой банк».
+const COMMON = ["Т-Банк", "Альфа-Банк", "ВТБ", "СберБанк", "Ozon Банк", "Яндекс Пэй", "Газпромбанк"];
+
+// What a client most likely has when nothing is said: no subscription, and
+// the lowest cap among those tariffs. An absent cap means unlimited.
+function ordinaryTier(tiers: Tier[]): Tier | undefined {
+  const cap = (t: Tier) => (t.cap_value ? parseFloat(t.cap_value) : Infinity);
+  const free = tiers.filter((t) => !t.is_paid_subscription);
+  return [...(free.length > 0 ? free : tiers)].sort((a, b) => (cap(a) === cap(b) ? a.id - b.id : cap(a) - cap(b)))[0];
+}
 
 export default function BankNew() {
   const [params] = useSearchParams();
+  const location = useLocation();
+  const requestTo = (location.state as { requestTo?: string } | null)?.requestTo;
   const banks = useBanks();
   const programs = usePrograms();
   const tierMap = useTierMap();
+  const clients = useClients();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const [bankID, setBankID] = useState<number | null>(params.get("bank") ? Number(params.get("bank")) : null);
-  const [tierID, setTierID] = useState<number | null>(null);
+  const asked = params.get("bank") ? Number(params.get("bank")) : null;
+  const [picked, setPicked] = useState<number[]>(asked != null ? [asked] : []);
+  const [tierChoice, setTierChoice] = useState<Record<number, number | null>>({});
   const [holder, setHolder] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const first = clients.data?.length === 0;
 
   const list = useMemo(() => {
+    const all = banks.data ?? [];
     const q = normalizeTitle(query);
-    return (banks.data ?? []).filter((b) => !q || normalizeTitle(b.name).includes(q));
-  }, [banks.data, query]);
+    if (searching) return all.filter((b) => !q || normalizeTitle(b.name).includes(q));
+    const common = COMMON.map((n) => all.find((b) => b.name === n)).filter((b) => b != null);
+    const extra = all.filter((b) => picked.includes(b.id) && !common.includes(b));
+    return common.length > 0 ? [...common, ...extra] : all;
+  }, [banks.data, query, searching, picked]);
 
-  const program = bankID != null ? (programs.data ?? []).find((p) => p.bank_id === bankID) : undefined;
-  const tiers = program ? [...(tierMap.data?.values() ?? [])].filter((ti) => ti.program.id === program.id) : [];
+  const tiersOf = (bankID: number) =>
+    [...(tierMap.data?.values() ?? [])].filter((ti) => ti.program.bank_id === bankID).map((ti) => ti.tier);
+  const tierOf = (bankID: number) =>
+    bankID in tierChoice ? tierChoice[bankID] : (ordinaryTier(tiersOf(bankID))?.id ?? null);
 
-  // «каталог не знает КБ-программу» is a statement about the catalog, so it
-  // needs the catalog to have answered — an errored load made it about every
-  // bank in the list, including the ones with a seeded program.
-  const catalogKnown = programs.data != null;
-  const noProgram = catalogKnown ? "каталог не знает КБ-программу" : "";
+  // «Кешбэк неизвестен» is a statement about the catalog, so it needs the
+  // catalog to have answered.
+  const unknownProgram = (bankID: number) => programs.data != null && !programs.data.some((p) => p.bank_id === bankID);
 
-  // «месяц · до 5 категорий · Баллы Плюс» — the program summary line, built
-  // from seeded facts only (never invented for catalog-less banks).
-  const programSummary = (p: typeof program) => {
-    if (!p) return noProgram;
-    const slots = tiers.map((t) => t.tier.max_categories ?? 0).filter(Boolean);
-    return [
-      PERIOD_WORD[p.period_type] ?? p.period_type,
-      slots.length > 0 ? `до ${Math.max(...slots)} категорий` : "",
-      p.currency_kind === "points" ? p.points_label || "баллы" : "рубли",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  };
-
+  // Banks written by an earlier attempt that failed part-way: they are not
+  // sent again.
+  const done = useRef<Record<string, number>>({});
   const create = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/v1/bank-clients", {
-          body: {
-            bank_id: bankID!,
-            ...(holder.trim() ? { label: holder.trim() } : {}),
-            ...(tierID != null ? { program_tier_id: tierID } : {}),
-          },
-        }),
-      ),
-    onSuccess: (client) => {
+    mutationFn: async () => {
+      const label = holder.trim();
+      const ids: number[] = [];
+      for (const bankID of picked) {
+        const key = `${bankID}|${label}`;
+        const tierID = tierOf(bankID);
+        try {
+          done.current[key] ??= unwrap(
+            await api.POST("/api/v1/bank-clients", {
+              body: { bank_id: bankID, ...(label ? { label } : {}), ...(tierID != null ? { program_tier_id: tierID } : {}) },
+            }),
+          ).id;
+        } catch (e) {
+          if (picked.length > 1 && e instanceof ApiError) {
+            throw new UserError(`${banks.data?.find((b) => b.id === bankID)?.name}: ${e.message}`);
+          }
+          throw e;
+        }
+        ids.push(done.current[key]);
+      }
+      return ids;
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["overview"] });
       qc.invalidateQueries({ queryKey: ["clients"] });
-      // Straight into the month menu (2h) — the bank without its menu is a
-      // grey row in the feed, so filling is the natural next step.
-      navigate(`/periods/new?client=${client.id}&month=${monthKey(todayISO())}`);
     },
+    // Straight into the first bank's month: a bank without its categories is
+    // a grey row in the feed. The others wait there on one card. replace: the
+    // spent form must not be what «назад» returns to.
+    onSuccess: (ids) => navigate(`/periods/new?client=${ids[0]}&month=${monthKey(todayISO())}`, { replace: true }),
   });
+
+  if (banks.isPending || clients.isPending) return <Spinner />;
+  // The catalog IS this screen, so its failure is reported instead of an
+  // empty list.
+  if (banks.data == null) return <ErrMsg error={banks.error} />;
+
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
     <>
-      <div className="flex items-center gap-2.5">
-        <BackButton fallback="/banks" />
-        <h1 className="min-w-0 flex-1 text-xl font-extrabold tracking-tight">Новый банк</h1>
-      </div>
-
-      {banks.isPending ? (
-        <Spinner />
-      ) : banks.data == null ? (
-        // The catalog IS this screen: without it «Такого банка в каталоге нет»
-        // would answer every search, so the failure is reported instead.
-        <ErrMsg error={banks.error} />
+      {first ? (
+        <div className="flex justify-end">
+          <button type="button" className="px-1 py-1.5 text-sm font-semibold text-accl" onClick={() => navigate("/", { replace: true })}>
+            Позже
+          </button>
+        </div>
       ) : (
-        <Card className="p-4" data-sid="CB-10.a">
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (bankID != null) create.mutate();
-            }}
-          >
-            <Field label="Банк">
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Начните вводить название"
-                autoFocus={bankID == null}
-              />
-            </Field>
-            <div className="max-h-64 space-y-0.5 overflow-y-auto rounded-xl border border-brd2 bg-srf2 p-1.5">
-              {list.length === 0 && <p className="px-2 py-3 text-center text-xs font-medium text-tx4">Такого банка в каталоге нет</p>}
-              {list.map((b) => {
-                const p = (programs.data ?? []).find((pr) => pr.bank_id === b.id);
-                const active = bankID === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      setBankID(b.id);
-                      setTierID(null);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-[9px] p-2 text-left ${active ? "grad-acc text-white" : ""}`}
-                  >
-                    <BankBadge name={b.name} size={22} color={b.color_hex} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-bold">{b.name}</span>
-                      <span className={`block text-[10px] font-medium ${active ? "text-white/75" : "text-tx4"}`}>
-                        {p
-                          ? [
-                              PERIOD_WORD[p.period_type] ?? p.period_type,
-                              p.currency_kind === "points" ? p.points_label || "баллы" : "рубли",
-                            ].join(" · ")
-                          : noProgram}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="flex items-center gap-2.5">
+          <BackButton fallback="/banks" />
+          <h1 className="min-w-0 flex-1 text-xl font-extrabold tracking-tight">Новый банк</h1>
+        </div>
+      )}
 
-            {bankID != null && program && tiers.length > 0 && (
-              <Field label="Тариф" group>
-                <div className="flex flex-wrap gap-1.5">
-                  {tiers.map(({ tier }) => (
-                    <button
-                      key={tier.id}
-                      type="button"
-                      onClick={() => setTierID(tierID === tier.id ? null : tier.id)}
-                      className={`rounded-xl border px-3 py-2.5 text-center text-xs font-semibold ${
-                        tierID === tier.id ? "grad-acc border-transparent text-white" : "border-brd2 bg-srf2 text-tx3"
-                      }`}
-                    >
-                      {tier.name}
-                    </button>
-                  ))}
-                </div>
-                <span className="mt-1.5 block text-[10px] font-medium text-tx4">
-                  лимиты и слоты приходят с тарифом из каталога · {programSummary(program)}
-                </span>
-              </Field>
-            )}
-            {bankID != null && !program && catalogKnown && (
-              <p className="rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-[11px] leading-snug font-medium text-tx3">
-                Каталог не знает КБ-программу этого банка — слоты и лимиты можно будет указать вручную, когда будешь добавлять категории.
-              </p>
-            )}
-
-            <Field label="Держатель первой карты">
-              <Input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Я" />
-            </Field>
-
-            <Btn type="submit" className="w-full" disabled={bankID == null || create.isPending}>
-              Добавить банк
-            </Btn>
-            <ErrMsg error={create.error} />
-          </form>
+      {requestTo && (
+        <Card className="flex items-center gap-3 px-3.5 py-3" data-sid="CB-10.b">
+          <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-acc/20 text-sm font-extrabold text-accl">
+            {[...requestTo][0].toUpperCase()}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">Заявка отправлена</span>
+            <span className="block truncate text-[11px] font-medium text-tx4">{requestTo}, ждём ответа</span>
+          </span>
         </Card>
       )}
 
-      <p className="mx-0.5 text-[11px] leading-snug font-medium text-tx4">
-        Каталог знает названия категорий банка и их сопоставление с каноном — первый месяц заполнится подсказками, а не с нуля.
-      </p>
+      {first && (
+        <div className="px-0.5">
+          <h1 className="text-[24px] leading-tight font-extrabold tracking-tight">
+            {requestTo ? "А какие карты у тебя?" : "Какие карты у тебя есть?"}
+          </h1>
+          <p className="mt-1 text-[13px] font-medium text-tx3">Отметь все банки сразу.</p>
+        </div>
+      )}
+
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        {searching && (
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Название банка" autoFocus aria-label="Название банка" />
+        )}
+        <Card className="divide-y divide-brd/70 overflow-hidden" data-sid="CB-10.a">
+          {list.length === 0 && <p className="px-3 py-4 text-center text-xs font-medium text-tx4">Такого банка пока нет</p>}
+          {list.map((b) => {
+            const active = picked.includes(b.id);
+            const tiers = tiersOf(b.id);
+            return (
+              <div key={b.id}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={active}
+                  onClick={() => toggle(b.id)}
+                  className="flex w-full items-center gap-3 px-3.5 py-3 text-left"
+                >
+                  <BankBadge name={b.name} size={28} color={b.color_hex} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-bold">{b.name}</span>
+                  <span
+                    className={`flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full text-[12px] font-extrabold text-white ${active ? "bg-acc" : "border-[1.5px] border-dash"}`}
+                  >
+                    {active && "✓"}
+                  </span>
+                </button>
+                {active && tiers.length > 0 && (
+                  <label className="-mt-1 flex items-center gap-2 pr-3.5 pb-3 pl-[54px] text-[12px] font-medium text-tx3">
+                    Тариф
+                    <span className="min-w-0 flex-1">
+                      <Select
+                        className="!py-1.5 text-[12px]"
+                        value={tierOf(b.id) ?? ""}
+                        onChange={(e) => setTierChoice((t) => ({ ...t, [b.id]: e.target.value ? Number(e.target.value) : null }))}
+                      >
+                        {tiers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                        <option value="">не знаю</option>
+                      </Select>
+                    </span>
+                  </label>
+                )}
+                {active && unknownProgram(b.id) && (
+                  <p className="-mt-1 pr-3.5 pb-3 pl-[54px] text-[11px] leading-snug font-medium text-tx4">
+                    Правил кешбэка этого банка у нас ещё нет. Категории и лимит можно вписать вручную.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+        {!searching && (
+          <button type="button" className="w-full py-1 text-center text-sm font-semibold text-accl" onClick={() => setSearching(true)}>
+            Найти другой банк
+          </button>
+        )}
+
+        {/* The first cards are one's own; whose card it is becomes a question
+            only when there may be a second person. */}
+        {!first && (
+          <Field label="Чья карта">
+            <Input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Я" />
+          </Field>
+        )}
+
+        <div className="sticky bottom-[calc(max(env(safe-area-inset-bottom),10px)+70px)] z-10">
+          <Btn type="submit" className="w-full !py-3" disabled={picked.length === 0 || tierMap.isPending || create.isPending}>
+            {picked.length === 0 ? "Отметь хотя бы один банк" : `Продолжить, ${picked.length} ${plural(picked.length, "банк", "банка", "банков")}`}
+          </Btn>
+        </div>
+        {picked.length > 0 && <p className="px-0.5 text-[11px] font-medium text-tx4">Тариф можно сменить потом.</p>}
+        <ErrMsg error={create.error} />
+      </form>
     </>
   );
 }

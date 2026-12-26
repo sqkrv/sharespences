@@ -66,7 +66,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     );
   if (me.isError) {
     if (me.error instanceof ApiError && me.error.status === 401) {
-      return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+      // Signed in until a moment ago means a returning user: straight to the
+      // form. Anyone else first reads what the app is.
+      return <Navigate to={me.data ? "/login" : "/welcome"} replace state={{ from: location.pathname + location.search }} />;
     }
     // A failed refetch keeps the account already loaded. Replacing the app
     // with the error would throw away whatever is typed on the open screen.

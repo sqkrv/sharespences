@@ -16,7 +16,7 @@ import { useMe } from "../auth";
 import { useCategories } from "../hooks";
 import { BackButton, Btn, Empty, ErrMsg, SegTabs, Spinner } from "../components/ui";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, afterDecision } from "../lib";
+import { FALLBACK_EMOJI, afterDecision, dayWords } from "../lib";
 
 type Tab = "pending" | "published";
 type Row = Schemas["ModerationRowDTO"];
@@ -29,12 +29,12 @@ const ORIGIN_LABEL: Record<string, string> = {
 const TYPE_EMOJI: Record<string, string> = { offline: "📍", online: "🌐", app: "📱", other: "✏️" };
 const TYPE_LABEL: Record<string, string> = { offline: "Офлайн", online: "Онлайн", app: "Приложение", other: "Другое" };
 
-// «10.08», or «сегодня» for today — the boards' date register.
+// «10 августа», or «сегодня» for today — the boards' date register.
 function fmtDay(stamp?: string | null): string {
   if (!stamp) return "";
   const day = stamp.slice(0, 10);
   if (day === new Date().toISOString().slice(0, 10)) return "сегодня";
-  return `${day.slice(8, 10)}.${day.slice(5, 7)}`;
+  return dayWords(day);
 }
 
 // The expanded queue card (1b): chips, labeled rows, the duplicate net, and

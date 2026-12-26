@@ -2,6 +2,7 @@ package cashback
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -1202,4 +1203,60 @@ func TestMoscowDateOpensTheMonth(t *testing.T) {
 	if _, offset := (&Service{}).today().Zone(); offset != 3*60*60 {
 		t.Fatalf("today's offset = %d, want Moscow's", offset)
 	}
+}
+
+// Equal percent in one currency: the viewer's own card, then another
+// держатель's, then a friend's, whatever the banks are called.
+func TestEqualPercentPrefersOwnCard(t *testing.T) {
+	entry := func(bank, holder, friend, pctStr string, cur CurrencyKind) LookupEntry {
+		return LookupEntry{
+			BankName: bank, RawTitle: bank, HolderLabel: holder, ClientLabel: bank + holder, FriendName: friend,
+			Percent: pct(pctStr), CurrencyKind: cur, Kind: OfferRegular, Period: july2026,
+		}
+	}
+	entries := []LookupEntry{
+		entry("А", "", "Катя", "5", CurrencyRub),
+		entry("Я", "", "", "5", CurrencyPoints),
+		entry("Б", "Мама", "", "5", CurrencyRub),
+		entry("Т", "", "", "5", CurrencyRub),
+		entry("В", "Мама", "", "7", CurrencyRub),
+	}
+	want := []string{"В", "Т", "Б", "А", "Я"}
+	check := func(name string, got []string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+
+	var ranked, available, chain []string
+	for _, e := range RankActiveSelections(july2026.Start, entries).Ranked {
+		ranked = append(ranked, e.BankName)
+	}
+	check("RankActiveSelections()", ranked)
+
+	var rows []AvailableEntry
+	for _, e := range entries {
+		rows = append(rows, AvailableEntry{Entry: e, Verdict: AvailFree})
+	}
+	for _, a := range RankAvailable(rows) {
+		available = append(available, a.Entry.BankName)
+	}
+	check("RankAvailable()", available)
+
+	// Each code of a shop brings one row, so only the merge can order them.
+	codes := make([]ChainCode, len(entries))
+	for i := range codes {
+		codes[i].MCC = int16(5000 + i)
+	}
+	board, err := chainBoard(codes, nil, func(code int16) (MCCBoard, error) {
+		return MCCBoard{Ranked: []LookupEntry{entries[code-5000]}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range board.Ranked {
+		chain = append(chain, e.Entry.BankName)
+	}
+	check("chainBoard()", chain)
 }

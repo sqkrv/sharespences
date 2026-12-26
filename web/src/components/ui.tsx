@@ -5,7 +5,7 @@ import { POS_TYPE_RU, STATUS_URL } from "../lib";
 
 // Components mirror the Claude Design «Кэшбеки - Модуль» idiom: srf cards
 // with brd borders, the accent gradient for the primary action, mint for
-// ruble cashback, lilac (accl) for points, gold for спец-предложения.
+// ruble cashback, blue (pts) for points, gold for спец-предложения.
 
 // Card/Section forward the rest of their props so a caller can tag the block
 // with `data-sid` (dev mode — web/src/dev/), which costs one attribute and
@@ -104,18 +104,47 @@ export function Chevron({ open = false }: { open?: boolean }) {
   );
 }
 
+// The one-line help a screen shows on its first use. Closing it lasts for the
+// visit: whether it is still a first use follows from the user's data, so
+// nothing about it is stored.
+export function Hint({ title, children, sid }: { title: string; children: ReactNode; sid?: string }) {
+  const [closed, setClosed] = useState(false);
+  if (closed) return null;
+  return (
+    <div data-sid={sid} className="flex items-start gap-2 rounded-2xl border border-acc/40 bg-acc/15 py-3 pl-3.5 pr-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-bold">{title}</p>
+        <p className="mt-0.5 text-[12px] leading-snug font-medium text-tx2">{children}</p>
+      </div>
+      <button type="button" aria-label="Закрыть подсказку" className="flex h-8 w-8 flex-none items-center justify-center text-[13px] text-tx3" onClick={() => setClosed(true)}>
+        ✕
+      </button>
+    </div>
+  );
+}
+
 // Tiny in-row marker chip (the redesign's second-line vocabulary): gold =
-// спец/барабан/партнёрка, friend = «друг · Кирилл», points = «Баллы Плюс»,
-// neutral = everything stateless. Smaller than Badge on purpose — it lives
+// спец/барабан/партнёрка, friend = «друг · Кирилл», neutral = everything
+// stateless. Smaller than Badge on purpose — it lives
 // inside a row's second line, not on a card.
-export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "gold" | "friend" | "points" | "neutral" }) {
+export function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "gold" | "friend" | "neutral" }) {
   const tones = {
     gold: "bg-gold/15 text-gold",
     friend: "bg-acc/20 text-accl",
-    points: "bg-accl/15 text-accl",
     neutral: "bg-inset text-tx3",
   }[tone];
   return <span className={`inline-block flex-none rounded-[5px] px-1.5 py-px text-[9.5px] font-bold whitespace-nowrap ${tones}`}>{children}</span>;
+}
+
+// Whose card it is, beside the bank's name; the viewer's own has no label. A
+// long name is cut so that the chip keeps to the row.
+export function HolderChip({ label }: { label?: string | null }) {
+  if (!label) return null;
+  return (
+    <Chip>
+      <span className="block max-w-[8rem] truncate">{label}</span>
+    </Chip>
+  );
 }
 
 // min-w-0: a Field is often a grid/flex item, and the default
@@ -226,12 +255,11 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   );
 }
 
-export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" | "indigo" }) {
+export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "green" }) {
   const tones = {
     slate: "bg-inset text-tx3",
     amber: "bg-gold/10 text-gold border border-gold/25",
     green: "bg-mint/15 text-mint",
-    indigo: "bg-acc/15 text-accl",
   }[tone];
   return <span className={`inline-block rounded-lg px-2 py-0.5 text-[10.5px] font-semibold ${tones}`}>{children}</span>;
 }
@@ -470,18 +498,21 @@ export function ListRow({
   );
 }
 
-// Percent colored by currency: mint = rubles, lilac = points (the design's
-// core legend). Unknown currency stays muted.
+// Percent colored by currency: mint = rubles, blue = points (the design's
+// core legend). Unknown currency stays muted, and so does a category that is
+// not picked: a colored percent is one that pays now.
 export function Pct({
   percent,
   currency,
+  unpicked = false,
   className = "",
 }: {
   percent?: string | null;
   currency?: string;
+  unpicked?: boolean;
   className?: string;
 }) {
-  const color = currency === "rub" ? "text-mint" : currency === "points" ? "text-accl" : "text-tx4";
+  const color = unpicked ? "text-tx3" : currency === "rub" ? "text-mint" : currency === "points" ? "text-pts" : "text-tx4";
   return (
     <span className={`font-extrabold ${color} ${className}`}>{percent != null ? `${percent}%` : "—%"}</span>
   );

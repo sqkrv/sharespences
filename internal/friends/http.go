@@ -121,6 +121,12 @@ type ClaimResultDTO struct {
 	Status  string       `json:"status" enum:"request_sent,accepted,already_requested,already_friends"`
 }
 
+// InvitePreviewDTO is what a link shows before sign-in: the display name and
+// nothing that identifies the account further.
+type InvitePreviewDTO struct {
+	DisplayName string `json:"display_name"`
+}
+
 // SharingDTO is one issued grant; the UI joins it with bank-client-list and
 // friends-list for display.
 type SharingDTO struct {
@@ -360,6 +366,22 @@ func RegisterHTTP(api huma.API, s *Service) {
 			return nil, httpErr(err)
 		}
 		return &struct{}{}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "friends-invite-preview", Method: http.MethodPost,
+		Path: "/api/v1/friends/invites/preview", Summary: "Who an invite link is from; works without signing in", Tags: []string{"friends"},
+		// Token in the body, not the path — keeps it out of URL logs.
+	}, func(ctx context.Context, in *struct {
+		Body struct {
+			Token string `json:"token" minLength:"1"`
+		}
+	}) (*struct{ Body InvitePreviewDTO }, error) {
+		inviter, err := s.InviterByToken(ctx, in.Body.Token)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{ Body InvitePreviewDTO }{InvitePreviewDTO{DisplayName: inviter.DisplayName}}, nil
 	})
 
 	huma.Register(api, huma.Operation{

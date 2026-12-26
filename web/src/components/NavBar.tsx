@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useIncomingRequests } from "../hooks";
 
 // The design's five-tab bottom navbar. Only «Кешбэк» is a built module;
 // the rest route to honest «в разработке» stubs (2026-07-09).
@@ -61,6 +62,7 @@ const TABS: { to: string; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function NavBar() {
+  const waiting = useIncomingRequests() > 0;
   return (
     <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-brd bg-bg/85 pb-[max(env(safe-area-inset-bottom),10px)] backdrop-blur">
       <div data-sid="W-03" className="flex items-end gap-0.5 px-1.5 pt-2">
@@ -76,7 +78,16 @@ export default function NavBar() {
             {({ isActive }) => (
               <>
                 <span className={`h-1 w-1 rounded-full ${isActive ? "bg-acc" : "bg-transparent"}`} />
-                {t.icon}
+                <span className="relative">
+                  {t.icon}
+                  {/* Requests wait for an answer; Главная lists them. */}
+                  {t.to === "/home" && waiting && (
+                    <span
+                      aria-label="есть новые заявки в друзья"
+                      className="absolute -top-0.5 -right-1 h-2.5 w-2.5 rounded-full bg-warn ring-2 ring-bg"
+                    />
+                  )}
+                </span>
                 <span className={`text-[9.5px] ${isActive ? "font-bold" : "font-semibold"}`}>{t.label}</span>
               </>
             )}
