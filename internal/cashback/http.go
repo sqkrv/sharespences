@@ -261,6 +261,11 @@ type LookupEntryDTO struct {
 	PartnerScope    string  `json:"partner_scope,omitempty" enum:"merchant,category,"`
 	NeedsActivation bool    `json:"needs_activation,omitempty"`
 	MinAmount       *string `json:"min_amount,omitempty" doc:"партнёрка: a purchase below this earns nothing"`
+	// The largest single purchase the bank counts, a public rule of its own
+	// and not a cap: on a friend's card it is always the ordinary tariff's.
+	PurchaseCeiling         *string `json:"purchase_ceiling,omitempty" doc:"the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match"`
+	PurchaseCeilingOver     string  `json:"purchase_ceiling_over,omitempty" enum:"excess,whole,unstated," doc:"excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say"`
+	PurchaseCeilingOrdinary bool    `json:"purchase_ceiling_ordinary,omitempty" doc:"the bank's tariffs differ and this is the ordinary one: the card's own is not known"`
 }
 
 func lookupEntryDTOPtr(e *LookupEntry) *LookupEntryDTO {
@@ -288,7 +293,7 @@ func availableEntryDTOPtr(a *AvailableEntry) *AvailableEntryDTO {
 }
 
 func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
-	return LookupEntryDTO{
+	dto := LookupEntryDTO{
 		BankClientID: e.ClientID, Kind: string(e.Kind), RawTitle: e.RawTitle, Emoji: e.Emoji,
 		BankName: e.BankName, ClientLabel: e.ClientLabel, HolderLabel: e.HolderLabel, Percent: decToStr(e.Percent),
 		CurrencyKind: string(e.CurrencyKind), PointsLabel: e.PointsLabel,
@@ -301,6 +306,12 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
 		MinAmount: decToStr(e.MinAmount),
 	}
+	if e.Ceiling != nil {
+		dto.PurchaseCeiling = decToStr(&e.Ceiling.Amount)
+		dto.PurchaseCeilingOver = string(e.Ceiling.Over)
+		dto.PurchaseCeilingOrdinary = e.Ceiling.Ordinary
+	}
+	return dto
 }
 
 // writtenBankCategoryDTO renders a row the caller just created or edited,

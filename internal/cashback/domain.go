@@ -420,6 +420,77 @@ type LookupEntry struct {
 	PartnerScope    PartnerScope
 	NeedsActivation bool
 	MinAmount       *decimal.Decimal // the smallest purchase the партнёрка pays for
+	// Ceiling is the largest single purchase the bank counts; nil = none known.
+	Ceiling *PurchaseCeiling
+}
+
+// CeilingOver says what a purchase above the ceiling earns (00048).
+type CeilingOver string
+
+const (
+	CeilingExcess   CeilingOver = "excess"   // the part above it earns nothing
+	CeilingWhole    CeilingOver = "whole"    // a purchase of this amount or more earns nothing
+	CeilingUnstated CeilingOver = "unstated" // the terms do not say
+)
+
+// PurchaseCeiling is the largest single purchase a bank counts for cashback.
+// Unlike a cap it is a published rule of the bank and says nothing about the
+// holder, so a friend's card carries it too.
+type PurchaseCeiling struct {
+	Amount decimal.Decimal
+	Over   CeilingOver
+	// AllPurchasesOnly: the picked categories are exempt.
+	AllPurchasesOnly bool
+	// Ordinary: the bank's tariffs differ here, and this is the ordinary one
+	// because the holder's own is not known or not the viewer's to see.
+	Ordinary bool
+}
+
+// PurchaseCeilings answers for one viewer's cards.
+type PurchaseCeilings struct {
+	byTier   map[int64]*PurchaseCeiling
+	ordinary map[string]*PurchaseCeiling // by bank name
+}
+
+// TierCeiling is one tariff's ceiling; nil Ceiling = the tariff has none.
+type TierCeiling struct {
+	TierID   int64
+	BankName string
+	Ceiling  *PurchaseCeiling
+}
+
+// NewPurchaseCeilings takes every tier of the banks that name a ceiling. The
+// ordinary client's one is the lowest: tariffs only ever raise or lift it.
+func NewPurchaseCeilings(tiers []TierCeiling) PurchaseCeilings {
+	p := PurchaseCeilings{byTier: map[int64]*PurchaseCeiling{}, ordinary: map[string]*PurchaseCeiling{}}
+	for _, t := range tiers {
+		p.byTier[t.TierID] = t.Ceiling
+		low := p.ordinary[t.BankName]
+		if t.Ceiling != nil && (low == nil || t.Ceiling.Amount.LessThan(low.Amount)) {
+			c := *t.Ceiling
+			p.ordinary[t.BankName] = &c
+		}
+	}
+	for _, t := range tiers {
+		if low := p.ordinary[t.BankName]; low != nil && (t.Ceiling == nil || !t.Ceiling.Amount.Equal(low.Amount)) {
+			low.Ordinary = true
+		}
+	}
+	return p
+}
+
+// For picks the ceiling of one entry. tierID is the holder's tariff, nil when
+// not set. A friend's tariff is never consulted: the ordinary terms are public,
+// a tariff-specific figure would give the tariff away.
+func (p PurchaseCeilings) For(e LookupEntry, tierID *int64, allPurchases bool) *PurchaseCeiling {
+	c := p.ordinary[e.BankName]
+	if e.FriendName == "" && tierID != nil {
+		c = p.byTier[*tierID]
+	}
+	if c == nil || (c.AllPurchasesOnly && !allPurchases) {
+		return nil
+	}
+	return c
 }
 
 // MidPeriodAddPolicy mirrors cashback_program.mid_period_add (2026-07-16):

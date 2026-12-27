@@ -790,7 +790,7 @@ func (q *Queries) GetProgram(ctx context.Context, id int64) (CashbackProgram, er
 }
 
 const getTier = `-- name: GetTier :one
-select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes
+select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope
 from program_tier
 where id = $1
 `
@@ -808,6 +808,9 @@ func (q *Queries) GetTier(ctx context.Context, id int64) (ProgramTier, error) {
 		&i.CapPerCategory,
 		&i.MaxCategories,
 		&i.Notes,
+		&i.PurchaseCeiling,
+		&i.PurchaseCeilingOver,
+		&i.PurchaseCeilingScope,
 	)
 	return i, err
 }
@@ -1518,8 +1521,60 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 	return items, nil
 }
 
+const listPurchaseCeilings = `-- name: ListPurchaseCeilings :many
+select pt.id as program_tier_id,
+       b.name as bank_name,
+       pt.purchase_ceiling,
+       pt.purchase_ceiling_over,
+       pt.purchase_ceiling_scope
+from program_tier pt
+         join cashback_program cp on cp.id = pt.program_id
+         join bank b on b.id = cp.bank_id
+where exists (select 1
+              from program_tier x
+              where x.program_id = pt.program_id
+                and x.purchase_ceiling is not null)
+order by pt.id
+`
+
+type ListPurchaseCeilingsRow struct {
+	ProgramTierID        int64
+	BankName             string
+	PurchaseCeiling      *decimal.Decimal
+	PurchaseCeilingOver  *string
+	PurchaseCeilingScope *string
+}
+
+// Every tier of the banks that name a ceiling, the ones without it included:
+// whether tiers differ is part of the answer.
+func (q *Queries) ListPurchaseCeilings(ctx context.Context) ([]ListPurchaseCeilingsRow, error) {
+	rows, err := q.db.Query(ctx, listPurchaseCeilings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPurchaseCeilingsRow
+	for rows.Next() {
+		var i ListPurchaseCeilingsRow
+		if err := rows.Scan(
+			&i.ProgramTierID,
+			&i.BankName,
+			&i.PurchaseCeiling,
+			&i.PurchaseCeilingOver,
+			&i.PurchaseCeilingScope,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTiersForProgram = `-- name: ListTiersForProgram :many
-select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes
+select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope
 from program_tier
 where program_id = $1
 order by id
@@ -1544,6 +1599,9 @@ func (q *Queries) ListTiersForProgram(ctx context.Context, programID int64) ([]P
 			&i.CapPerCategory,
 			&i.MaxCategories,
 			&i.Notes,
+			&i.PurchaseCeiling,
+			&i.PurchaseCeilingOver,
+			&i.PurchaseCeilingScope,
 		); err != nil {
 			return nil, err
 		}

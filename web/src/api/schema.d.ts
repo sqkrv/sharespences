@@ -1544,6 +1544,15 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
@@ -2141,6 +2150,15 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
@@ -2257,6 +2275,15 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
@@ -2549,6 +2576,15 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
@@ -2853,6 +2889,15 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */

@@ -370,6 +370,25 @@ function LimitChip({ e, pay }: { e: LookupEntry; pay?: Payout }) {
   return pay.capUnknown && pay.value ? <Chip>лимит не указан</Chip> : null;
 }
 
+// Why a large purchase returns less than its percent: the bank's own ceiling
+// on one purchase.
+function CeilingNote({ e, pay }: { e: LookupEntry; pay?: Payout }) {
+  if (!pay?.overCeiling || !e.purchase_ceiling) return null;
+  const sum = money(Number(e.purchase_ceiling), "rub").replaceAll(" ", "\u00a0");
+  const text = {
+    excess: `платит только за первые ${sum} покупки`,
+    whole: `не платит за покупки от ${sum}`,
+    unstated: `за покупку дороже ${sum} может не заплатить`,
+    "": "",
+  }[e.purchase_ceiling_over ?? ""];
+  return (
+    <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">
+      {text}
+      {e.purchase_ceiling_ordinary && ", если тариф обычный"}
+    </p>
+  );
+}
+
 // The purchase amount typed over the list, in whole rubles. Kept on the
 // history entry, so «назад» from a bank's menu returns to the same order.
 function useAmount() {
@@ -541,6 +560,7 @@ export function Leaderboard({
                     {row.pay && <LimitChip e={a} pay={row.pay} />}
                     <CodesChip codes={a.codes} />
                   </p>
+                  <CeilingNote e={a} pay={row.pay} />
                 </div>
                 <Rate e={a} pay={row.pay} unpicked className={pctCls} />
                 {CHEVRON}
@@ -574,6 +594,7 @@ export function Leaderboard({
                   <LimitChip e={e} pay={row.pay} />
                   <CodesChip codes={e.codes} />
                 </p>
+                <CeilingNote e={e} pay={row.pay} />
               </div>
               <Rate e={e} pay={row.pay} className={pctCls} />
               {CHEVRON}
@@ -609,10 +630,13 @@ export function Leaderboard({
               {base.map((e, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <BankBadge name={e.bank_name} size={18} />
-                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-tx2">
-                    {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}{" "}
-                    <span className="font-medium text-tx4">{e.raw_title}</span>
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-tx2">
+                      {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}{" "}
+                      <span className="font-medium text-tx4">{e.raw_title}</span>
+                    </p>
+                    <CeilingNote e={e} pay={payOf(e)} />
+                  </div>
                   <span className="flex-none text-[10px]"><CodesChip codes={e.codes} /></span>
                   <Rate e={e} pay={payOf(e)} className="text-[13px]" />
                 </div>

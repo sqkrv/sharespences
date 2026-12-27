@@ -1260,3 +1260,47 @@ func TestEqualPercentPrefersOwnCard(t *testing.T) {
 	}
 	check("chainBoard()", chain)
 }
+
+func TestPurchaseCeilings(t *testing.T) {
+	ceiling := func(amount string, over CeilingOver, allPurchasesOnly bool) *PurchaseCeiling {
+		return &PurchaseCeiling{Amount: decimal.RequireFromString(amount), Over: over, AllPurchasesOnly: allPurchasesOnly}
+	}
+	const basic, premium, flat, small, lifted = int64(1), int64(2), int64(3), int64(4), int64(5)
+	ceilings := NewPurchaseCeilings([]TierCeiling{
+		{premium, "Разный", ceiling("500000", CeilingExcess, false)},
+		{basic, "Разный", ceiling("100000", CeilingExcess, false)},
+		{flat, "Единый", ceiling("1000000", CeilingWhole, false)},
+		{small, "Базовый", ceiling("15000", CeilingUnstated, true)},
+		{lifted, "Базовый", nil},
+	})
+	tier := func(id int64) *int64 { return &id }
+	cases := []struct {
+		name         string
+		e            LookupEntry
+		tier         *int64
+		allPurchases bool
+		want         string // "" = none
+		ordinary     bool
+	}{
+		{"own tariff", LookupEntry{BankName: "Разный"}, tier(premium), false, "500000", false},
+		{"own ordinary tariff is known, not assumed", LookupEntry{BankName: "Разный"}, tier(basic), false, "100000", false},
+		{"no tariff set", LookupEntry{BankName: "Разный"}, nil, false, "100000", true},
+		{"one ceiling for all tariffs", LookupEntry{BankName: "Единый"}, nil, false, "1000000", false},
+		{"a friend's tariff is not consulted", LookupEntry{BankName: "Разный", FriendName: "Катя"}, tier(premium), false, "100000", true},
+		{"picked category is exempt", LookupEntry{BankName: "Базовый"}, tier(small), false, "", false},
+		{"rate on all purchases", LookupEntry{BankName: "Базовый"}, tier(small), true, "15000", false},
+		{"tariff without a ceiling", LookupEntry{BankName: "Базовый"}, tier(lifted), true, "", false},
+		{"bank without a ceiling", LookupEntry{BankName: "Другой"}, tier(99), true, "", false},
+	}
+	for _, c := range cases {
+		got := ceilings.For(c.e, c.tier, c.allPurchases)
+		switch {
+		case c.want == "" && got != nil:
+			t.Errorf("%s: ceiling %s, want none", c.name, got.Amount)
+		case c.want != "" && got == nil:
+			t.Errorf("%s: no ceiling, want %s", c.name, c.want)
+		case got != nil && (got.Amount.String() != c.want || got.Ordinary != c.ordinary):
+			t.Errorf("%s: %s, ordinary %v; want %s, %v", c.name, got.Amount, got.Ordinary, c.want, c.ordinary)
+		}
+	}
+}

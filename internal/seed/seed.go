@@ -1697,6 +1697,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
+	if err := seedPurchaseCeilings(ctx, pool); err != nil {
+		return err
+	}
+
 	for _, c := range canonicalCategories {
 		if _, err := pool.Exec(ctx, `
 			insert into canonical_category (slug, title_ru, emoji)

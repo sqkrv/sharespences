@@ -1247,6 +1247,12 @@ type ProgramTier struct {
 	CapPerCategory     *decimal.Decimal
 	MaxCategories      *int32
 	Notes              *string
+	// the largest single purchase counted for cashback, in rubles; null = the terms name none
+	PurchaseCeiling *decimal.Decimal
+	// excess = only the part above it earns nothing; whole = a purchase of this amount or more earns nothing; unstated = the terms name the amount and not the consequence
+	PurchaseCeilingOver *string
+	// all = every rate of the program; all_purchases = only the rate paid on all purchases, not the picked categories
+	PurchaseCeilingScope *string
 }
 
 type ReceiptPosition struct {

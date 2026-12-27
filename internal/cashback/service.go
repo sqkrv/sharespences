@@ -1945,7 +1945,15 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 	if err != nil {
 		return nil, err
 	}
-	return matchPartners(partners, query, onDate), nil
+	entries := matchPartners(partners, query, onDate)
+	setCeiling, err := s.ceilingSetter(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		setCeiling(&entries[i], false)
+	}
+	return entries, nil
 }
 
 func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, onDate time.Time) []LookupEntry {
@@ -2232,5 +2240,51 @@ func (s *Service) boardOf(ctx context.Context, userID uuid.UUID, members []Membe
 			board.Base = append(board.Base, e)
 		}
 	}
+
+	setCeiling, err := s.ceilingSetter(ctx, userID)
+	if err != nil {
+		return board, err
+	}
+	for i := range board.Ranked {
+		setCeiling(&board.Ranked[i], false)
+	}
+	for i := range board.Available {
+		setCeiling(&board.Available[i].Entry, false)
+	}
+	for i := range board.Base {
+		setCeiling(&board.Base[i], true)
+	}
 	return board, nil
+}
+
+// ceilingSetter fills in the ceiling on a single purchase for the viewer's
+// own cards and for shared ones.
+func (s *Service) ceilingSetter(ctx context.Context, userID uuid.UUID) (func(e *LookupEntry, allPurchases bool), error) {
+	rows, err := s.Q.ListPurchaseCeilings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clients, err := s.Q.ListBankClientsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tiers := make([]TierCeiling, len(rows))
+	for i, r := range rows {
+		tiers[i] = TierCeiling{TierID: r.ProgramTierID, BankName: r.BankName}
+		if r.PurchaseCeiling != nil && r.PurchaseCeilingOver != nil && r.PurchaseCeilingScope != nil {
+			tiers[i].Ceiling = &PurchaseCeiling{
+				Amount:           *r.PurchaseCeiling,
+				Over:             CeilingOver(*r.PurchaseCeilingOver),
+				AllPurchasesOnly: *r.PurchaseCeilingScope == "all_purchases",
+			}
+		}
+	}
+	ceilings := NewPurchaseCeilings(tiers)
+	tierOf := make(map[int64]*int64, len(clients))
+	for _, c := range clients {
+		tierOf[c.ID] = c.ProgramTierID
+	}
+	return func(e *LookupEntry, allPurchases bool) {
+		e.Ceiling = ceilings.For(*e, tierOf[e.ClientID], allPurchases)
+	}, nil
 }

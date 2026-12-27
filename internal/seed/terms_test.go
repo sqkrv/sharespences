@@ -139,3 +139,24 @@ func TestCatalogCarriesCurrentPickerRows(t *testing.T) {
 		}
 	}
 }
+
+// A misspelt tier would leave its ceiling unseeded without an error.
+func TestPurchaseCeilingsNameSeededTiers(t *testing.T) {
+	seen := map[[2]string]bool{}
+	for _, c := range purchaseCeilings {
+		tiers := map[string]bool{}
+		for _, tr := range findProgram(t, c.bank).tiers {
+			tiers[tr.name] = true
+		}
+		for _, name := range c.tiers {
+			if !tiers[name] {
+				t.Errorf("%s / %s: no such tier", c.bank, name)
+			}
+			if key := [2]string{c.bank, name}; seen[key] {
+				t.Errorf("%s / %s: listed twice", c.bank, name)
+			} else {
+				seen[key] = true
+			}
+		}
+	}
+}

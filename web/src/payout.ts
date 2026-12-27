@@ -11,13 +11,15 @@ export type Payout = {
   cappedBy?: number;
   // The партнёрка pays only from this amount on, and the purchase is smaller.
   below?: number;
+  // The bank's ceiling on one purchase took part of the value, or all of it.
+  overCeiling?: boolean;
   // No limit is on record. It may still exist: a friend's one is never shown.
   capUnknown: boolean;
 };
 
 type Terms = Pick<
   LookupEntry,
-  "percent" | "offer_cap_value" | "cap_scope" | "cap_per_category" | "cap_value" | "stacked_regular" | "stacked_super" | "min_amount" | "currency_kind"
+  "percent" | "offer_cap_value" | "cap_scope" | "cap_per_category" | "cap_value" | "stacked_regular" | "stacked_super" | "min_amount" | "currency_kind" | "purchase_ceiling" | "purchase_ceiling_over"
 >;
 
 const num = (v?: string | null) => (v ? Number(v) : undefined);
@@ -33,6 +35,18 @@ export function payoutOf(e: Terms, amount: number): Payout {
 
   const min = num(e.min_amount);
   if (min != null && amount < min) return { value: 0, below: min, capUnknown };
+
+  // The ceiling is named only where it decides: when a limit stops the value
+  // at the same place anyway, the limit is the reason.
+  const ceiling = num(e.purchase_ceiling);
+  const whole = e.purchase_ceiling_over === "whole";
+  if (ceiling != null && (whole ? amount >= ceiling : amount > ceiling)) {
+    const unbounded = payoutOf({ ...e, purchase_ceiling: undefined }, amount);
+    // Where the bank does not say what a larger purchase earns, the ceiling's
+    // own cashback is still the most it can be.
+    const bounded = whole ? { value: 0, capUnknown } : payoutOf({ ...e, purchase_ceiling: undefined, min_amount: undefined }, ceiling);
+    return (bounded.value ?? 0) < (unbounded.value ?? 0) ? { ...bounded, overCeiling: true } : unbounded;
+  }
 
   // A category's own limit is the pick's: the барабан on top of it is paid
   // beside that limit and stops only at the bank's.
