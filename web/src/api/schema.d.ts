@@ -2235,6 +2235,8 @@ export interface components {
              * @description records of the last two years behind the codes
              */
             recent_count: number;
+            /** @description host of the chain's site, without a scheme */
+            website?: string;
         };
         ChainEntryDTO: {
             /**

@@ -1020,6 +1020,7 @@ type Chain struct {
 	RecentCount int32
 	LastSeen    *time.Time
 	UpdatedAt   time.Time
+	Websites    []string
 }
 
 type ChainCode struct {

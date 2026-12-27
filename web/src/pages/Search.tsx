@@ -274,7 +274,7 @@ export default function Search() {
             <p className="text-[12.5px] leading-snug font-medium text-tx3">
               База точек уже в приложении, но пока без координат — «Рядом» появится, когда они будут.
             </p>
-            <p className="text-[10.5px] font-medium text-tx4">Пока быстрее всего — начать вводить название.</p>
+            <p className="text-[10.5px] font-medium text-tx4">Пока быстрее всего — ввести название или вставить ссылку на магазин.</p>
           </div>
         </>
       )}

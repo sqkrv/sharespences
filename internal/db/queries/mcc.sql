@@ -190,7 +190,7 @@ from point_of_sale
 where id = any (sqlc.arg(ids)::uuid[]);
 
 -- name: ListChainsByID :many
-select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.recent_count, c.last_seen,
+select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.recent_count, c.last_seen, c.websites,
        (select count(*) from chain_spelling s join point_of_sale p on p.name_key = s.spelling
         where s.chain_id = c.id and p.status = 'approved' and p.mcc_code is not null)::bigint as points,
        coalesce(l.version, '')::text as logo_version,
@@ -198,6 +198,15 @@ select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.r
 from chain c
          left join chain_logo l on l.chain_id = c.id
 where c.id = any (sqlc.arg(ids)::bigint[]);
+
+-- name: FindChainByHost :one
+-- The chain whose site the host is, or lies under; of a site and its
+-- subdomain («yandex.ru», «eda.yandex.ru») the longer one decides.
+select c.id
+from chain c, unnest(c.websites) as site
+where site = sqlc.arg(host)::text or sqlc.arg(host)::text like '%.' || site
+order by length(site) desc
+limit 1;
 
 -- name: ListChainIDsByCode :many
 -- Chains expected to charge under the code, the best evidenced first.

@@ -110,6 +110,7 @@ type ChainDTO struct {
 	RecentCount int32          `json:"recent_count" doc:"records of the last two years behind the codes"`
 	LastSeen    *string        `json:"last_seen,omitempty" doc:"YYYY-MM-DD of the newest record"`
 	Points      int64          `json:"points" doc:"known points of sale of the chain"`
+	Website     string         `json:"website,omitempty" doc:"host of the chain's site, without a scheme"`
 	LogoURL     string         `json:"logo_url,omitempty" doc:"the address changes with the picture, so it may be kept forever"`
 }
 
@@ -121,6 +122,9 @@ func chainDTO(c Chain) ChainDTO {
 	}
 	if c.LogoVersion != "" {
 		d.LogoURL = fmt.Sprintf("/api/v1/mcc/chains/%d/logo?v=%s", c.ID, c.LogoVersion)
+	}
+	if len(c.Websites) > 0 {
+		d.Website = c.Websites[0]
 	}
 	if c.LastSeen != nil {
 		seen := c.LastSeen.Format(time.DateOnly)

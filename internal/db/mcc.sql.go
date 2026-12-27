@@ -59,6 +59,23 @@ func (q *Queries) CreateUserPointOfSale(ctx context.Context, arg CreateUserPoint
 	return i, err
 }
 
+const findChainByHost = `-- name: FindChainByHost :one
+select c.id
+from chain c, unnest(c.websites) as site
+where site = $1::text or $1::text like '%.' || site
+order by length(site) desc
+limit 1
+`
+
+// The chain whose site the host is, or lies under; of a site and its
+// subdomain («yandex.ru», «eda.yandex.ru») the longer one decides.
+func (q *Queries) FindChainByHost(ctx context.Context, host string) (int64, error) {
+	row := q.db.QueryRow(ctx, findChainByHost, host)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const findSimilarPointsOfSale = `-- name: FindSimilarPointsOfSale :many
 select id, name, merchant_title, mcc_code
 from point_of_sale
@@ -405,7 +422,7 @@ func (q *Queries) ListChainPoints(ctx context.Context, arg ListChainPointsParams
 }
 
 const listChainsByID = `-- name: ListChainsByID :many
-select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.recent_count, c.last_seen,
+select c.id, c.name, c.kind, coalesce(c.confidence, '')::text as confidence, c.recent_count, c.last_seen, c.websites,
        (select count(*) from chain_spelling s join point_of_sale p on p.name_key = s.spelling
         where s.chain_id = c.id and p.status = 'approved' and p.mcc_code is not null)::bigint as points,
        coalesce(l.version, '')::text as logo_version,
@@ -422,6 +439,7 @@ type ListChainsByIDRow struct {
 	Confidence  string
 	RecentCount int32
 	LastSeen    *time.Time
+	Websites    []string
 	Points      int64
 	LogoVersion string
 	Spellings   []string
@@ -443,6 +461,7 @@ func (q *Queries) ListChainsByID(ctx context.Context, ids []int64) ([]ListChains
 			&i.Confidence,
 			&i.RecentCount,
 			&i.LastSeen,
+			&i.Websites,
 			&i.Points,
 			&i.LogoVersion,
 			&i.Spellings,

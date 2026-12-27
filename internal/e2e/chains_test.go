@@ -13,10 +13,10 @@ import (
 )
 
 const chainsFixture = `{"schema_version": 1, "chains": [
-	{"name": "Звёздный", "kind": "Продукты", "recent_count": 40, "last_seen": "2026-07-01",
+	{"name": "Звёздный", "kind": "Продукты", "websites": ["zvezda.example", "stars.example"], "recent_count": 40, "last_seen": "2026-07-01",
 	 "spellings": ["Звездный магазин"], "codes": [{"mcc": "5411", "shown_first": true, "recent_count": 38},
 		{"mcc": "5499", "shown_first": false, "recent_count": 2}]},
-	{"name": "Звёздный Дом", "kind": "Дом", "confidence": "few", "recent_count": 2,
+	{"name": "Звёздный Дом", "kind": "Дом", "websites": ["dom.zvezda.example"], "confidence": "few", "recent_count": 2,
 	 "codes": [{"mcc": "5200", "shown_first": true, "place": "offline"}, {"mcc": "5399", "shown_first": true, "place": "online"}]},
 	{"name": "Маркетоза", "kind": "Маркетплейсы", "recent_count": 9, "spellings": ["Маркетоза через Звёздный Пэй"], "logo": "iVBORw0KGgoAAAAA", "codes": [
 		{"mcc": "5300", "shown_first": true, "payment_system": "mir"},
@@ -28,6 +28,7 @@ type chainJSON struct {
 	ID         int64    `json:"id"`
 	Name       string   `json:"name"`
 	Confidence string   `json:"confidence"`
+	Website    string   `json:"website"`
 	Places     []string `json:"places"`
 	Points     int64    `json:"points"`
 	LogoURL    string   `json:"logo_url"`
@@ -132,6 +133,20 @@ func TestChainsE2E(t *testing.T) {
 		if first.Total != 3 || len(first.Items) != 2 || !slices.Equal(second.names(), []string{"Кафе Звёздный путь"}) {
 			t.Fatalf("pages = %v / %v", first.names(), second.names())
 		}
+	})
+
+	t.Run("a link finds the chain by its site", func(t *testing.T) {
+		for q, name := range map[string]string{
+			"https://www.zvezda.example/catalog/1?x=2": "сеть Звёздный",
+			"Смотри: https://stars.example/a":          "сеть Звёздный",
+			"https://dom.zvezda.example/":              "сеть Звёздный Дом",
+			"m.stars.example":                          "сеть Звёздный",
+		} {
+			if got := want(q, "", name).Items[0].Chain.Website; got == "" || got == "stars.example" {
+				t.Fatalf("%q: website = %q, want the first one", q, got)
+			}
+		}
+		want("https://notzvezda.example/", "")
 	})
 
 	t.Run("a pending point is its author's own row", func(t *testing.T) {
@@ -293,6 +308,8 @@ func TestChainsE2E(t *testing.T) {
 			"unknown system":   strings.Replace(chainsFixture, `"visa"`, `"viza"`, 1),
 			"no expected code": strings.Replace(chainsFixture, `"5411", "shown_first": true`, `"5411", "shown_first": false`, 1),
 			"an SVG logo":      strings.Replace(chainsFixture, `"iVBORw0KGgoAAAAA"`, `"PHN2Zz48L3N2Zz4="`, 1),
+			"a shared website": strings.Replace(chainsFixture, `"dom.zvezda.example"`, `"zvezda.example"`, 1),
+			"a website's link": strings.Replace(chainsFixture, `"dom.zvezda.example"`, `"https://dom.zvezda.example"`, 1),
 			"no chains":        `{"schema_version": 1, "chains": []}`,
 		} {
 			if err := importChains(broken); err == nil {

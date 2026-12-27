@@ -62,6 +62,12 @@ type ShopResult struct {
 
 // SearchShops is SearchMerchants with one row per known chain.
 func (s *Service) SearchShops(ctx context.Context, userID uuid.UUID, query, posType string, limit, offset int32) ([]ShopResult, int64, error) {
+	if host := LinkHost(query); host != "" {
+		if found, total, err := s.shopByHost(ctx, host); err != nil || total > 0 {
+			return found, total, err
+		}
+		query = host // the points may still carry the address as their name
+	}
 	patterns := SearchPatterns(query)
 	if len(patterns) == 0 {
 		return nil, 0, nil
@@ -106,6 +112,22 @@ func (s *Service) SearchShops(ctx context.Context, userID uuid.UUID, query, posT
 		out = append(out, r)
 	}
 	return out, found[0].TotalRows, nil
+}
+
+// shopByHost answers with the one chain whose site the host is, if any.
+func (s *Service) shopByHost(ctx context.Context, host string) ([]ShopResult, int64, error) {
+	id, err := s.Q.FindChainByHost(ctx, host)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	chain, err := s.Chain(ctx, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	return []ShopResult{{Chain: &chain}}, 1, nil
 }
 
 // Chains returns the chains with these ids and their codes; an unknown id is
@@ -206,6 +228,7 @@ type chainsFile struct {
 		Name        string           `json:"name"`
 		Kind        string           `json:"kind"`
 		Confidence  *string          `json:"confidence"`
+		Websites    []string         `json:"websites"` // hosts without www, the one to show first
 		RecentCount int32            `json:"recent_count"`
 		LastSeen    *string          `json:"last_seen"` // YYYY-MM-DD
 		Spellings   []string         `json:"spellings"` // the name itself is always one
@@ -268,11 +291,21 @@ func ImportChains(ctx context.Context, pool *pgxpool.Pool, data []byte, logf fun
 	if _, err := tx.Exec(ctx, `delete from chain_logo`); err != nil {
 		return fmt.Errorf("import chains: %w", err)
 	}
+	siteOf := map[string]string{}
 	for _, c := range f.Chains {
 		if !slices.ContainsFunc(c.Codes, func(code chainsFileCode) bool {
 			return code.ShownFirst
 		}) {
 			return fmt.Errorf("import chains: %q has no code to show first", c.Name)
+		}
+		for _, site := range c.Websites {
+			if LinkHost(site) != site {
+				return fmt.Errorf("import chains: %q: website %q, want a bare host like «example.ru»", c.Name, site)
+			}
+			if other, ok := siteOf[site]; ok {
+				return fmt.Errorf("import chains: website %q belongs to both %q and %q", site, other, c.Name)
+			}
+			siteOf[site] = c.Name
 		}
 		var lastSeen *time.Time
 		if c.LastSeen != nil {
@@ -284,12 +317,13 @@ func ImportChains(ctx context.Context, pool *pgxpool.Pool, data []byte, logf fun
 		}
 		var id int64
 		if err := tx.QueryRow(ctx, `
-			insert into chain (name, kind, confidence, recent_count, last_seen)
-			values ($1, $2, $3, $4, $5)
+			insert into chain (name, kind, confidence, recent_count, last_seen, websites)
+			values ($1, $2, $3, $4, $5, coalesce($6::text[], '{}'))
 			on conflict (name) do update set
 				kind = excluded.kind, confidence = excluded.confidence,
-				recent_count = excluded.recent_count, last_seen = excluded.last_seen, updated_at = now()
-			returning id`, c.Name, c.Kind, c.Confidence, c.RecentCount, lastSeen).Scan(&id); err != nil {
+				recent_count = excluded.recent_count, last_seen = excluded.last_seen,
+				websites = excluded.websites, updated_at = now()
+			returning id`, c.Name, c.Kind, c.Confidence, c.RecentCount, lastSeen, c.Websites).Scan(&id); err != nil {
 			return fmt.Errorf("import chains: %q: %w", c.Name, err)
 		}
 		// Two chains claiming one spelling fail on the primary key: which of

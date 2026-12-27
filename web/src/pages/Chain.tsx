@@ -97,6 +97,14 @@ function ChainCodes({ codes }: { codes: ChainCode[] }) {
 function AboutChain({ chain }: { chain: Schemas["ChainDTO"] }) {
   const confidence = chain.confidence && CHAIN_CONFIDENCE[chain.confidence];
   const rows: [string, ReactNode][] = [];
+  if (chain.website) {
+    rows.push([
+      "сайт",
+      <a key="site" href={`https://${chain.website}`} target="_blank" rel="noreferrer" className="text-accl underline decoration-accl/40">
+        {chain.website}
+      </a>,
+    ]);
+  }
   rows.push(["записей", chain.recent_count > 0 ? `${chain.recent_count} за два года` : "нет за два года"]);
   // Only where the records are scarce does their age say anything.
   if (chain.confidence === "few" && chain.last_seen) rows.push(["последняя", monthYear(chain.last_seen)]);
