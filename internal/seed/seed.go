@@ -1485,8 +1485,9 @@ var bankCategories = []bankCategory{
 	{bank: "МТС Деньги", title: "Оплата по QR за рубежом в Мой МТС", emoji: "🌍"},
 
 	// Яндекс Про — «Все покупки» stands permanently alongside the six chosen
-	// categories. The menu changes monthly and no document lists it whole, so a
-	// row may be missing here.
+	// categories. The menu changes monthly and comes from the list in the card's
+	// rules (Приложение № 1). The app words some rows differently: the rows down
+	// to «Книги» are titled as in the app, the rest as in the rules.
 	{bank: "Яндекс Про", title: "Все покупки", slug: "all-purchases"},
 	{bank: "Яндекс Про", title: "Кафе и рестораны", slug: "restaurants"},
 	{bank: "Яндекс Про", title: "Товары для дома", slug: "home-repair"},
@@ -1499,6 +1500,28 @@ var bankCategories = []bankCategory{
 	{bank: "Яндекс Про", title: "Образование", slug: "education"},
 	{bank: "Яндекс Про", title: "Кино", slug: "cinema"},
 	{bank: "Яндекс Про", title: "Книги", slug: "books"},
+	{bank: "Яндекс Про", title: "Развлечения", slug: "entertainment"},
+	{bank: "Яндекс Про", title: "Городской транспорт", slug: "transport"},
+	{bank: "Яндекс Про", title: "Цветы", slug: "flowers"},
+	{bank: "Яндекс Про", title: "Красота", slug: "beauty"},
+	{bank: "Яндекс Про", title: "Спорт и фитнес", slug: "active-leisure"},
+	{bank: "Яндекс Про", title: "Супермаркеты", slug: "supermarkets"},
+	{bank: "Яндекс Про", title: "Автоуслуги", slug: "auto-services"},
+	{bank: "Яндекс Про", title: "Питомцы", slug: "pets"},
+	{bank: "Яндекс Про", title: "Платные дороги и парковки", slug: "toll-roads"},
+	{bank: "Яндекс Про", title: "Аренда авто", slug: "car-rental"},
+	{bank: "Яндекс Про", title: "Водный транспорт", emoji: "🚢"},
+	{bank: "Яндекс Про", title: "Игрушки и хобби", slug: "hobby"},
+	{bank: "Яндекс Про", title: "Канцтовары", emoji: "✏️"},
+	{bank: "Яндекс Про", title: "Отели", slug: "hotels"},
+	{bank: "Яндекс Про", title: "Транспортные средства", slug: "car-purchase"},
+	{bank: "Яндекс Про", title: "Страхование", slug: "insurance"},
+	{bank: "Яндекс Про", title: "Такси", slug: "taxi"},
+	{bank: "Яндекс Про", title: "Заправки", slug: "gas-stations"},
+	{bank: "Яндекс Про", title: "Турагентства", slug: "travel-agencies"},
+	{bank: "Яндекс Про", title: "Уборка и химчистка", slug: "household-services"},
+	{bank: "Яндекс Про", title: "Фото", slug: "photo-video"},
+	{bank: "Яндекс Про", title: "Цифровые товары", slug: "digital-goods"},
 
 	// Газпромбанк — the bank's own MCC appendix («Категории покупок и MCC», in
 	// force 17.12.2026). The picker shows 5–10 of these per client, six of them
