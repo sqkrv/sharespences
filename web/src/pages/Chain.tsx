@@ -8,7 +8,7 @@ import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
 import { PointRow } from "../components/Shops";
 import { pushRecent } from "../recent";
-import { Leaderboard, PayHeading } from "./Pos";
+import { Leaderboard, OtherWays, PayHeading } from "./Pos";
 
 // CB-15 «Сеть» — where a chain's search row leads. Same order as CB-11: what
 // to pay with first, then the codes, then what is known about the shop. A
@@ -154,11 +154,11 @@ function ChainPoints({ chain, withFriends }: { chain: Schemas["ChainDTO"]; withF
   const total = points.data?.pages[0]?.total ?? 0;
   const codes = [...new Set(rows.map((m) => m.mcc))].sort();
   const cards = useQuery({
-    queryKey: ["shop-cards", [], codes, withFriends],
+    queryKey: ["shop-cards", [], codes, withFriends, chain.id],
     enabled: codes.length > 0,
     placeholderData: keepPreviousData,
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { code: codes.map(Number), friends: withFriends } } })),
+      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { code: codes.map(Number), in_chain: chain.id, friends: withFriends } } })),
   });
   const cardOf = new Map((cards.data?.codes ?? []).map((x) => [x.code, x.card]));
   return (
@@ -252,6 +252,7 @@ export default function Chain() {
             {board.data && (
               <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
                 <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
+                <OtherWays title="Только для части покупок" cards={board.data.limited} sid="CB-15.g" />
                 <p className="mx-0.5 text-[11.5px] leading-snug font-medium text-tx3" data-sid="CB-15.f">
                   Данные могут быть неточными: магазин может сменить код, а банк — посчитать кешбэк по-своему.
                 </p>

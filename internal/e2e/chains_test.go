@@ -15,7 +15,10 @@ import (
 const chainsFixture = `{"schema_version": 1, "chains": [
 	{"name": "Звёздный", "kind": "Продукты", "websites": ["zvezda.example", "stars.example"], "recent_count": 40, "last_seen": "2026-07-01",
 	 "spellings": ["Звездный магазин"], "codes": [{"mcc": "5411", "shown_first": true, "recent_count": 38},
-		{"mcc": "5499", "shown_first": false, "recent_count": 2}]},
+		{"mcc": "5499", "shown_first": false, "recent_count": 2}],
+	 "bank_rows": [{"bank": "ВТБ", "title": "Почта России", "note": "в отделениях"},
+		{"bank": "ВТБ", "title": "Магнит в ВТБ Онлайн", "limited": true, "note": "доставка"},
+		{"bank": "ВТБ", "title": "Строки нет в каталоге"}]},
 	{"name": "Звёздный Дом", "kind": "Дом", "websites": ["dom.zvezda.example"], "confidence": "few", "recent_count": 2,
 	 "codes": [{"mcc": "5200", "shown_first": true, "place": "offline"}, {"mcc": "5399", "shown_first": true, "place": "online"}]},
 	{"name": "Маркетоза", "kind": "Маркетплейсы", "recent_count": 9, "spellings": ["Маркетоза через Звёздный Пэй"], "logo": "iVBORw0KGgoAAAAA", "codes": [
@@ -344,6 +347,78 @@ func TestChainsE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("a bank's own row for the shop", func(t *testing.T) {
+		w := newWallet(t, base, "ownrow")
+		period := w.month("ВТБ")
+		w.offer(period, "ВТБ", "Почта России", "12", "regular", true)
+		w.offer(period, "ВТБ", "Магнит в ВТБ Онлайн", "20", "regular", true)
+		w.offer(period, "ВТБ", "ВТБ Путешествия", "7", "regular", true)
+		type card struct {
+			State string `json:"state"`
+			Entry struct {
+				RawTitle  string `json:"raw_title"`
+				Condition string `json:"condition"`
+			} `json:"entry"`
+		}
+		type board struct {
+			Ranked []struct {
+				RawTitle  string `json:"raw_title"`
+				Condition string `json:"condition"`
+			} `json:"ranked"`
+			Available []struct{} `json:"available"`
+			Limited   []card     `json:"limited"`
+		}
+		id := search(w.client, "звездный", "").Items[0].Chain.ID
+		for path, own := range map[string]bool{
+			fmt.Sprintf("chain-board?chain=%d", id):                          true,
+			"mcc-board?code=5411&point=9e0e3ba5-0000-4000-8000-000000000001": true,
+			"mcc-board?code=5411":                                            false, // the code alone is any shop's
+			"mcc-board?code=5812&point=9e0e3ba5-0000-4000-8000-000000000005": false, // another shop
+		} {
+			var b board
+			w.must("GET", "/api/v1/cashback/"+path+"&date=2026-07-15", nil, &b, http.StatusOK)
+			got, want := fmt.Sprintf("%v %v %v", b.Ranked, b.Available, b.Limited), "[] [] []"
+			if own {
+				want = "[{Почта России в отделениях}] [] [{selected {Магнит в ВТБ Онлайн доставка}}]"
+			}
+			if got != want {
+				t.Errorf("%s: %s, want %s", path, got, want)
+			}
+		}
+		var cards struct {
+			Chains []struct {
+				Cards []card `json:"cards"`
+			} `json:"chains"`
+			Codes []struct {
+				Card card `json:"card"`
+			} `json:"codes"`
+		}
+		w.must("GET", fmt.Sprintf("/api/v1/cashback/shop-cards?chain=%d&code=5411&in_chain=%d&date=2026-07-15", id, id), nil, &cards, http.StatusOK)
+		if len(cards.Chains) != 1 || cards.Chains[0].Cards[0].Entry.RawTitle != "Почта России" ||
+			len(cards.Codes) != 1 || cards.Codes[0].Card.Entry.RawTitle != "Почта России" {
+			t.Errorf("shop cards = %+v, want the shop's own row for the chain and its точка", cards)
+		}
+		// A service of the bank stands beside the category's answer.
+		var lookup struct {
+			Ranked   []struct{} `json:"ranked"`
+			Services []card     `json:"services"`
+		}
+		w.must("GET", "/api/v1/cashback/lookup?category=travel&date=2026-07-15", nil, &lookup, http.StatusOK)
+		if len(lookup.Ranked) != 0 || len(lookup.Services) != 1 || lookup.Services[0].Entry.RawTitle != "ВТБ Путешествия" {
+			t.Errorf("travel = %+v, want the service apart from the ranking", lookup)
+		}
+		// The code it holds is every agency's, so at a shop it is no answer.
+		if _, err := pool.Exec(ctx, `insert into bank_category_mcc (bank_category_id, mcc_code)
+			select id, 4722 from bank_category where title = 'ВТБ Путешествия' and created_by is null`); err != nil {
+			t.Fatal(err)
+		}
+		var agency board
+		w.must("GET", "/api/v1/cashback/mcc-board?code=4722&date=2026-07-15", nil, &agency, http.StatusOK)
+		if len(agency.Ranked) != 0 {
+			t.Errorf("4722 = %+v, want no service in the ranking", agency.Ranked)
+		}
+	})
+
 	t.Run("import", func(t *testing.T) {
 		id := search(w.client, "звездный", "").Items[0].Chain.ID
 		for name, broken := range map[string]string{
@@ -355,6 +430,7 @@ func TestChainsE2E(t *testing.T) {
 			"an SVG logo":      strings.Replace(chainsFixture, `"iVBORw0KGgoAAAAA"`, `"PHN2Zz48L3N2Zz4="`, 1),
 			"a shared website": strings.Replace(chainsFixture, `"dom.zvezda.example"`, `"zvezda.example"`, 1),
 			"a website's link": strings.Replace(chainsFixture, `"dom.zvezda.example"`, `"https://dom.zvezda.example"`, 1),
+			"no limit named":   strings.Replace(chainsFixture, `"limited": true, "note": "доставка"`, `"limited": true`, 1),
 			"no chains":        `{"schema_version": 1, "chains": []}`,
 		} {
 			if err := importChains(broken); err == nil {

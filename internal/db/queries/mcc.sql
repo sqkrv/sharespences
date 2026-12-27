@@ -199,6 +199,12 @@ from chain c
          left join chain_logo l on l.chain_id = c.id
 where c.id = any (sqlc.arg(ids)::bigint[]);
 
+-- name: ListChainBankRows :many
+-- The rows banks have for a chain by name.
+select chain_id, bank_category_id, limited, coalesce(note, '')::text as note
+from chain_bank_category
+where chain_id = any (sqlc.arg(ids)::bigint[]);
+
 -- name: FindChainByHost :one
 -- The chain whose site the host is, or lies under; of a site and its
 -- subdomain («yandex.ru», «eda.yandex.ru») the longer one decides.

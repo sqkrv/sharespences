@@ -388,6 +388,8 @@ type LookupEntry struct {
 	HolderLabel    string // держатель («Мама»); empty = the owner
 	BankName       string
 	RawTitle       string // the bank's own menu title — names the mechanic on marked super/special rows («Пятница»)
+	BankCategoryID int64  // the catalog row behind it; 0 on a партнёрка
+	Condition      string // which purchases it pays for in the shop asked about; empty = all
 	Emoji          string // the row's icon: catalog row's, else canonical's; "" when neither
 	Percent        *decimal.Decimal
 	CurrencyKind   CurrencyKind

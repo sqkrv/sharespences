@@ -265,6 +265,45 @@ func (q *Queries) ListCategoriesWithCodes(ctx context.Context) ([]int64, error) 
 	return items, nil
 }
 
+const listChainBankRows = `-- name: ListChainBankRows :many
+select chain_id, bank_category_id, limited, coalesce(note, '')::text as note
+from chain_bank_category
+where chain_id = any ($1::bigint[])
+`
+
+type ListChainBankRowsRow struct {
+	ChainID        int64
+	BankCategoryID int64
+	Limited        bool
+	Note           string
+}
+
+// The rows banks have for a chain by name.
+func (q *Queries) ListChainBankRows(ctx context.Context, ids []int64) ([]ListChainBankRowsRow, error) {
+	rows, err := q.db.Query(ctx, listChainBankRows, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainBankRowsRow
+	for rows.Next() {
+		var i ListChainBankRowsRow
+		if err := rows.Scan(
+			&i.ChainID,
+			&i.BankCategoryID,
+			&i.Limited,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChainCodes = `-- name: ListChainCodes :many
 select cc.chain_id, cc.mcc_code, m.name as mcc_name, cc.shown_first,
        coalesce(cc.place, '')::text as place,

@@ -193,6 +193,9 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 					c.Codes = append(c.Codes, chainCode)
 				}
 			}
+			for _, r := range chain.BankRows {
+				c.BankRows = append(c.BankRows, cashback.BankRow{BankCategoryID: r.BankCategoryID, Limited: r.Limited, Note: r.Note})
+			}
 			out[id] = c
 		}
 		return out, nil

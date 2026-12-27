@@ -37,6 +37,7 @@ import { pushRecent } from "../recent";
 // codes, and the card could get another one.
 type BoardEntry = LookupEntry & { codes?: string[] | null };
 type BoardAvailable = Schemas["AvailableEntryDTO"] & { codes?: string[] | null };
+type ShopCard = Schemas["ShopCardDTO"];
 type MccBoard = {
   ranked?: BoardEntry[] | null;
   available?: BoardAvailable[] | null;
@@ -336,6 +337,45 @@ export function PayHeading({ ranked, children }: { ranked?: boolean; children?: 
   );
 }
 
+// Rows that are no answer to «чем платить» as such: they pay for a part of the
+// purchases, or through a service of the bank, and the row says which. Below
+// the answer and out of its order.
+export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | null; sid: string }) {
+  const { openClient, sheet } = useOpenEntry();
+  if (!cards?.length) return null;
+  return (
+    <div className="space-y-1.5" data-sid={sid}>
+      {sheet}
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">{title}</p>
+      <div className="divide-y divide-brd overflow-hidden rounded-2xl border border-brd bg-srf/60">
+        {cards.map(({ state, entry: e }, i) => {
+          const picked = state === "selected";
+          return (
+            <button key={i} type="button" onClick={() => openClient(e.bank_client_id)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left">
+              <BankBadge name={e.bank_name} size={22} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] leading-snug font-bold">
+                  {e.emoji && `${e.emoji} `}
+                  {e.raw_title}
+                </span>
+                <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+                  <span className={`h-1.5 w-1.5 flex-none rounded-full ${picked ? "bg-mint" : "border-[1.5px] border-tx4"}`} />
+                  <span className={picked ? "font-bold text-mint" : "font-semibold text-tx3"}>{picked ? "выбрана" : "можно выбрать"}</span>
+                  <HolderChip label={e.holder_label} />
+                  {e.condition && <Chip>{e.condition}</Chip>}
+                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+                </span>
+              </span>
+              <Pct percent={e.percent} currency={e.currency_kind} unpicked={!picked} className="text-[15px]" />
+              {CHEVRON}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // The «Чем платить — по убыванию» leaderboard (12a): selected rows, the
 // name-matched партнёрки and the still-pickable «свободный слот» rows in one
 // list, nominal percent descending. The winner is the top row — bank-color
@@ -448,6 +488,7 @@ export function Leaderboard({
                     <span className="font-semibold text-tx3">можно выбрать</span>
                     {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
+                    {a.condition && <Chip>{a.condition}</Chip>}
                     <CodesChip codes={a.codes} />
                   </p>
                 </div>
@@ -480,6 +521,7 @@ export function Leaderboard({
                   </span>
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
                   {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
+                  {e.condition && <Chip>{e.condition}</Chip>}
                   {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
                   <CodesChip codes={e.codes} />
                 </p>
@@ -651,6 +693,8 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
           )}
         </p>
       )}
+
+      <OtherWays title="Только для части покупок" cards={board.data?.limited} sid="CB-11.k" />
 
       <AboutPoint mcc={mcc} point={point.data} />
     </>
@@ -863,6 +907,8 @@ function CategoryScreen({ slug }: { slug: string }) {
               </button>
             ))}
           </div>
+
+          <OtherWays title={best || others.length + available.length > 0 ? "Или через…" : "Только через…"} cards={lookup.data.services} sid="CB-11.k" />
 
           <BlockedRows rows={blocked} friendRows={friendAvailable} />
 

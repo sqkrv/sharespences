@@ -1868,6 +1868,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
+	if err := seedBankServices(ctx, pool); err != nil {
+		return err
+	}
+
 	// Brand colors are knowledge-derived reference data — refresh
 	// unconditionally.
 	for name, hex := range bankColors {

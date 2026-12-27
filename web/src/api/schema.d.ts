@@ -1535,6 +1535,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -1822,6 +1824,8 @@ export interface components {
             partner?: components["schemas"]["PartnerOfferDTO"][] | null;
             /** @description regular + super + special, marked by kind (invariant 6 amendment 2026-07-27) */
             ranked: components["schemas"]["LookupEntryDTO"][] | null;
+            /** @description rows of the banks' own services («Альфа-Тревел»): they pay here only when the purchase goes through the service */
+            services?: components["schemas"]["ShopCardDTO"][] | null;
         };
         "Cashback-mcc-boardResponse": {
             /**
@@ -1840,6 +1844,8 @@ export interface components {
             by?: components["schemas"]["PointBasisDTO"];
             /** @description a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them */
             friend_available?: components["schemas"]["AvailableEntryDTO"][] | null;
+            /** @description for a точка of a chain: the banks' rows that pay for some of its purchases only */
+            limited?: components["schemas"]["ShopCardDTO"][] | null;
             /** @description selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends' */
             ranked?: components["schemas"]["LookupEntryDTO"][] | null;
         };
@@ -2132,6 +2138,8 @@ export interface components {
             client_label: string;
             /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2176,6 +2184,8 @@ export interface components {
             base?: components["schemas"]["ChainEntryDTO"][] | null;
             blocked?: components["schemas"]["ChainAvailableDTO"][] | null;
             friend_available?: components["schemas"]["ChainAvailableDTO"][] | null;
+            /** @description the banks' rows that pay for some of the shop's purchases only; each names them in condition */
+            limited?: components["schemas"]["ShopCardDTO"][] | null;
             ranked?: components["schemas"]["ChainEntryDTO"][] | null;
         };
         ChainCardsDTO: {
@@ -2253,6 +2263,8 @@ export interface components {
             client_label: string;
             /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2545,6 +2557,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2830,6 +2844,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -5298,6 +5314,8 @@ export interface operations {
             query?: {
                 chain?: number[] | null;
                 code?: number[] | null;
+                /** @description the chain whose shops the codes are asked for */
+                in_chain?: number;
                 /** @description let friends' cards answer too */
                 friends?: boolean;
                 /** @description YYYY-MM-DD; defaults to today */

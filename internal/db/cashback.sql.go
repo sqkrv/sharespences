@@ -955,6 +955,33 @@ func (q *Queries) ListBankCategories(ctx context.Context, arg ListBankCategories
 	return items, nil
 }
 
+const listBankServices = `-- name: ListBankServices :many
+select bank_category_id
+from bank_service
+where canonical_category_id = $1
+`
+
+// The catalog rows that pay in this category through a bank's service only.
+func (q *Queries) ListBankServices(ctx context.Context, canonicalCategoryID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listBankServices, canonicalCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var bank_category_id int64
+		if err := rows.Scan(&bank_category_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bank_category_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCanonicalCategories = `-- name: ListCanonicalCategories :many
 select id, slug, title_ru, emoji
 from canonical_category
@@ -1511,6 +1538,32 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceBankCategories = `-- name: ListServiceBankCategories :many
+select distinct bank_category_id
+from bank_service
+`
+
+// Every catalog row that is a bank's service.
+func (q *Queries) ListServiceBankCategories(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listServiceBankCategories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var bank_category_id int64
+		if err := rows.Scan(&bank_category_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bank_category_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

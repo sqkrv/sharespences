@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,7 +24,8 @@ var ErrChainNotFound = errors.New("сеть не найдена")
 // Chain is one shop brand with its codes, the ones to expect first.
 type Chain struct {
 	db.ListChainsByIDRow
-	Codes []db.ListChainCodesRow
+	Codes    []db.ListChainCodesRow
+	BankRows []db.ListChainBankRowsRow
 }
 
 // Places lists where the codes differ by place, for the switch a client
@@ -153,6 +155,15 @@ func (s *Service) Chains(ctx context.Context, ids []int64) (map[int64]*Chain, er
 			chain.Codes = append(chain.Codes, c)
 		}
 	}
+	bankRows, err := s.Q.ListChainBankRows(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range bankRows {
+		if chain := out[r.ChainID]; chain != nil {
+			chain.BankRows = append(chain.BankRows, r)
+		}
+	}
 	return out, nil
 }
 
@@ -234,7 +245,16 @@ type chainsFile struct {
 		Spellings   []string         `json:"spellings"` // the name itself is always one
 		Logo        []byte           `json:"logo"`      // base64; a square PNG, JPEG or WebP
 		Codes       []chainsFileCode `json:"codes"`
+		BankRows    []chainsFileRow  `json:"bank_rows"`
 	} `json:"chains"`
+}
+
+// chainsFileRow is a shared catalog row a bank has for the chain by name.
+type chainsFileRow struct {
+	Bank    string  `json:"bank"`
+	Title   string  `json:"title"`
+	Limited bool    `json:"limited"`
+	Note    *string `json:"note"`
 }
 
 type chainsFileCode struct {
@@ -291,6 +311,10 @@ func ImportChains(ctx context.Context, pool *pgxpool.Pool, data []byte, logf fun
 	if _, err := tx.Exec(ctx, `delete from chain_logo`); err != nil {
 		return fmt.Errorf("import chains: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `delete from chain_bank_category`); err != nil {
+		return fmt.Errorf("import chains: %w", err)
+	}
+	var unknownRows []string
 	siteOf := map[string]string{}
 	for _, c := range f.Chains {
 		if !slices.ContainsFunc(c.Codes, func(code chainsFileCode) bool {
@@ -354,12 +378,31 @@ func ImportChains(ctx context.Context, pool *pgxpool.Pool, data []byte, logf fun
 				return fmt.Errorf("import chains: %q, code %s: %w", c.Name, code.MCC, err)
 			}
 		}
+		for _, row := range c.BankRows {
+			tag, err := tx.Exec(ctx, `
+				insert into chain_bank_category (chain_id, bank_category_id, limited, note)
+				select $1, bc.id, $4, $5
+				from bank_category bc join bank b on b.id = bc.bank_id
+				where b.name = $2 and bc.title = $3 and bc.created_by is null`,
+				id, row.Bank, row.Title, row.Limited, row.Note)
+			if err != nil {
+				return fmt.Errorf("import chains: %q, %s «%s»: %w", c.Name, row.Bank, row.Title, err)
+			}
+			// The file can be newer than the catalog; a row it does not have
+			// yet costs that one link and not the import.
+			if tag.RowsAffected() == 0 {
+				unknownRows = append(unknownRows, row.Bank+" «"+row.Title+"»")
+			}
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("import chains: commit: %w", err)
 	}
 	if logf != nil {
 		logf("chains: %d in the file, %d deleted", len(f.Chains), gone.RowsAffected())
+		if len(unknownRows) > 0 {
+			logf("chains: no such rows in the banks' catalogs, left out: %s", strings.Join(unknownRows, ", "))
+		}
 	}
 	return nil
 }
