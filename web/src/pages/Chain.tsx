@@ -244,6 +244,9 @@ export default function Chain() {
             {board.data && (
               <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
                 <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
+                <p className="mx-0.5 text-[11.5px] leading-snug font-medium text-tx3" data-sid="CB-15.f">
+                  Данные могут быть неточными: магазин может сменить код, а банк — посчитать кешбэк по-своему.
+                </p>
               </div>
             )}
           </div>
