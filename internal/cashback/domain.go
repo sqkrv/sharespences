@@ -8,6 +8,7 @@ package cashback
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -387,6 +388,7 @@ type LookupEntry struct {
 	ClientLabel    string
 	HolderLabel    string // держатель («Мама»); empty = the owner
 	BankName       string
+	BankCategoryID int64  // the catalog row behind it; 0 on a партнёрка
 	RawTitle       string // the bank's own menu title — names the mechanic on marked super/special rows («Пятница»)
 	Emoji          string // the row's icon: catalog row's, else canonical's; "" when neither
 	Percent        *decimal.Decimal
@@ -422,6 +424,10 @@ type LookupEntry struct {
 	MinAmount       *decimal.Decimal // the smallest purchase the партнёрка pays for
 	// Ceiling is the largest single purchase the bank counts; nil = none known.
 	Ceiling *PurchaseCeiling
+	// Step: the bank counts only full steps of this many rubles; 0 = the exact
+	// amount. Rounding is how the cashback itself becomes whole.
+	Step     int32
+	Rounding RewardRounding
 }
 
 // CeilingOver says what a purchase above the ceiling earns (00048).
@@ -491,6 +497,41 @@ func (p PurchaseCeilings) For(e LookupEntry, tierID *int64, allPurchases bool) *
 		return nil
 	}
 	return c
+}
+
+// RewardRounding says how the cashback of one purchase becomes a whole number
+// (00052); "" = the terms do not say, or it stays exact.
+type RewardRounding string
+
+const (
+	RewardDown    RewardRounding = "down"
+	RewardNearest RewardRounding = "nearest"
+)
+
+// BankRounding is how one bank rounds a purchase, with what is exempt from its
+// step.
+type BankRounding struct {
+	Step            int32 // 0 = the exact amount counts
+	Reward          RewardRounding
+	ExactTiers      []int64
+	ExactCategories []int64 // while the category itself pays
+	ExactCodesOf    []int64 // to the codes of these, whichever rate pays
+}
+
+// For answers for one entry. tierID is the holder's tariff, nil when not set;
+// a friend's is never consulted. matched are the bank categories that hold the
+// looked-up code. A партнёрка has terms of its own and is left exact.
+func (r BankRounding) For(e LookupEntry, tierID *int64, matched map[int64]bool) (int32, RewardRounding) {
+	if e.Kind == OfferPartner {
+		return 0, ""
+	}
+	exact := slices.Contains(r.ExactCategories, e.BankCategoryID) ||
+		slices.ContainsFunc(r.ExactCodesOf, func(id int64) bool { return matched[id] }) ||
+		(e.FriendName == "" && tierID != nil && slices.Contains(r.ExactTiers, *tierID))
+	if exact {
+		return 0, r.Reward
+	}
+	return r.Step, r.Reward
 }
 
 // MidPeriodAddPolicy mirrors cashback_program.mid_period_add (2026-07-16):

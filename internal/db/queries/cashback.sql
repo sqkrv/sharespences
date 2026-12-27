@@ -37,6 +37,29 @@ where exists (select 1
                 and x.purchase_ceiling is not null)
 order by pt.id;
 
+-- How each bank rounds one purchase, with what is exempt from its step.
+-- name: ListPurchaseRounding :many
+select b.name as bank_name,
+       cp.purchase_step,
+       cp.reward_rounding,
+       array(select pt.id
+             from program_tier pt
+             where pt.program_id = cp.id
+               and pt.exact_amount)::bigint[]              as exact_tiers,
+       array(select bc.id
+             from bank_category bc
+             where bc.bank_id = cp.bank_id
+               and bc.exact_amount is not null)::bigint[]  as exact_categories,
+       array(select bc.id
+             from bank_category bc
+             where bc.bank_id = cp.bank_id
+               and bc.exact_amount = 'codes')::bigint[]    as exact_codes_of
+from cashback_program cp
+         join bank b on b.id = cp.bank_id
+where cp.purchase_step is not null
+   or cp.reward_rounding is not null
+order by cp.id;
+
 -- name: GetTier :one
 select *
 from program_tier

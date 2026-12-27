@@ -132,7 +132,7 @@ const createBankCategory = `-- name: CreateBankCategory :one
 insert into bank_category (bank_id, title, canonical_category_id, kind, emoji, is_custom, created_by)
 values ($1, $2, $3, $4,
         $5, true, $6::uuid)
-returning id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by
+returning id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by, exact_amount
 `
 
 type CreateBankCategoryParams struct {
@@ -164,6 +164,7 @@ func (q *Queries) CreateBankCategory(ctx context.Context, arg CreateBankCategory
 		&i.IsCustom,
 		&i.Active,
 		&i.CreatedBy,
+		&i.ExactAmount,
 	)
 	return i, err
 }
@@ -532,7 +533,7 @@ func (q *Queries) EndPartnerOfferForUser(ctx context.Context, arg EndPartnerOffe
 }
 
 const getBankCategory = `-- name: GetBankCategory :one
-select id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by
+select id, bank_id, title, canonical_category_id, kind, emoji, is_custom, active, created_by, exact_amount
 from bank_category
 where id = $1
   and (created_by is null or created_by = $2::uuid)
@@ -556,6 +557,7 @@ func (q *Queries) GetBankCategory(ctx context.Context, arg GetBankCategoryParams
 		&i.IsCustom,
 		&i.Active,
 		&i.CreatedBy,
+		&i.ExactAmount,
 	)
 	return i, err
 }
@@ -765,7 +767,7 @@ func (q *Queries) GetPartnerOfferForUser(ctx context.Context, arg GetPartnerOffe
 }
 
 const getProgram = `-- name: GetProgram :one
-select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation
+select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, purchase_step, reward_rounding
 from cashback_program
 where id = $1
 `
@@ -785,12 +787,14 @@ func (q *Queries) GetProgram(ctx context.Context, id int64) (CashbackProgram, er
 		&i.Notes,
 		&i.MidPeriodAdd,
 		&i.Activation,
+		&i.PurchaseStep,
+		&i.RewardRounding,
 	)
 	return i, err
 }
 
 const getTier = `-- name: GetTier :one
-select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope
+select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope, exact_amount
 from program_tier
 where id = $1
 `
@@ -811,6 +815,7 @@ func (q *Queries) GetTier(ctx context.Context, id int64) (ProgramTier, error) {
 		&i.PurchaseCeiling,
 		&i.PurchaseCeilingOver,
 		&i.PurchaseCeilingScope,
+		&i.ExactAmount,
 	)
 	return i, err
 }
@@ -890,7 +895,7 @@ func (q *Queries) ListAliasesForBank(ctx context.Context, arg ListAliasesForBank
 
 const listBankCategories = `-- name: ListBankCategories :many
 
-select bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by,
+select bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by, bc.exact_amount,
        cc.slug     as canonical_slug,
        cc.title_ru as canonical_title_ru,
        cc.emoji    as canonical_emoji
@@ -917,6 +922,7 @@ type ListBankCategoriesRow struct {
 	IsCustom            bool
 	Active              bool
 	CreatedBy           *uuid.UUID
+	ExactAmount         *string
 	CanonicalSlug       *string
 	CanonicalTitleRu    *string
 	CanonicalEmoji      *string
@@ -944,6 +950,7 @@ func (q *Queries) ListBankCategories(ctx context.Context, arg ListBankCategories
 			&i.IsCustom,
 			&i.Active,
 			&i.CreatedBy,
+			&i.ExactAmount,
 			&i.CanonicalSlug,
 			&i.CanonicalTitleRu,
 			&i.CanonicalEmoji,
@@ -1463,7 +1470,7 @@ func (q *Queries) ListPeriodRangesForClient(ctx context.Context, bankClientID in
 
 const listPrograms = `-- name: ListPrograms :many
 
-select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, b.name as bank_name
+select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.purchase_step, cp.reward_rounding, b.name as bank_name
 from cashback_program cp
          join bank b on b.id = cp.bank_id
 order by cp.id
@@ -1481,6 +1488,8 @@ type ListProgramsRow struct {
 	Notes             *string
 	MidPeriodAdd      CashbackMidPeriodAdd
 	Activation        CashbackActivation
+	PurchaseStep      *int32
+	RewardRounding    *string
 	BankName          string
 }
 
@@ -1509,6 +1518,8 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.Notes,
 			&i.MidPeriodAdd,
 			&i.Activation,
+			&i.PurchaseStep,
+			&i.RewardRounding,
 			&i.BankName,
 		); err != nil {
 			return nil, err
@@ -1573,8 +1584,68 @@ func (q *Queries) ListPurchaseCeilings(ctx context.Context) ([]ListPurchaseCeili
 	return items, nil
 }
 
+const listPurchaseRounding = `-- name: ListPurchaseRounding :many
+select b.name as bank_name,
+       cp.purchase_step,
+       cp.reward_rounding,
+       array(select pt.id
+             from program_tier pt
+             where pt.program_id = cp.id
+               and pt.exact_amount)::bigint[]              as exact_tiers,
+       array(select bc.id
+             from bank_category bc
+             where bc.bank_id = cp.bank_id
+               and bc.exact_amount is not null)::bigint[]  as exact_categories,
+       array(select bc.id
+             from bank_category bc
+             where bc.bank_id = cp.bank_id
+               and bc.exact_amount = 'codes')::bigint[]    as exact_codes_of
+from cashback_program cp
+         join bank b on b.id = cp.bank_id
+where cp.purchase_step is not null
+   or cp.reward_rounding is not null
+order by cp.id
+`
+
+type ListPurchaseRoundingRow struct {
+	BankName        string
+	PurchaseStep    *int32
+	RewardRounding  *string
+	ExactTiers      []int64
+	ExactCategories []int64
+	ExactCodesOf    []int64
+}
+
+// How each bank rounds one purchase, with what is exempt from its step.
+func (q *Queries) ListPurchaseRounding(ctx context.Context) ([]ListPurchaseRoundingRow, error) {
+	rows, err := q.db.Query(ctx, listPurchaseRounding)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPurchaseRoundingRow
+	for rows.Next() {
+		var i ListPurchaseRoundingRow
+		if err := rows.Scan(
+			&i.BankName,
+			&i.PurchaseStep,
+			&i.RewardRounding,
+			&i.ExactTiers,
+			&i.ExactCategories,
+			&i.ExactCodesOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTiersForProgram = `-- name: ListTiersForProgram :many
-select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope
+select id, program_id, name, is_paid_subscription, cap_value, cap_scope, cap_per_category, max_categories, notes, purchase_ceiling, purchase_ceiling_over, purchase_ceiling_scope, exact_amount
 from program_tier
 where program_id = $1
 order by id
@@ -1602,6 +1673,7 @@ func (q *Queries) ListTiersForProgram(ctx context.Context, programID int64) ([]P
 			&i.PurchaseCeiling,
 			&i.PurchaseCeilingOver,
 			&i.PurchaseCeilingScope,
+			&i.ExactAmount,
 		); err != nil {
 			return nil, err
 		}
@@ -1900,7 +1972,7 @@ set title                 = $1,
 where bc.id = $4
   and bc.is_custom
   and bc.created_by = $5::uuid
-returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by, bc.exact_amount
 `
 
 type UpdateOwnBankCategoryParams struct {
@@ -1939,6 +2011,7 @@ func (q *Queries) UpdateOwnBankCategory(ctx context.Context, arg UpdateOwnBankCa
 		&i.IsCustom,
 		&i.Active,
 		&i.CreatedBy,
+		&i.ExactAmount,
 	)
 	return i, err
 }

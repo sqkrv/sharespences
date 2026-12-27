@@ -370,9 +370,14 @@ function LimitChip({ e, pay }: { e: LookupEntry; pay?: Payout }) {
   return pay.capUnknown && pay.value ? <Chip>лимит не указан</Chip> : null;
 }
 
-// Why a large purchase returns less than its percent: the bank's own ceiling
-// on one purchase.
-function CeilingNote({ e, pay }: { e: LookupEntry; pay?: Payout }) {
+// Why a purchase returns less than its percent: it is under the bank's step, or
+// over the bank's own ceiling on one purchase.
+function PurchaseNote({ e, pay }: { e: LookupEntry; pay?: Payout }) {
+  if (pay?.underStep) {
+    return (
+      <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">платит только за каждые полные {money(pay.underStep, "rub").replaceAll(" ", "\u00a0")}</p>
+    );
+  }
   if (!pay?.overCeiling || !e.purchase_ceiling) return null;
   const sum = money(Number(e.purchase_ceiling), "rub").replaceAll(" ", "\u00a0");
   const text = {
@@ -560,7 +565,7 @@ export function Leaderboard({
                     {row.pay && <LimitChip e={a} pay={row.pay} />}
                     <CodesChip codes={a.codes} />
                   </p>
-                  <CeilingNote e={a} pay={row.pay} />
+                  <PurchaseNote e={a} pay={row.pay} />
                 </div>
                 <Rate e={a} pay={row.pay} unpicked className={pctCls} />
                 {CHEVRON}
@@ -594,7 +599,7 @@ export function Leaderboard({
                   <LimitChip e={e} pay={row.pay} />
                   <CodesChip codes={e.codes} />
                 </p>
-                <CeilingNote e={e} pay={row.pay} />
+                <PurchaseNote e={e} pay={row.pay} />
               </div>
               <Rate e={e} pay={row.pay} className={pctCls} />
               {CHEVRON}
@@ -635,7 +640,7 @@ export function Leaderboard({
                       {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}{" "}
                       <span className="font-medium text-tx4">{e.raw_title}</span>
                     </p>
-                    <CeilingNote e={e} pay={payOf(e)} />
+                    <PurchaseNote e={e} pay={payOf(e)} />
                   </div>
                   <span className="flex-none text-[10px]"><CodesChip codes={e.codes} /></span>
                   <Rate e={e} pay={payOf(e)} className="text-[13px]" />

@@ -1304,3 +1304,39 @@ func TestPurchaseCeilings(t *testing.T) {
 		}
 	}
 }
+
+func TestBankRounding(t *testing.T) {
+	const ordinary, private = int64(1), int64(2)
+	const transport, transportCodes, food = int64(10), int64(11), int64(12)
+	bank := BankRounding{
+		Step: 100, Reward: RewardDown, ExactTiers: []int64{private},
+		ExactCategories: []int64{transport, transportCodes}, ExactCodesOf: []int64{transportCodes},
+	}
+	tier := func(id int64) *int64 { return &id }
+	cases := []struct {
+		name    string
+		e       LookupEntry
+		tier    *int64
+		matched int64
+		step    int32
+		reward  RewardRounding
+	}{
+		{"ordinary category", LookupEntry{BankCategoryID: food}, tier(ordinary), food, 100, RewardDown},
+		{"no tariff set", LookupEntry{BankCategoryID: food}, nil, food, 100, RewardDown},
+		{"exact tariff", LookupEntry{BankCategoryID: food}, tier(private), food, 0, RewardDown},
+		{"a friend's tariff is not consulted", LookupEntry{BankCategoryID: food, FriendName: "Катя"}, tier(private), food, 100, RewardDown},
+		{"exact category", LookupEntry{BankCategoryID: transport}, nil, transport, 0, RewardDown},
+		{"its code paid by another rate", LookupEntry{BankCategoryID: food}, nil, transport, 100, RewardDown},
+		{"codes exact under any rate", LookupEntry{BankCategoryID: food}, nil, transportCodes, 0, RewardDown},
+		{"партнёрка", LookupEntry{Kind: OfferPartner}, nil, food, 0, ""},
+	}
+	for _, c := range cases {
+		step, reward := bank.For(c.e, c.tier, map[int64]bool{c.matched: true})
+		if step != c.step || reward != c.reward {
+			t.Errorf("%s: step %d, reward %q; want %d, %q", c.name, step, reward, c.step, c.reward)
+		}
+	}
+	if step, reward := (BankRounding{}).For(LookupEntry{}, nil, nil); step != 0 || reward != "" {
+		t.Errorf("a bank without a rule: step %d, reward %q", step, reward)
+	}
+}

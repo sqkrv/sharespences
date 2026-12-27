@@ -266,6 +266,8 @@ type LookupEntryDTO struct {
 	PurchaseCeiling         *string `json:"purchase_ceiling,omitempty" doc:"the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match"`
 	PurchaseCeilingOver     string  `json:"purchase_ceiling_over,omitempty" enum:"excess,whole,unstated," doc:"excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say"`
 	PurchaseCeilingOrdinary bool    `json:"purchase_ceiling_ordinary,omitempty" doc:"the bank's tariffs differ and this is the ordinary one: the card's own is not known"`
+	PurchaseStep            int32   `json:"purchase_step,omitempty" doc:"only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board"`
+	RewardRounding          string  `json:"reward_rounding,omitempty" enum:"down,nearest," doc:"how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board"`
 }
 
 func lookupEntryDTOPtr(e *LookupEntry) *LookupEntryDTO {
@@ -304,7 +306,8 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		StackedRegular: decToStr(e.StackedRegular), StackedSuper: decToStr(e.StackedSuper),
 		FriendName: e.FriendName, FriendUsername: e.FriendUsername,
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
-		MinAmount: decToStr(e.MinAmount),
+		MinAmount:    decToStr(e.MinAmount),
+		PurchaseStep: e.Step, RewardRounding: string(e.Rounding),
 	}
 	if e.Ceiling != nil {
 		dto.PurchaseCeiling = decToStr(&e.Ceiling.Amount)

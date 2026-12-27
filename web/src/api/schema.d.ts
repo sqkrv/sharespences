@@ -1553,8 +1553,18 @@ export interface components {
              * @enum {string}
              */
             purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2159,8 +2169,18 @@ export interface components {
              * @enum {string}
              */
             purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2284,8 +2304,18 @@ export interface components {
              * @enum {string}
              */
             purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2585,8 +2615,18 @@ export interface components {
              * @enum {string}
              */
             purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2898,8 +2938,18 @@ export interface components {
              * @enum {string}
              */
             purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */

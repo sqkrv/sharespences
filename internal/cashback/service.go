@@ -211,6 +211,7 @@ func entryOf(o db.ListUserOffersRow) LookupEntry {
 		ClientLabel:    clientLabel(o.BankName, o.HolderLabel),
 		HolderLabel:    holderOf(o.HolderLabel),
 		BankName:       o.BankName,
+		BankCategoryID: o.BankCategoryID,
 		RawTitle:       o.RawTitle,
 		Emoji:          emoji,
 		Percent:        o.Percent,
@@ -1946,12 +1947,12 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 		return nil, err
 	}
 	entries := matchPartners(partners, query, onDate)
-	setCeiling, err := s.ceilingSetter(ctx, userID)
+	setTerms, err := s.purchaseTerms(ctx, userID, nil)
 	if err != nil {
 		return nil, err
 	}
 	for i := range entries {
-		setCeiling(&entries[i], false)
+		setTerms(&entries[i], false)
 	}
 	return entries, nil
 }
@@ -2241,26 +2242,31 @@ func (s *Service) boardOf(ctx context.Context, userID uuid.UUID, members []Membe
 		}
 	}
 
-	setCeiling, err := s.ceilingSetter(ctx, userID)
+	setTerms, err := s.purchaseTerms(ctx, userID, matched)
 	if err != nil {
 		return board, err
 	}
 	for i := range board.Ranked {
-		setCeiling(&board.Ranked[i], false)
+		setTerms(&board.Ranked[i], false)
 	}
 	for i := range board.Available {
-		setCeiling(&board.Available[i].Entry, false)
+		setTerms(&board.Available[i].Entry, false)
 	}
 	for i := range board.Base {
-		setCeiling(&board.Base[i], true)
+		setTerms(&board.Base[i], true)
 	}
 	return board, nil
 }
 
-// ceilingSetter fills in the ceiling on a single purchase for the viewer's
-// own cards and for shared ones.
-func (s *Service) ceilingSetter(ctx context.Context, userID uuid.UUID) (func(e *LookupEntry, allPurchases bool), error) {
+// purchaseTerms fills in what a bank does with one purchase, for the viewer's
+// own cards and for shared ones: its ceiling and its rounding. matched are the
+// bank categories that hold the looked-up code.
+func (s *Service) purchaseTerms(ctx context.Context, userID uuid.UUID, matched map[int64]bool) (func(e *LookupEntry, allPurchases bool), error) {
 	rows, err := s.Q.ListPurchaseCeilings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := s.Q.ListPurchaseRounding(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -2284,7 +2290,19 @@ func (s *Service) ceilingSetter(ctx context.Context, userID uuid.UUID) (func(e *
 	for _, c := range clients {
 		tierOf[c.ID] = c.ProgramTierID
 	}
+	rounding := make(map[string]BankRounding, len(steps))
+	for _, r := range steps {
+		b := BankRounding{ExactTiers: r.ExactTiers, ExactCategories: r.ExactCategories, ExactCodesOf: r.ExactCodesOf}
+		if r.PurchaseStep != nil {
+			b.Step = *r.PurchaseStep
+		}
+		if r.RewardRounding != nil {
+			b.Reward = RewardRounding(*r.RewardRounding)
+		}
+		rounding[r.BankName] = b
+	}
 	return func(e *LookupEntry, allPurchases bool) {
 		e.Ceiling = ceilings.For(*e, tierOf[e.ClientID], allPurchases)
+		e.Step, e.Rounding = rounding[e.BankName].For(*e, tierOf[e.ClientID], matched)
 	}, nil
 }

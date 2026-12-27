@@ -703,7 +703,7 @@ set title                 = $1,
     active                = $5
 where bc.id = $6
   and bc.is_custom
-returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by, bc.exact_amount
 `
 
 type AdminUpdateCustomBankCategoryParams struct {
@@ -736,6 +736,7 @@ func (q *Queries) AdminUpdateCustomBankCategory(ctx context.Context, arg AdminUp
 		&i.IsCustom,
 		&i.Active,
 		&i.CreatedBy,
+		&i.ExactAmount,
 	)
 	return i, err
 }

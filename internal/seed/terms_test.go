@@ -161,3 +161,31 @@ func TestPurchaseCeilingsNameSeededTiers(t *testing.T) {
 		}
 	}
 }
+
+// The same for the rounding of a purchase: a misspelt tariff or category would
+// silently lose its exception.
+func TestPurchaseStepsNameSeededRows(t *testing.T) {
+	for _, s := range purchaseSteps {
+		tiers := map[string]bool{}
+		for _, tr := range findProgram(t, s.bank).tiers {
+			tiers[tr.name] = true
+		}
+		for _, name := range s.exactTiers {
+			if !tiers[name] {
+				t.Errorf("%s / %s: no such tier", s.bank, name)
+			}
+		}
+		for title := range s.exact {
+			found := false
+			for _, c := range bankCategories {
+				found = found || (c.bank == s.bank && c.title == title)
+			}
+			if !found {
+				t.Errorf("%s / %s: no such category", s.bank, title)
+			}
+		}
+		if (len(s.exactTiers) > 0 || len(s.exact) > 0) && s.step == 0 {
+			t.Errorf("%s: exceptions without a step", s.bank)
+		}
+	}
+}

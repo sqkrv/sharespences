@@ -13,13 +13,16 @@ export type Payout = {
   below?: number;
   // The bank's ceiling on one purchase took part of the value, or all of it.
   overCeiling?: boolean;
+  // The bank counts only full steps of this many rubles, and the purchase is
+  // smaller than one.
+  underStep?: number;
   // No limit is on record. It may still exist: a friend's one is never shown.
   capUnknown: boolean;
 };
 
 type Terms = Pick<
   LookupEntry,
-  "percent" | "offer_cap_value" | "cap_scope" | "cap_per_category" | "cap_value" | "stacked_regular" | "stacked_super" | "min_amount" | "currency_kind" | "purchase_ceiling" | "purchase_ceiling_over"
+  "percent" | "offer_cap_value" | "cap_scope" | "cap_per_category" | "cap_value" | "stacked_regular" | "stacked_super" | "min_amount" | "currency_kind" | "purchase_ceiling" | "purchase_ceiling_over" | "purchase_step" | "reward_rounding"
 >;
 
 const num = (v?: string | null) => (v ? Number(v) : undefined);
@@ -48,21 +51,28 @@ export function payoutOf(e: Terms, amount: number): Payout {
     return (bounded.value ?? 0) < (unbounded.value ?? 0) ? { ...bounded, overCeiling: true } : unbounded;
   }
 
+  // 190 ₽ count as 100 ₽ where the bank pays for every full 100 ₽.
+  const step = e.purchase_step;
+  const counted = step ? Math.floor(amount / step) * step : amount;
+  if (step && counted === 0 && Number(e.percent) > 0) return { value: 0, underStep: step, capUnknown };
+
   // A category's own limit is the pick's: the барабан on top of it is paid
   // beside that limit and stops only at the bank's.
   const drum = own != null ? (num(e.stacked_super) ?? 0) : 0;
   const percent = Number(e.percent) - drum;
   const caps: number[] = [];
-  let value = (amount * percent) / 100;
+  let value = (counted * percent) / 100;
   const cut = (cap?: number) => {
     if (cap == null || value <= cap) return;
     value = cap;
     caps.push(cap);
   };
   cut(own ?? perCategory);
-  value += (amount * drum) / 100;
+  value += (counted * drum) / 100;
   cut(total);
-  return { value: Math.round(value * 100) / 100, cappedBy: caps.at(-1), capUnknown };
+  value = Math.round(value * 100) / 100;
+  if (e.reward_rounding) value = e.reward_rounding === "down" ? Math.floor(value) : Math.round(value);
+  return { value, cappedBy: caps.at(-1), capUnknown };
 }
 
 // Rubles before points whatever the numbers, since points are never converted;

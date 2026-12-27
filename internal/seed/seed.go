@@ -1785,6 +1785,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 			return fmt.Errorf("seed bank category %s/%s: %w", c.bank, c.title, err)
 		}
 	}
+	if err := seedPurchaseSteps(ctx, pool); err != nil {
+		return err
+	}
 
 	// Brand colors are knowledge-derived reference data — refresh
 	// unconditionally.
