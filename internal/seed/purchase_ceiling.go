@@ -28,12 +28,12 @@ var purchaseCeilings = []purchaseCeiling{
 	// или превышающую 1 (Один) миллион рублей» are not counted.
 	{"ВТБ", "1000000", "whole", "all", []string{"Мультикарта", "Привилегия-Мультикарта", "Прайм+"}},
 	// Правила «СберСпасибо», Таблица 2 and п. 3.7.2; the programme's page adds
-	// that a larger purchase earns «только за 100 000 ₽». Levels 4–6 of
-	// «Премиальное обслуживание» and Private Banking have none.
+	// that a larger purchase earns «только за 100 000 ₽». «СберПервый»,
+	// the closed package included, and Private Banking have none.
 	{"СберБанк", "100000", "excess", "all", []string{
 		"Детская СберКарта", "Карты Standart, Gold, Classic", "СберКарта",
 		"Тарифный план «СберПрайм Зарплатный»", "Тарифный план «СберПрайм Старт»",
-		"Карты с «большими бонусами»", "Подписка СберПрайм", "Подписка СберПрайм+", "СберПремьер",
+		"Карты с «большими бонусами»", "Подписка СберПрайм", "Подписка СберПрайм+", "СберПремьер, уровни 1–3",
 	}},
 	// Тарифы «МКБ Бонус», п. 1.2.1: «максимальная сумма Операции оплаты
 	// 15 000 RUB» without saying what a larger one earns. Levels 3–5 and the
