@@ -989,6 +989,14 @@ type CashbackProgram struct {
 	Notes             *string
 	MidPeriodAdd      CashbackMidPeriodAdd
 	Activation        CashbackActivation
+	// one line on what a point is worth; null for ruble programs
+	PointsSummary *string
+	// when unspent points are lost
+	PointsExpiry *string
+	// the bank's own terms for its points
+	PointsRulesUrl *string
+	// when the points terms were last compared with the bank's
+	PointsCheckedOn *time.Time
 	// only full steps of this many rubles are counted, per purchase; null = the exact amount
 	PurchaseStep *int32
 	// how the cashback of one purchase becomes a whole number; null = the terms do not say, or it stays exact
@@ -1254,6 +1262,23 @@ type PointOfSale struct {
 	PaymentSystem NullPaymentSystem
 	// free text from whoever added the point, public once the point is approved
 	Comment *string
+}
+
+type PointsUse struct {
+	ID        int64
+	ProgramID int64
+	Position  int16
+	// discount = points pay for a purchase; rubles = points become money on the account
+	Kind  string
+	Title string
+	// who gets this rate, when one way has several; null = everyone
+	Tariff *string
+	// what one point is worth this way, in rubles
+	RubPerPoint   decimal.Decimal
+	Condition     *string
+	Minimum       *string
+	SpendingLimit *string
+	Note          *string
 }
 
 type ProgramTier struct {

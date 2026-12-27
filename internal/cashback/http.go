@@ -117,6 +117,32 @@ type ProgramDTO struct {
 	MidPeriodAdd string  `json:"mid_period_add" enum:"allowed,locked_after_first,paid,unknown"`
 	Activation   string  `json:"activation" enum:"immediate,next_day,unknown"`
 	Notes        *string `json:"notes,omitempty"`
+	// What the program's points are worth. Display only: no total is ever
+	// converted and no ranking reads these.
+	PointsSummary   *string        `json:"points_summary,omitempty" doc:"One line on what a point is worth; absent for ruble programs"`
+	PointsExpiry    *string        `json:"points_expiry,omitempty" doc:"When unspent points are lost"`
+	PointsRulesURL  *string        `json:"points_rules_url,omitempty" doc:"The bank's own terms for its points"`
+	PointsCheckedOn *string        `json:"points_checked_on,omitempty" format:"date" doc:"When the points terms were last compared with the bank's"`
+	PointsUses      []PointsUseDTO `json:"points_uses,omitempty" doc:"Ways to spend the points. Rows sharing a title are one way with a rate per tariff"`
+}
+
+// PointsUseDTO is one way to spend a program's points.
+type PointsUseDTO struct {
+	Kind          string  `json:"kind" enum:"discount,rubles" doc:"discount = pays for a purchase, rubles = becomes money"`
+	Title         string  `json:"title"`
+	Tariff        *string `json:"tariff,omitempty" doc:"Who gets this rate; absent when everyone does"`
+	RubPerPoint   string  `json:"rub_per_point" doc:"Rubles per point"`
+	Condition     *string `json:"condition,omitempty"`
+	Minimum       *string `json:"minimum,omitempty"`
+	SpendingLimit *string `json:"spending_limit,omitempty"`
+	Note          *string `json:"note,omitempty"`
+}
+
+func pointsUseDTO(u db.PointsUse) PointsUseDTO {
+	return PointsUseDTO{
+		Kind: u.Kind, Title: u.Title, Tariff: u.Tariff, RubPerPoint: u.RubPerPoint.String(),
+		Condition: u.Condition, Minimum: u.Minimum, SpendingLimit: u.SpendingLimit, Note: u.Note,
+	}
 }
 
 func programDTO(p db.CashbackProgram, bankName string) ProgramDTO {
@@ -126,7 +152,9 @@ func programDTO(p db.CashbackProgram, bankName string) ProgramDTO {
 		CurrencyKind: string(p.CurrencyKind), PointsLabel: p.PointsLabel,
 		SelectionOpensDay: p.SelectionOpensDay,
 		MidPeriodAdd:      string(p.MidPeriodAdd), Activation: string(p.Activation),
-		Notes: p.Notes,
+		Notes:         p.Notes,
+		PointsSummary: p.PointsSummary, PointsExpiry: p.PointsExpiry,
+		PointsRulesURL: p.PointsRulesUrl, PointsCheckedOn: fmtDatePtr(p.PointsCheckedOn),
 	}
 }
 
@@ -821,6 +849,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, err
 		}
+		uses, err := s.Q.ListPointsUses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		usesOf := map[int64][]PointsUseDTO{}
+		for _, u := range uses {
+			usesOf[u.ProgramID] = append(usesOf[u.ProgramID], pointsUseDTO(u))
+		}
 		out := make([]ProgramDTO, len(rows))
 		for i, r := range rows {
 			// MidPeriodAdd/Activation were forgotten here since 00008 — the
@@ -830,7 +866,10 @@ func RegisterHTTP(api huma.API, s *Service) {
 				SelectionMode: r.SelectionMode, CurrencyKind: r.CurrencyKind,
 				PointsLabel: r.PointsLabel, SelectionOpensDay: r.SelectionOpensDay, Notes: r.Notes,
 				MidPeriodAdd: r.MidPeriodAdd, Activation: r.Activation,
+				PointsSummary: r.PointsSummary, PointsExpiry: r.PointsExpiry,
+				PointsRulesUrl: r.PointsRulesUrl, PointsCheckedOn: r.PointsCheckedOn,
 			}, r.BankName)
+			out[i].PointsUses = usesOf[r.ID]
 		}
 		return &struct{ Body []ProgramDTO }{out}, nil
 	})

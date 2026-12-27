@@ -9,6 +9,11 @@ from cashback_program cp
          join bank b on b.id = cp.bank_id
 order by cp.id;
 
+-- name: ListPointsUses :many
+select *
+from points_use
+order by program_id, position;
+
 -- name: GetProgram :one
 select *
 from cashback_program

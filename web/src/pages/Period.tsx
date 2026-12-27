@@ -7,7 +7,9 @@ import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText,
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
+import { PointsLine } from "../components/Points";
 import { Sheet } from "../components/Sheet";
+import { ClientEditForm } from "./Banks";
 import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, hasPercent, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
@@ -677,6 +679,7 @@ export default function Period() {
   // 2d: neighbor comparisons and collision details live behind a tap on the
   // row — the list stays scannable, the sticky bar still counts collisions.
   const [adding, setAdding] = useState(false);
+  const [editingBank, setEditingBank] = useState(false);
   const [expandedID, setExpandedID] = useState<number | null>(null);
   const [partnerID, setPartnerID] = useState<number | null>(null);
   // 2j: on a one-shot bank a toggle after fixation asks for confirmation
@@ -819,89 +822,120 @@ export default function Period() {
         <BackButton small />
         {/* 18b: the card below leads with the bank, so the header names the
             month instead of saying the bank twice. A quarter (МКБ) has no
-            single month word — those keep the range they always had. The
-            card needs a tier; without one the header is the only place left
-            to name the bank. */}
+            single month word — those keep the range they always had. */}
         <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold tracking-tight">
-          {!tierInfo
-            ? [p.bank_name, client?.label].filter(Boolean).join(" · ")
-            : p.period_start.slice(0, 7) === p.period_end.slice(0, 7)
-              ? `Категории на ${monthNameOf(p.period_start)}`
-              : "Категории"}
+          {p.period_start.slice(0, 7) === p.period_end.slice(0, 7) ? `Категории на ${monthNameOf(p.period_start)}` : "Категории"}
         </h1>
       </div>
 
-      {tierInfo && (
-        // 15b over 15a: the bank's colour enters as a border and a soft glow
-        // rather than a full fill, so the card does not argue with the
-        // мята/сирень/золото legend the rows below rely on.
-        <Card
-          className="p-4"
-          // ⚠️ 15b asks for a glow «из угла», and an inset shadow cannot do
-          // that: it lights all four edges at once, which on a ~110px card
-          // is a haze over the whole surface with the text sitting in it. A
-          // radial from the logo's corner is the drawn thing — one light
-          // source, most of the card left alone.
-          style={
-            bankColor
-              ? {
-                  borderColor: `${bankColor}44`,
-                  backgroundImage: `radial-gradient(115% 85% at 0% 0%, ${bankColor}22, transparent 62%)`,
-                }
-              : undefined
-          }
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <BankBadge name={p.bank_name} size={34} color={bankColor} />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <p className="max-w-full truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
-                  <HolderChip label={client?.label} />
-                </div>
-                {/* The tier is a fact, not the headline: it changes once a
-                    year, and the bank is what has to be recognised. */}
-                <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold text-tx3">{tierInfo.tier.name}</p>
+      {/* 15b over 15a: the bank's colour enters as a border and a soft glow
+          rather than a full fill, so the card does not argue with the
+          мята/сирень/золото legend the rows below rely on. */}
+      <Card
+        className="p-4"
+        // ⚠️ 15b asks for a glow «из угла», and an inset shadow cannot do
+        // that: it lights all four edges at once, which on a ~110px card
+        // is a haze over the whole surface with the text sitting in it. A
+        // radial from the logo's corner is the drawn thing — one light
+        // source, most of the card left alone.
+        style={
+          bankColor
+            ? {
+                borderColor: `${bankColor}44`,
+                backgroundImage: `radial-gradient(115% 85% at 0% 0%, ${bankColor}22, transparent 62%)`,
+              }
+            : undefined
+        }
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BankBadge name={p.bank_name} size={34} color={bankColor} />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <p className="max-w-full truncate text-[16px] leading-tight font-extrabold tracking-tight">{p.bank_name}</p>
+                <HolderChip label={client?.label} />
+              </div>
+              {/* The tier is a fact, not the headline: it changes once a
+                  year, and the bank is what has to be recognised. */}
+              <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
+                {tierInfo ? (
+                  <p className="line-clamp-2 text-tx3">{tierInfo.tier.name}</p>
+                ) : (
+                  client &&
+                  program && (
+                    <button type="button" onClick={() => setEditingBank(true)} className="text-accl">
+                      Указать тариф
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  className="-my-2 -ml-1 flex-none p-2 text-[13px] text-tx4"
+                  title="Чья карта и тариф"
+                  aria-expanded={editingBank}
+                  onClick={() => setEditingBank(!editingBank)}
+                >
+                  ✎
+                </button>
               </div>
             </div>
-            <div className="flex-none text-right">
-              <p className="text-[9.5px] font-bold tracking-[.1em] text-tx4 uppercase">Лимит</p>
-              <p className="mt-1 text-lg font-extrabold whitespace-nowrap">
-                {tierInfo.tier.cap_value ? groupDigits(tierInfo.tier.cap_value) : "—"}
-                {currency === "rub" ? " ₽" : ""}
-              </p>
-              {/* «рубли» is gone: ₽ in the limit already says it. Only a
-                  points programme needs the word, and it says which points. */}
-              {currency === "points" && (
-                <span className="mt-1 inline-flex rounded-lg bg-pts/15 px-1.5 py-0.5 text-[10px] font-bold text-pts">
-                  {currencyBadge(currency, tierInfo.program.points_label ?? undefined)}
-                </span>
-              )}
-            </div>
           </div>
-          {/* Разнородные факты — дискретными чипами (ТУР 19): each plastic is
-              its own chip and they wrap, rather than one line that truncates.
-              With no cards and no warning there is no row and no divider. */}
-          {(clientCards.length > 0 || tierInfo.program.mid_period_add === "locked_after_first") && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-brd/70 pt-2.5">
-              {clientCards.map((c) => (
-                <span key={c.id} className="rounded-lg bg-inset px-2 py-1 font-mono text-[11px] font-semibold text-tx2">
-                  ··{String(c.last_4_digits).padStart(4, "0")}
-                </span>
-              ))}
-              {/* 17a: the one-shot warning belongs BEFORE the tap, not in the
-                  sheet that follows it. Banks that allow a free change say
-                  nothing — there is nothing to warn about. */}
-              {tierInfo.program.mid_period_add === "locked_after_first" && (
-                <span className={`flex items-center gap-1 text-[10.5px] font-semibold text-tx4 ${clientCards.length > 0 ? "ml-auto" : ""}`}>
-                  <span aria-hidden>🔒</span>
-                  выбор до конца периода
-                </span>
-              )}
-            </div>
-          )}
-        </Card>
-      )}
+          <div className="flex-none text-right">
+            {/* The limit is the tariff's: without one there is none to show. */}
+            {tierInfo && (
+              <>
+                <p className="text-[9.5px] font-bold tracking-[.1em] text-tx4 uppercase">Лимит</p>
+                <p className="mt-1 text-lg font-extrabold whitespace-nowrap">
+                  {tierInfo.tier.cap_value ? groupDigits(tierInfo.tier.cap_value) : "—"}
+                  {currency === "rub" ? " ₽" : ""}
+                </p>
+              </>
+            )}
+            {/* «рубли» is gone: ₽ in the limit already says it. Only a
+                points programme needs the word, and it says which points. */}
+            {currency === "points" && (
+              <span className="mt-1 inline-flex rounded-lg bg-pts/15 px-1.5 py-0.5 text-[10px] font-bold text-pts">
+                {currencyBadge(currency, program?.points_label ?? undefined)}
+              </span>
+            )}
+          </div>
+        </div>
+        {/* Разнородные факты — дискретными чипами (ТУР 19): each plastic is
+            its own chip and they wrap, rather than one line that truncates.
+            With no cards and no warning there is no row and no divider. */}
+        {(clientCards.length > 0 || program?.mid_period_add === "locked_after_first") && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-brd/70 pt-2.5">
+            {clientCards.map((c) => (
+              <span key={c.id} className="rounded-lg bg-inset px-2 py-1 font-mono text-[11px] font-semibold text-tx2">
+                ··{String(c.last_4_digits).padStart(4, "0")}
+              </span>
+            ))}
+            {/* 17a: the one-shot warning belongs BEFORE the tap, not in the
+                sheet that follows it. Banks that allow a free change say
+                nothing — there is nothing to warn about. */}
+            {program?.mid_period_add === "locked_after_first" && (
+              <span className={`flex items-center gap-1 text-[10.5px] font-semibold text-tx4 ${clientCards.length > 0 ? "ml-auto" : ""}`}>
+                <span aria-hidden>🔒</span>
+                выбор до конца периода
+              </span>
+            )}
+          </div>
+        )}
+        <PointsLine bank={p.bank_name} className="mt-3 border-t border-brd/70 pt-2.5" />
+        {editingBank && client && (
+          <ClientEditForm
+            client={{
+              bank_client_id: client.id,
+              bank_id: p.bank_id,
+              bank_name: p.bank_name,
+              holder_label: client.label,
+              cards: clientCards.map((c) => ({ card_id: c.id, last_4_digits: c.last_4_digits })),
+            }}
+            deletable={false}
+            onDone={() => setEditingBank(false)}
+          />
+        )}
+      </Card>
 
       {/* 16a: dates, evidence and the slot counter on one line — the screens
           are a chip here instead of a strip that cost the list ~90px. */}

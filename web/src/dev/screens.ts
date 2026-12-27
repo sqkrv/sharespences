@@ -90,6 +90,7 @@ if (import.meta.env.DEV) {
 //   W-03 components/NavBar.tsx
 //   W-04 components/Lightbox.tsx
 //   W-05 components/Sheet.tsx (shared bottom sheet)
+//   W-06 components/Points.tsx (сколько стоит балл: .a курс под процентом · .b строка на CB-03 · .c список)
 //
 // Static pages live outside the SPA entirely — plain HTML in web/public/,
 // served by internal/web/web.go at their extensionless URLs. React never
