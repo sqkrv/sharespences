@@ -199,6 +199,15 @@ from chain c
          left join chain_logo l on l.chain_id = c.id
 where c.id = any (sqlc.arg(ids)::bigint[]);
 
+-- name: ListChainIDsByCode :many
+-- Chains expected to charge under the code, the best evidenced first.
+select cc.chain_id
+from chain_code cc
+         join chain c on c.id = cc.chain_id
+where cc.mcc_code = sqlc.arg(code) and cc.shown_first
+group by cc.chain_id, c.name
+order by max(cc.recent_count) desc, c.name;
+
 -- name: GetChainLogo :one
 select image from chain_logo where chain_id = $1;
 

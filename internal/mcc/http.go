@@ -21,10 +21,11 @@ type CodeDTO struct {
 	Code        string  `json:"code"`
 	Name        string  `json:"name"`
 	Description *string `json:"description,omitempty"`
+	Note        string  `json:"note,omitempty" doc:"set when the code alone does not tell the category: the cashback depends on the shop"`
 }
 
 func codeDTO(m db.Mcc) CodeDTO {
-	return CodeDTO{Code: FormatCode(m.Code), Name: m.Name, Description: m.Description}
+	return CodeDTO{Code: FormatCode(m.Code), Name: m.Name, Description: m.Description, Note: CodeNote(m.Code)}
 }
 
 // ResolveEntryDTO — one bank's catalog category containing the code.
@@ -379,6 +380,23 @@ func RegisterHTTP(api huma.API, s *Service) {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body ChainDTO }{chainDTO(c)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-code-chains", Method: http.MethodGet,
+		Path: "/api/v1/mcc/codes/{code}/chains", Summary: "Chains expected to charge under a code", Tags: []string{"mcc"},
+	}, func(ctx context.Context, in *struct {
+		Code int16 `path:"code" minimum:"1" maximum:"9999"`
+	}) (*struct{ Body []ChainDTO }, error) {
+		chains, err := s.ChainsByCode(ctx, in.Code)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ChainDTO, len(chains))
+		for i, c := range chains {
+			out[i] = chainDTO(c)
+		}
+		return &struct{ Body []ChainDTO }{out}, nil
 	})
 
 	huma.Register(api, huma.Operation{

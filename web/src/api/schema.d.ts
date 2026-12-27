@@ -1056,6 +1056,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcc/codes/{code}/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chains expected to charge under a code */
+        get: operations["mcc-code-chains"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcc/codes/{code}/merchants": {
         parameters: {
             query?: never;
@@ -2294,6 +2311,8 @@ export interface components {
             code: string;
             description?: string;
             name: string;
+            /** @description set when the code alone does not tell the category: the cashback depends on the shop */
+            note?: string;
         };
         CollisionDTO: {
             bank_name: string;
@@ -5896,6 +5915,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CodeDTO"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-code-chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"][] | null;
                 };
             };
             /** @description Error */

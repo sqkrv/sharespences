@@ -298,6 +298,36 @@ func (q *Queries) ListChainCodes(ctx context.Context, ids []int64) ([]ListChainC
 	return items, nil
 }
 
+const listChainIDsByCode = `-- name: ListChainIDsByCode :many
+select cc.chain_id
+from chain_code cc
+         join chain c on c.id = cc.chain_id
+where cc.mcc_code = $1 and cc.shown_first
+group by cc.chain_id, c.name
+order by max(cc.recent_count) desc, c.name
+`
+
+// Chains expected to charge under the code, the best evidenced first.
+func (q *Queries) ListChainIDsByCode(ctx context.Context, code int16) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listChainIDsByCode, code)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var chain_id int64
+		if err := rows.Scan(&chain_id); err != nil {
+			return nil, err
+		}
+		items = append(items, chain_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChainPoints = `-- name: ListChainPoints :many
 select p.id, p.name, p.merchant_title, p.mcc_code, coalesce(p.type::text, '')::text as pos_type, p.address,
        p.confirmations, p.user_confirmations, p.last_confirmed_at, p.status, p.origin::text as origin,

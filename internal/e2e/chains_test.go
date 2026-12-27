@@ -171,6 +171,23 @@ func TestChainsE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("chains by code", func(t *testing.T) {
+		for code, want := range map[int][]string{
+			5399: {"Звёздный Дом", "Маркетоза"},
+			5499: nil, // met in the records, not expected
+		} {
+			var chains []chainJSON
+			w.must("GET", fmt.Sprintf("/api/v1/mcc/codes/%d/chains", code), nil, &chains, http.StatusOK)
+			var names []string
+			for _, c := range chains {
+				names = append(names, c.Name)
+			}
+			if !slices.Equal(names, want) {
+				t.Fatalf("chains with %d = %v, want %v", code, names, want)
+			}
+		}
+	})
+
 	t.Run("logo", func(t *testing.T) {
 		c := search(w.client, "маркетоза", "").Items[0].Chain
 		if !strings.HasPrefix(c.LogoURL, fmt.Sprintf("/api/v1/mcc/chains/%d/logo?v=", c.ID)) {

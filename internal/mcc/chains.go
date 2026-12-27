@@ -134,6 +134,26 @@ func (s *Service) Chains(ctx context.Context, ids []int64) (map[int64]*Chain, er
 	return out, nil
 }
 
+// ChainsByCode returns the chains expected to charge under the code, the best
+// evidenced first.
+func (s *Service) ChainsByCode(ctx context.Context, code int16) ([]Chain, error) {
+	ids, err := s.Q.ListChainIDsByCode(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	chains, err := s.Chains(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Chain, 0, len(ids))
+	for _, id := range ids {
+		if c := chains[id]; c != nil {
+			out = append(out, *c)
+		}
+	}
+	return out, nil
+}
+
 // Chain returns one chain with its codes.
 func (s *Service) Chain(ctx context.Context, id int64) (Chain, error) {
 	chains, err := s.Chains(ctx, []int64{id})

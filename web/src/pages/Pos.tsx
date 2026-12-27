@@ -182,7 +182,7 @@ export function AboutPoint({
       </Link>,
     ]);
   }
-  if (canonicals.length > 0) {
+  if (canonicals.length > 0 && !resolve.data?.code.note) {
     rows.push([
       "категория",
       <span key="cats" className="flex flex-wrap gap-1">
