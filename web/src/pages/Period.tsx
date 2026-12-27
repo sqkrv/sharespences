@@ -7,6 +7,7 @@ import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText,
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
+import { PointsLine } from "../components/Points";
 import { Sheet } from "../components/Sheet";
 import { ClientEditForm } from "./Banks";
 import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, hasPercent, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
@@ -920,6 +921,7 @@ export default function Period() {
             )}
           </div>
         )}
+        <PointsLine bank={p.bank_name} className="mt-3 border-t border-brd/70 pt-2.5" />
         {editingBank && client && (
           <ClientEditForm
             client={{

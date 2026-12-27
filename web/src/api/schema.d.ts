@@ -3475,6 +3475,22 @@ export interface components {
             /** @description nothing did, so no category answers for it */
             unknown?: boolean;
         };
+        PointsUseDTO: {
+            condition?: string;
+            /**
+             * @description discount = pays for a purchase, rubles = becomes money
+             * @enum {string}
+             */
+            kind: "discount" | "rubles";
+            minimum?: string;
+            note?: string;
+            /** @description Rubles per point */
+            rub_per_point: string;
+            spending_limit?: string;
+            /** @description Who gets this rate; absent when everyone does */
+            tariff?: string;
+            title: string;
+        };
         ProgramDTO: {
             /** @enum {string} */
             activation: "immediate" | "next_day" | "unknown";
@@ -3489,7 +3505,20 @@ export interface components {
             name: string;
             notes?: string;
             period_type: string;
+            /**
+             * Format: date
+             * @description When the points terms were last compared with the bank's
+             */
+            points_checked_on?: string;
+            /** @description When unspent points are lost */
+            points_expiry?: string;
             points_label?: string;
+            /** @description The bank's own terms for its points */
+            points_rules_url?: string;
+            /** @description One line on what a point is worth; absent for ruble programs */
+            points_summary?: string;
+            /** @description Ways to spend the points. Rows sharing a title are one way with a rate per tariff */
+            points_uses?: components["schemas"]["PointsUseDTO"][] | null;
             selection_mode: string;
             /** Format: int32 */
             selection_opens_day?: number;

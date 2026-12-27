@@ -1790,6 +1790,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := seedPurchaseCeilings(ctx, pool); err != nil {
 		return err
 	}
+	if err := seedPointsUses(ctx, pool); err != nil {
+		return err
+	}
 
 	for _, c := range canonicalCategories {
 		if _, err := pool.Exec(ctx, `

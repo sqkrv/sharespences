@@ -767,7 +767,7 @@ func (q *Queries) GetPartnerOfferForUser(ctx context.Context, arg GetPartnerOffe
 }
 
 const getProgram = `-- name: GetProgram :one
-select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, purchase_step, reward_rounding
+select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, points_summary, points_expiry, points_rules_url, points_checked_on, purchase_step, reward_rounding
 from cashback_program
 where id = $1
 `
@@ -787,6 +787,10 @@ func (q *Queries) GetProgram(ctx context.Context, id int64) (CashbackProgram, er
 		&i.Notes,
 		&i.MidPeriodAdd,
 		&i.Activation,
+		&i.PointsSummary,
+		&i.PointsExpiry,
+		&i.PointsRulesUrl,
+		&i.PointsCheckedOn,
 		&i.PurchaseStep,
 		&i.RewardRounding,
 	)
@@ -1495,9 +1499,47 @@ func (q *Queries) ListPeriodRangesForClient(ctx context.Context, bankClientID in
 	return items, nil
 }
 
+const listPointsUses = `-- name: ListPointsUses :many
+select id, program_id, position, kind, title, tariff, rub_per_point, condition, minimum, spending_limit, note
+from points_use
+order by program_id, position
+`
+
+func (q *Queries) ListPointsUses(ctx context.Context) ([]PointsUse, error) {
+	rows, err := q.db.Query(ctx, listPointsUses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PointsUse
+	for rows.Next() {
+		var i PointsUse
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProgramID,
+			&i.Position,
+			&i.Kind,
+			&i.Title,
+			&i.Tariff,
+			&i.RubPerPoint,
+			&i.Condition,
+			&i.Minimum,
+			&i.SpendingLimit,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrograms = `-- name: ListPrograms :many
 
-select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.purchase_step, cp.reward_rounding, b.name as bank_name
+select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.points_summary, cp.points_expiry, cp.points_rules_url, cp.points_checked_on, cp.purchase_step, cp.reward_rounding, b.name as bank_name
 from cashback_program cp
          join bank b on b.id = cp.bank_id
 order by cp.id
@@ -1515,6 +1557,10 @@ type ListProgramsRow struct {
 	Notes             *string
 	MidPeriodAdd      CashbackMidPeriodAdd
 	Activation        CashbackActivation
+	PointsSummary     *string
+	PointsExpiry      *string
+	PointsRulesUrl    *string
+	PointsCheckedOn   *time.Time
 	PurchaseStep      *int32
 	RewardRounding    *string
 	BankName          string
@@ -1545,6 +1591,10 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.Notes,
 			&i.MidPeriodAdd,
 			&i.Activation,
+			&i.PointsSummary,
+			&i.PointsExpiry,
+			&i.PointsRulesUrl,
+			&i.PointsCheckedOn,
 			&i.PurchaseStep,
 			&i.RewardRounding,
 			&i.BankName,

@@ -6,6 +6,7 @@ import { useBanks, useCards, useCategories, useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
+import { PctRate, PointsRate } from "../components/Points";
 import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
@@ -95,6 +96,18 @@ const CHEVRON = (
     <path d="M9 5l7 7-7 7" />
   </svg>
 );
+
+// A row's own tap, stretched under anything in it that is tappable by itself.
+function RowTap({ entry: e, onClick }: { entry: { bank_name: string; holder_label?: string; percent?: string | null }; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={[e.bank_name, e.holder_label, e.percent && `${e.percent}%`].filter(Boolean).join(", ")}
+      onClick={onClick}
+      className="absolute inset-0 z-10 rounded-2xl"
+    />
+  );
+}
 
 // Address behaviour (ТУР 11 rule): офлайн leads to the map, онлайн IS the
 // site link. Both are outbound links the user taps — never loaded resources
@@ -274,12 +287,11 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
       <div className="space-y-1.5" data-sid="CB-11.h">
         <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
         {rows.map((e) => (
-          <button
+          <div
             key={e.offer_id}
-            type="button"
-            onClick={() => openClient(e.bank_client_id)}
-            className="flex w-full items-center gap-2.5 rounded-2xl border border-brd bg-srf/45 px-3 py-2.5 text-left opacity-65"
+            className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-brd bg-srf/45 px-3 py-2.5 text-left opacity-65"
           >
+            <RowTap entry={e} onClick={() => openClient(e.bank_client_id)} />
             <BankBadge name={e.bank_name} size={26} />
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-bold">
@@ -294,9 +306,9 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
                 </span>
               </p>
             </div>
-            <Pct percent={e.percent} currency={e.currency_kind} unpicked className="text-[13px]" />
+            <PctRate entry={e} unpicked className="text-[13px]" />
             {CHEVRON}
-          </button>
+          </div>
         ))}
         {/* A friend's shared row holding this code that they have not picked.
             Not a dead end like the rows above — they can still pick it — so it
@@ -348,7 +360,7 @@ function money(value: number, currency: string): string {
 // The right edge of a row: the percent, or what the purchase gives back with
 // the percent under it.
 function Rate({ e, pay, unpicked, className }: { e: LookupEntry; pay?: Payout; unpicked?: boolean; className: string }) {
-  if (pay?.value == null) return <Pct percent={e.percent} currency={e.currency_kind} unpicked={unpicked} className={className} />;
+  if (pay?.value == null) return <PctRate entry={e} unpicked={unpicked} className={className} />;
   const muted = unpicked || pay.value === 0;
   return (
     <span className="flex flex-none flex-col items-end">
@@ -358,6 +370,7 @@ function Rate({ e, pay, unpicked, className }: { e: LookupEntry; pay?: Payout; u
         {pay.value === 0 ? money(0, e.currency_kind) : `до ${money(pay.value, e.currency_kind)}`}
       </span>
       <span className="text-[10.5px] font-semibold text-tx4">{e.percent}%</span>
+      <PointsRate entry={e} />
     </span>
   );
 }
@@ -431,7 +444,8 @@ export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCa
         {cards.map(({ state, entry: e }, i) => {
           const picked = state === "selected";
           return (
-            <button key={i} type="button" onClick={() => openClient(e.bank_client_id)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left">
+            <div key={i} className="relative isolate flex w-full items-center gap-2.5 px-3 py-2.5 text-left">
+              <RowTap entry={e} onClick={() => openClient(e.bank_client_id)} />
               <BankBadge name={e.bank_name} size={22} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] leading-snug font-bold">
@@ -446,9 +460,9 @@ export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCa
                   {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
                 </span>
               </span>
-              <Pct percent={e.percent} currency={e.currency_kind} unpicked={!picked} className="text-[15px]" />
+              <PctRate entry={e} unpicked={!picked} className="text-[15px]" />
               {CHEVRON}
-            </button>
+            </div>
           );
         })}
       </div>
@@ -585,13 +599,12 @@ export function Leaderboard({
           if (row.kind === "avail") {
             const a = row.a;
             return (
-              <button
+              <div
                 key={row.key}
-                type="button"
-                onClick={() => openClient(a.bank_client_id)}
                 style={stripe}
-                className="flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
+                className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
               >
+                <RowTap entry={a} onClick={() => openClient(a.bank_client_id)} />
                 <BankBadge name={a.bank_name} size={26} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13.5px] font-bold">
@@ -610,20 +623,19 @@ export function Leaderboard({
                 </div>
                 <Rate e={a} pay={row.pay} unpicked className={pctCls} />
                 {CHEVRON}
-              </button>
+              </div>
             );
           }
           const e = row.e;
           const st = row.kind === "base" ? { dot: "bg-tx4", word: "на всё", tone: "text-tx3" } : stateOf(e);
           const mechanic = stackShort(e) || (e.kind === "super" ? "барабан" : e.kind === "special" ? "спец" : "");
           return (
-            <button
+            <div
               key={row.key}
-              type="button"
-              onClick={() => openEntry(e)}
               style={stripe}
-              className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : e.kind === "partner" ? "border-gold/30 bg-gold/5" : "border-brd2 bg-srf"}`}
+              className={`relative isolate flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : e.kind === "partner" ? "border-gold/30 bg-gold/5" : "border-brd2 bg-srf"}`}
             >
+              <RowTap entry={e} onClick={() => openEntry(e)} />
               <BankBadge name={e.bank_name} size={26} />
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] font-bold">
@@ -645,7 +657,7 @@ export function Leaderboard({
               </div>
               <Rate e={e} pay={row.pay} className={pctCls} />
               {CHEVRON}
-            </button>
+            </div>
           );
         })}
       </div>
@@ -880,12 +892,11 @@ function CategoryScreen({ slug }: { slug: string }) {
 
       {/* The verdict is a row, not a plaque (6a). Tap opens the bank menu. */}
       {best && (
-        <button
-          type="button"
+        <div
           data-sid="CB-11.a"
-          onClick={() => openEntry(best)}
-          className="flex w-full items-center gap-3 border-b border-brd px-0.5 pb-3 text-left"
+          className="relative isolate flex w-full items-center gap-3 border-b border-brd px-0.5 pb-3 text-left"
         >
+          <RowTap entry={best} onClick={() => openEntry(best)} />
           <BankBadge name={best.bank_name} size={38} />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[17px] leading-tight font-extrabold tracking-tight">
@@ -917,10 +928,10 @@ function CategoryScreen({ slug }: { slug: string }) {
             </p>
           </div>
           <span className="flex-none text-right">
-            <Pct percent={best.percent} currency={best.currency_kind} className="text-[40px] leading-[.8] tracking-tighter" />
+            <PctRate entry={best} className="text-[40px] leading-[.8] tracking-tighter" />
           </span>
           {CHEVRON}
-        </button>
+        </div>
       )}
 
       {lookup.data?.message && !best && (
@@ -964,12 +975,11 @@ function CategoryScreen({ slug }: { slug: string }) {
             {others.map((e, i) => {
               const st = stateOf(e);
               return (
-                <button
+                <div
                   key={`o${i}`}
-                  type="button"
-                  onClick={() => openEntry(e)}
-                  className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : "border-brd2 bg-srf"}`}
+                  className={`relative isolate flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : "border-brd2 bg-srf"}`}
                 >
+                  <RowTap entry={e} onClick={() => openEntry(e)} />
                   <BankBadge name={e.bank_name} size={26} />
                   <div className="min-w-0 flex-1">
                     {/* The state is a property of that row, so it rides the
@@ -996,21 +1006,20 @@ function CategoryScreen({ slug }: { slug: string }) {
                       </p>
                     )}
                   </div>
-                  <Pct percent={e.percent} currency={e.currency_kind} className="text-[15px]" />
+                  <PctRate entry={e} className="text-[15px]" />
                   {CHEVRON}
-                </button>
+                </div>
               );
             })}
             {!best && others.length > 0 && available.length > 0 && (
               <p className="mx-0.5 pt-1 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Можно выбрать</p>
             )}
             {available.map((e) => (
-              <button
+              <div
                 key={e.offer_id}
-                type="button"
-                onClick={() => openClient(e.bank_client_id)}
-                className="flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
+                className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
               >
+                <RowTap entry={e} onClick={() => openClient(e.bank_client_id)} />
                 <BankBadge name={e.bank_name} size={26} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13.5px] font-bold">
@@ -1023,9 +1032,9 @@ function CategoryScreen({ slug }: { slug: string }) {
                     <span className="text-tx4">{e.raw_title}</span>
                   </p>
                 </div>
-                <Pct percent={e.percent} currency={e.currency_kind} unpicked className="text-[15px]" />
+                <PctRate entry={e} unpicked className="text-[15px]" />
                 {CHEVRON}
-              </button>
+              </div>
             ))}
           </div>
 
@@ -1052,7 +1061,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                         <HolderChip label={e.holder_label} />
                         <span className="min-w-0 truncate font-medium text-tx4">{e.raw_title}</span>
                       </span>
-                      <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
+                      <PctRate entry={e} className="text-[13px]" />
                     </div>
                   ))}
                 </div>
