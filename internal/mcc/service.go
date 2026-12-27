@@ -126,6 +126,25 @@ func (s *Service) Point(ctx context.Context, userID uuid.UUID, id uuid.UUID) (db
 	return row, err
 }
 
+// PointSells is a точка with the code its terminal's name gives, when that is
+// a real code; 0 otherwise.
+func (s *Service) PointSells(ctx context.Context, userID uuid.UUID, id uuid.UUID) (db.GetPointOfSaleRow, int16, error) {
+	point, err := s.Point(ctx, userID, id)
+	if err != nil || point.MerchantTitle == nil {
+		return point, 0, err
+	}
+	code := CodeInTerminalName(*point.MerchantTitle)
+	if code == 0 {
+		return point, 0, nil
+	}
+	if _, err := s.Q.GetMCC(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return point, 0, nil
+	} else if err != nil {
+		return point, 0, err
+	}
+	return point, code, nil
+}
+
 // SimilarPoints is the 5e duplicate net: same MCC, either name contains the
 // other — shown on the form so an existing точка is opened, not copied.
 func (s *Service) SimilarPoints(ctx context.Context, userID uuid.UUID, mccCode int16, name string) ([]db.FindSimilarPointsOfSaleRow, error) {

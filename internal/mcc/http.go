@@ -21,10 +21,11 @@ type CodeDTO struct {
 	Code        string  `json:"code"`
 	Name        string  `json:"name"`
 	Description *string `json:"description,omitempty"`
+	Note        string  `json:"note,omitempty" doc:"set when the code alone does not tell the category: the cashback depends on the shop"`
 }
 
 func codeDTO(m db.Mcc) CodeDTO {
-	return CodeDTO{Code: FormatCode(m.Code), Name: m.Name, Description: m.Description}
+	return CodeDTO{Code: FormatCode(m.Code), Name: m.Name, Description: m.Description, Note: CodeNote(m.Code)}
 }
 
 // ResolveEntryDTO — one bank's catalog category containing the code.
@@ -67,6 +68,15 @@ type MerchantDTO struct {
 	UserConfirmations int64      `json:"user_confirmations"`
 	LastConfirmedAt   *time.Time `json:"last_confirmed_at,omitempty"`
 	Status            string     `json:"status,omitempty" enum:"approved,pending" doc:"pending rows are the caller's own submissions awaiting moderation"`
+	// Chain is what the point's own screen draws beside its name.
+	Chain *ChainRefDTO `json:"chain,omitempty" doc:"the chain the point belongs to; only in the answer for one point"`
+}
+
+// ChainRefDTO names a chain without its codes.
+type ChainRefDTO struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	LogoURL string `json:"logo_url,omitempty"`
 }
 
 // SimilarPointDTO is one 5e duplicate-net hit: an existing точка the form
@@ -109,6 +119,7 @@ type ChainDTO struct {
 	RecentCount int32          `json:"recent_count" doc:"records of the last two years behind the codes"`
 	LastSeen    *string        `json:"last_seen,omitempty" doc:"YYYY-MM-DD of the newest record"`
 	Points      int64          `json:"points" doc:"known points of sale of the chain"`
+	Website     string         `json:"website,omitempty" doc:"host of the chain's site, without a scheme"`
 	LogoURL     string         `json:"logo_url,omitempty" doc:"the address changes with the picture, so it may be kept forever"`
 }
 
@@ -120,6 +131,9 @@ func chainDTO(c Chain) ChainDTO {
 	}
 	if c.LogoVersion != "" {
 		d.LogoURL = fmt.Sprintf("/api/v1/mcc/chains/%d/logo?v=%s", c.ID, c.LogoVersion)
+	}
+	if len(c.Websites) > 0 {
+		d.Website = c.Websites[0]
 	}
 	if c.LastSeen != nil {
 		seen := c.LastSeen.Format(time.DateOnly)
@@ -303,6 +317,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if r.Confirmations != nil {
 			d.Confirmations = *r.Confirmations
 		}
+		if r.ChainID != nil {
+			c, err := s.Chain(ctx, *r.ChainID)
+			if err != nil {
+				return nil, err
+			}
+			full := chainDTO(c)
+			d.Chain = &ChainRefDTO{ID: full.ID, Name: full.Name, LogoURL: full.LogoURL}
+		}
 		return &struct{ Body MerchantDTO }{d}, nil
 	})
 
@@ -379,6 +401,23 @@ func RegisterHTTP(api huma.API, s *Service) {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body ChainDTO }{chainDTO(c)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "mcc-code-chains", Method: http.MethodGet,
+		Path: "/api/v1/mcc/codes/{code}/chains", Summary: "Chains expected to charge under a code", Tags: []string{"mcc"},
+	}, func(ctx context.Context, in *struct {
+		Code int16 `path:"code" minimum:"1" maximum:"9999"`
+	}) (*struct{ Body []ChainDTO }, error) {
+		chains, err := s.ChainsByCode(ctx, in.Code)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ChainDTO, len(chains))
+		for i, c := range chains {
+			out[i] = chainDTO(c)
+		}
+		return &struct{ Body []ChainDTO }{out}, nil
 	})
 
 	huma.Register(api, huma.Operation{

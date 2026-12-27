@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
-import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
@@ -37,6 +37,7 @@ import { pushRecent } from "../recent";
 // codes, and the card could get another one.
 type BoardEntry = LookupEntry & { codes?: string[] | null };
 type BoardAvailable = Schemas["AvailableEntryDTO"] & { codes?: string[] | null };
+type ShopCard = Schemas["ShopCardDTO"];
 type MccBoard = {
   ranked?: BoardEntry[] | null;
   available?: BoardAvailable[] | null;
@@ -182,7 +183,7 @@ export function AboutPoint({
       </Link>,
     ]);
   }
-  if (canonicals.length > 0) {
+  if (canonicals.length > 0 && !resolve.data?.code.note) {
     rows.push([
       "категория",
       <span key="cats" className="flex flex-wrap gap-1">
@@ -264,8 +265,8 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
   if (rows.length === 0 && friendRows.length === 0) return null;
   return (
     <>
-      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
       <div className="space-y-1.5" data-sid="CB-11.h">
+        <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
         {rows.map((e) => (
           <button
             key={e.offer_id}
@@ -336,6 +337,45 @@ export function PayHeading({ ranked, children }: { ranked?: boolean; children?: 
   );
 }
 
+// Rows that are no answer to «чем платить» as such: they pay for a part of the
+// purchases, or through a service of the bank, and the row says which. Below
+// the answer and out of its order.
+export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | null; sid: string }) {
+  const { openClient, sheet } = useOpenEntry();
+  if (!cards?.length) return null;
+  return (
+    <div className="space-y-1.5" data-sid={sid}>
+      {sheet}
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">{title}</p>
+      <div className="divide-y divide-brd overflow-hidden rounded-2xl border border-brd bg-srf/60">
+        {cards.map(({ state, entry: e }, i) => {
+          const picked = state === "selected";
+          return (
+            <button key={i} type="button" onClick={() => openClient(e.bank_client_id)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left">
+              <BankBadge name={e.bank_name} size={22} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] leading-snug font-bold">
+                  {e.emoji && `${e.emoji} `}
+                  {e.raw_title}
+                </span>
+                <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+                  <span className={`h-1.5 w-1.5 flex-none rounded-full ${picked ? "bg-mint" : "border-[1.5px] border-tx4"}`} />
+                  <span className={picked ? "font-bold text-mint" : "font-semibold text-tx3"}>{picked ? "выбрана" : "можно выбрать"}</span>
+                  <HolderChip label={e.holder_label} />
+                  {e.condition && <Chip>{e.condition}</Chip>}
+                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+                </span>
+              </span>
+              <Pct percent={e.percent} currency={e.currency_kind} unpicked={!picked} className="text-[15px]" />
+              {CHEVRON}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // The «Чем платить — по убыванию» leaderboard (12a): selected rows, the
 // name-matched партнёрки and the still-pickable «свободный слот» rows in one
 // list, nominal percent descending. The winner is the top row — bank-color
@@ -387,7 +427,7 @@ export function Leaderboard({
         setWithFriends(!withFriends);
         onFriends?.(!withFriends);
       }}
-      className={`flex items-center gap-1.5 py-1.5 text-[11.5px] transition ${withFriends ? "font-bold text-accl" : "font-semibold text-tx3"}`}
+      className={`-my-1.5 flex items-center gap-1.5 py-1.5 text-[11.5px] transition ${withFriends ? "font-bold text-accl" : "font-semibold text-tx3"}`}
     >
       друзья
       <span className={`h-4 w-7 flex-none rounded-full p-0.5 transition ${withFriends ? "bg-acc" : "bg-inset"}`}>
@@ -418,10 +458,10 @@ export function Leaderboard({
   return (
     <>
       {sheet}
-      {/* The heading belongs to the list — with nothing rankable it would head
-          an empty div; it stays for the controls it carries. */}
-      {(rows.length > 0 || control || friends) && heading}
       <div className="space-y-1.5" data-sid={sid}>
+        {/* The heading belongs to the list — with nothing rankable it would
+            head nothing; it stays for the controls it carries. */}
+        {(rows.length > 0 || control || friends) && heading}
         {rows.map((row, i) => {
           const lead = i === 0;
           const pctCls = lead ? "text-[19px]" : "text-[15px]";
@@ -448,6 +488,7 @@ export function Leaderboard({
                     <span className="font-semibold text-tx3">можно выбрать</span>
                     {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
+                    {a.condition && <Chip>{a.condition}</Chip>}
                     <CodesChip codes={a.codes} />
                   </p>
                 </div>
@@ -480,6 +521,7 @@ export function Leaderboard({
                   </span>
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
                   {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
+                  {e.condition && <Chip>{e.condition}</Chip>}
                   {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
                   <CodesChip codes={e.codes} />
                 </p>
@@ -537,8 +579,11 @@ export function Leaderboard({
 // The точка screen (12a): «О точке» first, then the leaderboard.
 function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string | null; posID: string | null }) {
   const board = useQuery({
-    queryKey: ["mcc-board", mcc],
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc) } } })),
+    queryKey: ["mcc-board", mcc, posID],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc), ...(posID ? { point: posID } : {}) } } }),
+      ),
   });
   const point = useQuery({
     queryKey: ["mcc-point", posID],
@@ -570,6 +615,15 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
       unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: named! } } })),
   });
 
+  const matches = partnerMatch.data?.matches ?? [];
+  const by = board.data?.by;
+  const resolve = useQuery({
+    queryKey: ["mcc-resolve", mcc],
+    enabled: by?.unknown === true,
+    retry: false,
+    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/resolve", { params: { query: { code: mcc } } })),
+  });
+
   useEffect(() => {
     if (!named) return;
     pushRecent({
@@ -584,6 +638,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
     <>
       <div className="flex items-center gap-2.5">
         <BackButton fallback="/search" />
+        {point.data?.chain && <ChainLogo name={point.data.chain.name} url={point.data.chain.logo_url} size={36} />}
         <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">
           {loadingPoint ? "…" : title}
         </h1>
@@ -610,7 +665,37 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
 
       {board.isPending && <Spinner />}
       {board.isError && <ErrMsg error={board.error} />}
-      {board.data && <Leaderboard board={board.data} matches={partnerMatch.data?.matches ?? []} sid="CB-11.c" />}
+      {/* Nothing tells this shop from the others with its code: the note says
+          so, and only a партнёрка found by the name can still answer. */}
+      {by?.unknown && (
+        <Card className="space-y-1.5 p-4" data-sid="CB-11.j">
+          <p className="text-sm font-semibold text-tx2">По этому коду карту не подобрать</p>
+          <p className="text-[12px] leading-snug font-medium text-tx3">{resolve.data?.code.note}</p>
+        </Card>
+      )}
+      {board.data && !(by?.unknown && matches.length === 0) && (
+        <Leaderboard board={by?.unknown ? {} : board.data} matches={matches} sid="CB-11.c" />
+      )}
+      {by && !by.unknown && (
+        <p className="mx-0.5 text-[12px] leading-snug font-medium text-tx3" data-sid="CB-11.j">
+          {by.code ? (
+            <>
+              Код {mcc} общий для разных магазинов, поэтому подбираем карты по коду {by.code} из названия магазина, которое видит банк. Банк
+              может посчитать иначе.
+            </>
+          ) : (
+            <>
+              Код {mcc} общий для разных магазинов, поэтому подбираем карты как для сети{" "}
+              <Link to={`/chain/${by.chain_id}`} className="text-accl underline decoration-accl/40">
+                {by.chain_name}
+              </Link>
+              . Банк может посчитать иначе.
+            </>
+          )}
+        </p>
+      )}
+
+      <OtherWays title="Только для части покупок" cards={board.data?.limited} sid="CB-11.k" />
 
       <AboutPoint mcc={mcc} point={point.data} />
     </>
@@ -746,14 +831,14 @@ function CategoryScreen({ slug }: { slug: string }) {
             </button>
           )}
 
-          {/* Guarded like its twin above: with nothing to list it used to head
-              an empty div. */}
-          {others.length > 0 && (
-            <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
-              {best ? "Остальные банки" : "Только в отдельных магазинах"}
-            </p>
-          )}
           <div className="space-y-1.5" data-sid="CB-11.c">
+            {/* Guarded like its twin above: with nothing to list it would head
+                nothing. */}
+            {others.length > 0 && (
+              <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
+                {best ? "Остальные банки" : "Только в отдельных магазинах"}
+              </p>
+            )}
             {/* Prefixed: the available list below keys by offer_id, and a
                 fresh install numbers offers from 1 — bare indices collided. */}
             {others.map((e, i) => {
@@ -823,6 +908,8 @@ function CategoryScreen({ slug }: { slug: string }) {
               </button>
             ))}
           </div>
+
+          <OtherWays title={best || others.length + available.length > 0 ? "Или через…" : "Только через…"} cards={lookup.data.services} sid="CB-11.k" />
 
           <BlockedRows rows={blocked} friendRows={friendAvailable} />
 

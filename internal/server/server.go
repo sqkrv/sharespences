@@ -182,17 +182,39 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		for id, chain := range chains {
 			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places()}
 			for _, code := range chain.Codes {
-				c.Met = append(c.Met, code.MccCode)
+				chainCode := cashback.ChainCode{
+					MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
+				}
+				c.Met = append(c.Met, chainCode)
 				// Only the codes a payment is expected to get answer «чем
 				// платить»; the merely met ones would put cards on the board
 				// that almost never pay.
 				if code.ShownFirst {
-					c.Codes = append(c.Codes, cashback.ChainCode{
-						MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
-					})
+					c.Codes = append(c.Codes, chainCode)
 				}
 			}
+			for _, r := range chain.BankRows {
+				c.BankRows = append(c.BankRows, cashback.BankRow{BankCategoryID: r.BankCategoryID, Limited: r.Limited, Note: r.Note})
+			}
 			out[id] = c
+		}
+		return out, nil
+	}
+
+	cbSvc.Point = func(ctx context.Context, userID uuid.UUID, id uuid.UUID) (cashback.Point, error) {
+		p, namedCode, err := mccSvc.PointSells(ctx, userID, id)
+		if errors.Is(err, mcc.ErrNotFound) {
+			return cashback.Point{}, cashback.ErrNotFound
+		}
+		if err != nil {
+			return cashback.Point{}, err
+		}
+		out := cashback.Point{Name: p.Name, Place: p.PosType, NamedCode: namedCode}
+		if p.MccCode != nil {
+			out.MCC = *p.MccCode
+		}
+		if p.ChainID != nil {
+			out.ChainID = *p.ChainID
 		}
 		return out, nil
 	}

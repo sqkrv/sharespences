@@ -48,6 +48,19 @@ func TestCodesAtPlace(t *testing.T) {
 	}
 }
 
+// The online code must not vouch for a category in the shop.
+func TestOrdinaryCodes(t *testing.T) {
+	chain := Chain{Met: []ChainCode{
+		{MCC: 3992, Place: "offline", PaymentSystem: "mir"}, {MCC: 5977, Place: "offline"},
+		{MCC: 5311, Place: "online"}, {MCC: 5411},
+	}}
+	for place, want := range map[string][]int16{"offline": {5977, 5411}, "online": {5311, 5411}, "": {5977, 5311, 5411}} {
+		if got := chain.OrdinaryCodes(place); !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", place, got, want)
+		}
+	}
+}
+
 func TestEcosystemMembers(t *testing.T) {
 	// One bank lists the services of each category, another leaves it to the
 	// service's ordinary code.

@@ -29,7 +29,36 @@ type Chain struct {
 	Spellings []string
 	Places    []string
 	Codes     []ChainCode
-	Met       []int16
+	Met       []ChainCode
+	BankRows  []BankRow
+}
+
+// BankRow is a catalog row a bank has for one shop by name; it pays there
+// under any code. Limited: for some of the purchases only, which Note names.
+type BankRow struct {
+	BankCategoryID int64
+	Limited        bool
+	Note           string
+}
+
+// bankRows lists the chain's rows of one sort.
+func (c Chain) bankRows(limited bool) (out []MembershipRow) {
+	for _, r := range c.BankRows {
+		if r.Limited == limited {
+			out = append(out, MembershipRow{BankCategoryID: r.BankCategoryID})
+		}
+	}
+	return out
+}
+
+// Condition is what the chain's row in this catalog category asks for.
+func (c Chain) condition(bankCategoryID int64) string {
+	for _, r := range c.BankRows {
+		if r.BankCategoryID == bankCategoryID {
+			return r.Note
+		}
+	}
+	return ""
 }
 
 // isEcosystemCode tells the codes a group of companies put on all of its
@@ -71,31 +100,55 @@ func shopKey(name string) string {
 	}), " ")
 }
 
-// chainLookup is LookupByMCC for the codes of one chain; plain answers the
-// ordinary ones.
-func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain, onDate time.Time, plain func(int16) (MCCBoard, error)) func(int16) (MCCBoard, error) {
+// OrdinaryCodes lists the codes met at the place that say what the chain sells.
+// The place matters: a shop that sells cosmetics can take its online orders
+// under a department store's code.
+func (c Chain) OrdinaryCodes(place string) []int16 {
+	var out []int16
+	for _, met := range CodesAtPlace(c.Met, place) {
+		if !isEcosystemCode(met.MCC) {
+			out = append(out, met.MCC)
+		}
+	}
+	return out
+}
+
+// chainLookup is LookupByMCC for the codes of one chain at the place, with the
+// rows banks have for the chain by name; plain answers when neither they nor
+// an ecosystem's code make a difference.
+func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain, place string, onDate time.Time, plain func(int16) (MCCBoard, error)) func(int16) (MCCBoard, error) {
 	return func(code int16) (MCCBoard, error) {
-		if !isEcosystemCode(code) || s.MCCMemberships == nil {
+		named := chain.bankRows(false)
+		if !isEcosystemCode(code) && len(named) == 0 || s.MCCMemberships == nil {
 			return plain(code)
 		}
-		ordinary := map[int64]bool{}
-		for _, met := range chain.Met {
-			if isEcosystemCode(met) {
-				continue
-			}
-			members, err := s.MCCMemberships(ctx, userID, met)
-			if err != nil {
-				return MCCBoard{}, err
-			}
-			for _, m := range members {
-				ordinary[m.BankCategoryID] = true
-			}
-		}
-		members, err := s.MCCMemberships(ctx, userID, code)
+		members, err := s.codeMembers(ctx, userID, code)
 		if err != nil {
 			return MCCBoard{}, err
 		}
-		return s.boardOf(ctx, userID, EcosystemMembers(members, chain, ordinary), onDate)
+		if isEcosystemCode(code) {
+			ordinary := map[int64]bool{}
+			for _, met := range chain.OrdinaryCodes(place) {
+				members, err := s.codeMembers(ctx, userID, met)
+				if err != nil {
+					return MCCBoard{}, err
+				}
+				for _, m := range members {
+					ordinary[m.BankCategoryID] = true
+				}
+			}
+			members = EcosystemMembers(members, chain, ordinary)
+		}
+		board, err := s.boardOf(ctx, userID, append(members, named...), onDate)
+		for i, e := range board.Ranked {
+			board.Ranked[i].Condition = chain.condition(e.BankCategoryID)
+		}
+		for _, list := range [][]AvailableEntry{board.Available, board.Blocked, board.FriendAvailable} {
+			for i, a := range list {
+				list[i].Entry.Condition = chain.condition(a.Entry.BankCategoryID)
+			}
+		}
+		return board, err
 	}
 }
 
@@ -154,9 +207,38 @@ type ChainEntry struct {
 	Codes []int16
 }
 
-// ChainBoard is MCCBoard over every code a chain charges under.
+// limitedCards are the user's own rows that pay for some purchases only: the
+// picked ones and the ones that can still be picked.
+func (s *Service) limitedCards(ctx context.Context, userID uuid.UUID, rows []MembershipRow, condition func(int64) string, onDate time.Time) ([]ShopCard, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	board, err := s.boardOf(ctx, userID, rows, onDate)
+	if err != nil {
+		return nil, err
+	}
+	var out []ShopCard
+	add := func(state string, a AvailableEntry) {
+		a.Entry.Condition = condition(a.Entry.BankCategoryID)
+		out = append(out, ShopCard{State: state, ChainEntry: ChainEntry{AvailableEntry: a}})
+	}
+	for _, e := range board.Ranked {
+		if e.FriendName == "" {
+			add(CardSelected, AvailableEntry{Entry: e})
+		}
+	}
+	for _, a := range board.Available {
+		add(CardAvailable, a)
+	}
+	slices.SortStableFunc(out, func(a, b ShopCard) int { return cmpPercentDesc(a.Entry.Percent, b.Entry.Percent) })
+	return out, nil
+}
+
+// ChainBoard is MCCBoard over every code a chain charges under. Limited holds
+// the banks' rows that pay for some of its purchases only.
 type ChainBoard struct {
 	Ranked, Available, Blocked, FriendAvailable, Base []ChainEntry
+	Limited                                           []ShopCard
 }
 
 // LookupByChain answers «чем платить» in a chain: each client is judged by the
@@ -178,10 +260,15 @@ func (s *Service) LookupByChain(ctx context.Context, userID uuid.UUID, chainID i
 	if err != nil {
 		return ChainBoard{}, err
 	}
-	lookup := s.chainLookup(ctx, userID, chain, onDate, func(code int16) (MCCBoard, error) {
+	lookup := s.chainLookup(ctx, userID, chain, place, onDate, func(code int16) (MCCBoard, error) {
 		return s.LookupByMCC(ctx, userID, code, onDate)
 	})
-	return chainBoard(CodesAtPlace(chain.Codes, place), systems, lookup)
+	board, err := chainBoard(CodesAtPlace(chain.Codes, place), systems, lookup)
+	if err != nil {
+		return board, err
+	}
+	board.Limited, err = s.limitedCards(ctx, userID, chain.bankRows(true), chain.condition, onDate)
+	return board, err
 }
 
 // paymentSystems lists the systems of each client's cards.
@@ -326,8 +413,9 @@ type ShopCards struct {
 }
 
 // ShopCards answers a whole page of shops at once: the shops of one page share
-// most of their codes, and each code is looked up once.
-func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []int64, codes []int16, friends bool, onDate time.Time) (ShopCards, error) {
+// most of their codes, and each code is looked up once. The codes are asked for
+// shops of inChain when it is set.
+func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []int64, codes []int16, inChain int64, friends bool, onDate time.Time) (ShopCards, error) {
 	out := ShopCards{Chains: map[int64][]ShopCard{}, Codes: map[int16]ShopCard{}}
 	boards := map[int16]MCCBoard{}
 	lookup := func(code int16) (MCCBoard, error) {
@@ -340,9 +428,17 @@ func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []in
 		}
 		return b, err
 	}
+	// An ecosystem's code answers for a named chain only.
+	var of Chain
+	if inChain != 0 && s.Chains != nil {
+		chains, err := s.Chains(ctx, []int64{inChain})
+		if err != nil {
+			return out, err
+		}
+		of = chains[inChain]
+	}
 	for _, code := range codes {
-		// An ecosystem's code answers for a named chain only.
-		board, err := chainBoard([]ChainCode{{MCC: code}}, nil, s.chainLookup(ctx, userID, Chain{}, onDate, lookup))
+		board, err := chainBoard([]ChainCode{{MCC: code}}, nil, s.chainLookup(ctx, userID, of, "", onDate, lookup))
 		if err != nil {
 			return out, err
 		}
@@ -374,7 +470,7 @@ func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []in
 		var cards []ShopCard
 		same := true
 		for _, place := range places {
-			board, err := chainBoard(CodesAtPlace(chain.Codes, place), systems, s.chainLookup(ctx, userID, chain, onDate, lookup))
+			board, err := chainBoard(CodesAtPlace(chain.Codes, place), systems, s.chainLookup(ctx, userID, chain, place, onDate, lookup))
 			if err != nil {
 				return out, err
 			}
