@@ -68,8 +68,13 @@ function storedGrouping(): BanksGrouping {
 
 // Держатель + тариф live on the bank client — the cards merely hang off it.
 // Deletes live here too: cards go one by one; the bank goes with its cards,
-// unless КБ history holds it (the API refuses with 409).
-function ClientEditForm({ client, onDone }: { client: OverviewClient; onDone: () => void }) {
+// unless КБ history holds it (the API refuses with 409) — so CB-03, a recorded
+// month, opens the form without that button.
+type EditableClient = Pick<OverviewClient, "bank_client_id" | "bank_id" | "bank_name" | "holder_label"> & {
+  cards?: Pick<NonNullable<OverviewClient["cards"]>[number], "card_id" | "last_4_digits">[] | null;
+};
+
+export function ClientEditForm({ client, deletable = true, onDone }: { client: EditableClient; deletable?: boolean; onDone: () => void }) {
   const programs = usePrograms();
   const tierMap = useTierMap();
   const clientsQ = useClients();
@@ -95,6 +100,8 @@ function ClientEditForm({ client, onDone }: { client: OverviewClient; onDone: ()
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["overview"] });
       qc.invalidateQueries({ queryKey: ["clients"] });
+      // The tariff sets how many categories a month allows.
+      qc.invalidateQueries({ queryKey: ["helper"] });
       onDone();
     },
   });
@@ -171,17 +178,19 @@ function ClientEditForm({ client, onDone }: { client: OverviewClient; onDone: ()
         <Btn type="button" variant="ghost" onClick={onDone}>
           Отмена
         </Btn>
-        <Btn
-          type="button"
-          variant="danger"
-          className="ml-auto"
-          disabled={delClient.isPending}
-          onClick={() => {
-            if (window.confirm(`Удалить ${client.bank_name} (${client.holder_label ?? "Я"}) вместе с картами?`)) delClient.mutate();
-          }}
-        >
-          Удалить банк
-        </Btn>
+        {deletable && (
+          <Btn
+            type="button"
+            variant="danger"
+            className="ml-auto"
+            disabled={delClient.isPending}
+            onClick={() => {
+              if (window.confirm(`Удалить ${client.bank_name} (${client.holder_label ?? "Я"}) вместе с картами?`)) delClient.mutate();
+            }}
+          >
+            Удалить банк
+          </Btn>
+        )}
       </div>
       <ErrMsg error={save.error ?? delClient.error ?? delCard.error} />
     </form>
