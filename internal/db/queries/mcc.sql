@@ -292,6 +292,7 @@ select id,
        status,
        origin::text as origin,
        coalesce(payment_system::text, '')::text as payment_system,
+       created_at,
        comment,
        sp.chain_id
 from point_of_sale
@@ -411,3 +412,71 @@ from mcc_change mc
          join bank b on b.id = mc.bank_id
 order by mc.noted_at desc, mc.id desc
 limit $1;
+
+-- name: LockMarks :exec
+-- One answer of a person at a time, so that a burst cannot pass the daily limit.
+select pg_advisory_xact_lock(hashtextextended('mcc_mark:' || sqlc.arg(user_id)::uuid::text, 0));
+
+-- name: CountOtherMarks :one
+-- The person's marks of the day, without the one this answer would correct.
+select count(*)
+from mcc_mark
+where user_id = sqlc.arg(user_id)
+  and marked_on = sqlc.arg(marked_on)
+  and (point_of_sale_id, chain_id, place, paid_with)
+    is distinct from (sqlc.narg(point_of_sale_id)::uuid, sqlc.narg(chain_id)::bigint, sqlc.narg(place)::text, sqlc.arg(paid_with)::text);
+
+-- name: SaveMark :one
+insert into mcc_mark (user_id, point_of_sale_id, chain_id, mcc_code, paid_with, place, marked_on)
+values (sqlc.arg(user_id), sqlc.narg(point_of_sale_id), sqlc.narg(chain_id), sqlc.arg(mcc_code), sqlc.arg(paid_with), sqlc.narg(place), sqlc.arg(marked_on))
+on conflict (user_id, point_of_sale_id, chain_id, place, paid_with, marked_on)
+    do update set mcc_code = excluded.mcc_code, marked_at = excluded.marked_at
+returning id;
+
+-- name: ListMarks :many
+-- The marks of one точка or one chain, oldest first: the replay needs the order.
+select k.id, k.user_id, k.mcc_code, m.name as mcc_name, k.paid_with, coalesce(k.place, '')::text as place, k.marked_at, k.marked_on,
+       exists(select 1 from mcc_mark_mute u where u.user_id = k.user_id) as muted
+from mcc_mark k
+         join mcc m on m.code = k.mcc_code
+where k.hidden_at is null
+  and (k.point_of_sale_id = sqlc.narg(point_of_sale_id) or k.chain_id = sqlc.narg(chain_id))
+order by k.marked_at, k.id;
+
+-- name: GetLastPaidWith :one
+-- What the person paid with the last time they marked anything.
+select paid_with from mcc_mark where user_id = $1 order by marked_at desc, id desc limit 1;
+
+-- name: UpdateMarkPaidWith :execrows
+update mcc_mark set paid_with = sqlc.arg(paid_with)
+where id = sqlc.arg(id) and user_id = sqlc.arg(user_id) and marked_on = sqlc.arg(today);
+
+-- name: DeleteMark :execrows
+delete from mcc_mark where id = sqlc.arg(id) and user_id = sqlc.arg(user_id) and marked_on = sqlc.arg(today);
+
+-- name: ModerationListMarks :many
+-- Newest first and without the author, like the точки above.
+select k.id, k.mcc_code, m.name as mcc_name, k.paid_with, coalesce(k.place, '')::text as place, k.marked_on,
+       coalesce(p.name, c.name)::text as shop, p.address, p.mcc_code as point_code,
+       count(*) over ()::bigint as total,
+       count(*) over (partition by k.user_id)::bigint as by_author
+from mcc_mark k
+         join mcc m on m.code = k.mcc_code
+         left join point_of_sale p on p.id = k.point_of_sale_id
+         left join chain c on c.id = k.chain_id
+where k.hidden_at is null
+  and not exists(select 1 from mcc_mark_mute u where u.user_id = k.user_id)
+order by k.marked_at desc, k.id
+limit sqlc.arg(max_rows) offset sqlc.arg(skip);
+
+-- name: ModerationMuteAuthor :execrows
+-- The author is found through the mark: a moderator never learns who it is.
+insert into mcc_mark_mute (user_id)
+select user_id from mcc_mark where id = $1
+on conflict (user_id) do update set muted_at = excluded.muted_at;
+
+-- name: ModerationUnmuteAuthor :execrows
+delete from mcc_mark_mute where user_id = (select user_id from mcc_mark where id = $1);
+
+-- name: ModerationHideMark :execrows
+update mcc_mark set hidden_at = now() where id = $1 and hidden_at is null;

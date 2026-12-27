@@ -3,7 +3,9 @@ import { PAYMENT_SYSTEM_RU, chainCodeCondition } from "../lib";
 // Payment systems as one-colour marks: they take the ink of the text around
 // them, so several in one list stay quiet and both themes work. Paths come
 // from svg-credit-card-payment-icons (see ACKNOWLEDGEMENTS.md).
-const MARKS: Record<string, { box: string; paths: { d: string; opacity?: number }[] }> = {
+const SBP_SIGN = "scale(.46667)";
+const SBP_WORD = "translate(15.3 2.25) scale(.079167) translate(-358 -116)";
+const MARKS: Record<string, { box: string; paths: { d: string; opacity?: number; transform?: string; evenOdd?: boolean }[] }> = {
   mir: {
     box: "42 151 698 197",
     paths: [
@@ -25,9 +27,26 @@ const MARKS: Record<string, { box: string; paths: { d: string; opacity?: number 
       { d: "M323.5 250a173.6 173.6 0 1 0 347.2 0a173.6 173.6 0 1 0 -347.2 0Z", opacity: 0.6 },
     ],
   },
+  // The sign and the word are drawn in their own scales.
+  sbp: {
+    box: "0 0 38.81 14",
+    paths: [
+      { d: "M0 6.4l3.6 6.5v4L0 23.4z", opacity: 0.62, transform: SBP_SIGN },
+      { d: "M13.9 10.6l3.4-2.1h6.9L13.8 14.9z", opacity: 0.62, transform: SBP_SIGN },
+      { d: "M13.86 6.3l.02 8.8-3.7-2.28V0z", opacity: 0.85, transform: SBP_SIGN },
+      { d: "M24.2 8.5h-6.9l-3.4-2.2L10.2 0z", opacity: 0.62, transform: SBP_SIGN },
+      { d: "M13.9 23.5v-4.2l-3.7-2.2v12.8z", opacity: 0.85, transform: SBP_SIGN },
+      { d: "M0 23.4l10.2-6.2-3.4-2.1-3.2 1.97z", opacity: 0.45, transform: SBP_SIGN },
+      { d: "M17.3 21.3L3.6 12.9 0 6.4l24.2 14.9z", opacity: 1, transform: SBP_SIGN },
+      { d: "M10.2 29.9l3.66-6.4 3.36-2.1 6.98-.1z", opacity: 0.62, transform: SBP_SIGN },
+      { d: "M441 154L427 175C421 171 414 168 408 168C395 168 386 177 386 190C386 203 395 211 408 211C415 211 422 208 428 204L440 226C431 232 420 236 407 236C378 236 358 217 358 190C358 163 378 144 407 144C420 144 432 148 441 154Z", transform: SBP_WORD },
+      { d: "M550 116L538 141H512C492 141 481 149 479 164C486 156 496 151 508 151C534 151 552 168 552 193C552 219 531 236 502 236C471 236 452 216 452 182C452 140 474 117 512 116ZM502 172C490 172 481 181 481 193C481 205 490 213 502 213C514 213 522 205 522 193C522 181 514 172 502 172Z", transform: SBP_WORD, evenOdd: true },
+      { d: "M565 146H655V232H624V172H595V232H565Z", transform: SBP_WORD },
+    ],
+  },
 };
 // The wordmarks are lower than Mastercard's circles at the same visual weight.
-const HEIGHT: Record<string, number> = { mir: 9, visa: 9, mastercard: 12 };
+const HEIGHT: Record<string, number> = { mir: 9, visa: 9, mastercard: 12, sbp: 14 };
 
 // When a chain's code applies: the payment system as its mark, the rest in words.
 export function CodeCondition({ c }: { c: Parameters<typeof chainCodeCondition>[0] }) {
@@ -42,17 +61,18 @@ export function CodeCondition({ c }: { c: Parameters<typeof chainCodeCondition>[
   );
 }
 
-export function PaymentSystemLogo({ system }: { system: string }) {
+// `large` is for a tile that holds nothing but the mark.
+export function PaymentSystemLogo({ system, large }: { system: string; large?: boolean }) {
   const mark = MARKS[system];
   const name = PAYMENT_SYSTEM_RU[system] ?? system;
   if (!mark) return <>{name}</>;
   const [, , w, h] = mark.box.split(" ").map(Number);
-  const height = HEIGHT[system];
+  const height = HEIGHT[system] * (large ? 1.375 : 1);
   return (
     <svg role="img" aria-label={name} viewBox={mark.box} height={height} width={(height * w) / h} fill="currentColor" className="block flex-none overflow-visible">
       <title>{name}</title>
       {mark.paths.map((p, i) => (
-        <path key={i} d={p.d} opacity={p.opacity} />
+        <path key={i} d={p.d} opacity={p.opacity} transform={p.transform} fillRule={p.evenOdd ? "evenodd" : undefined} />
       ))}
     </svg>
   );

@@ -17,9 +17,9 @@ import { useCategories } from "../hooks";
 import { BackButton, Btn, Empty, ErrMsg, SegTabs, Spinner } from "../components/ui";
 import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU, afterDecision, dayWords } from "../lib";
+import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU, afterDecision, chainPlaceRu, dayWords } from "../lib";
 
-type Tab = "pending" | "published";
+type Tab = "pending" | "published" | "marks";
 type Row = Schemas["ModerationRowDTO"];
 
 const ORIGIN_LABEL: Record<string, string> = {
@@ -194,6 +194,92 @@ function RejectSheet({ row, published, busy, onConfirm, onClose }: {
   );
 }
 
+// What people say about codes. It is published at once and corrected by other
+// people's marks, so there is nothing to approve; a moderator only takes spam
+// out of the count.
+function Marks() {
+  const qc = useQueryClient();
+  const list = useQuery({
+    queryKey: ["moderation-marks"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/moderation/marks", { params: { query: { limit: 100 } } })),
+  });
+  const hide = useMutation({
+    mutationFn: async (id: string) => unwrap(await api.POST("/api/v1/moderation/marks/{id}/hide", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["moderation-marks"] }),
+  });
+  // Everything one person said, found through one of the marks: who it is stays
+  // unknown. The mark is kept to take the decision back.
+  const [muted, setMuted] = useState<string | null>(null);
+  const mute = useMutation({
+    mutationFn: async (id: string) => unwrap(await api.POST("/api/v1/moderation/marks/{id}/mute-author", { params: { path: { id } } })),
+    onSuccess: (_, id) => {
+      setMuted(id);
+      return qc.invalidateQueries({ queryKey: ["moderation-marks"] });
+    },
+  });
+  const unmute = useMutation({
+    mutationFn: async (id: string) => unwrap(await api.DELETE("/api/v1/moderation/marks/{id}/mute-author", { params: { path: { id } } })),
+    onSuccess: () => {
+      setMuted(null);
+      return qc.invalidateQueries({ queryKey: ["moderation-marks"] });
+    },
+  });
+  const busy = hide.isPending || mute.isPending || unmute.isPending;
+  const items = list.data?.items ?? [];
+  return (
+    <>
+      {list.isPending && <Spinner />}
+      <ErrMsg error={list.error ?? hide.error ?? mute.error ?? unmute.error} />
+      {muted && (
+        <div role="status" className="flex items-center gap-3 rounded-[18px] border border-brd2 bg-srf2 px-3.5 py-2.5">
+          <p className="min-w-0 flex-1 text-[12.5px] font-semibold text-tx2">Отметки этого человека больше не считаются</p>
+          <button type="button" disabled={busy} onClick={() => unmute.mutate(muted)} className="flex-none py-1 text-[12px] font-bold text-accl disabled:opacity-40">
+            Вернуть
+          </button>
+        </div>
+      )}
+      {list.data && items.length === 0 && <Empty>О кодах пока никто не сообщал.</Empty>}
+      {items.length > 0 && (
+        <div className="space-y-2.5" data-sid="MD-01.g">
+          {items.map((m) => (
+            <div key={m.id} className="flex items-center gap-2.5 rounded-[18px] border border-brd bg-srf px-3.5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold">{m.shop}</p>
+                {m.address && <p className="truncate text-[11px] font-medium text-tx3">{m.address}</p>}
+                <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] font-semibold text-tx2">
+                  <span className="font-mono font-bold text-accl">{m.mcc}</span>
+                  <PaymentSystemLogo system={m.paid_with} />
+                  {m.place && <span>{chainPlaceRu(m.place)}</span>}
+                  <span className="text-tx3">{fmtDay(m.marked_on)}</span>
+                </p>
+                {m.point_mcc && m.point_mcc !== m.mcc && (
+                  <p className="mt-0.5 text-[11px] font-medium text-tx3">В записи код {m.point_mcc}</p>
+                )}
+                {m.by_author > 1 && (
+                  <button type="button" disabled={busy} onClick={() => mute.mutate(m.id)} className="mt-1 py-1 text-[11.5px] font-bold text-warn disabled:opacity-40">
+                    Убрать все {m.by_author} от этого человека
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => hide.mutate(m.id)}
+                className="flex-none rounded-[9px] border border-warn/40 px-2.5 py-1.5 text-[11px] font-bold text-warn disabled:opacity-40"
+              >
+                Убрать
+              </button>
+            </div>
+          ))}
+          <p className="mx-0.5 text-[11.5px] leading-relaxed font-medium text-tx3">
+            Какой код верный, решают отметки самих людей. Убирай только спам.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function Moderation() {
   const [tab, setTab] = useState<Tab>("pending");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -203,8 +289,9 @@ export default function Moderation() {
 
   const list = useQuery({
     queryKey: ["moderation", tab],
+    enabled: tab !== "marks",
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/moderation/pos", { params: { query: { state: tab, limit: 100 } } })),
+      unwrap(await api.GET("/api/v1/moderation/pos", { params: { query: { state: tab === "pending" ? "pending" : "published", limit: 100 } } })),
   });
   const pendingCount = useQuery({
     queryKey: ["moderation", "badge"],
@@ -268,10 +355,12 @@ export default function Moderation() {
         options={[
           { value: "pending", label: queueTotal > 0 ? `Очередь · ${queueTotal}` : "Очередь" },
           { value: "published", label: "Опубликованные" },
+          { value: "marks", label: "Коды" },
         ]}
       />
 
-      {list.isPending && <Spinner />}
+      {tab === "marks" && <Marks />}
+      {tab !== "marks" && list.isPending && <Spinner />}
       <ErrMsg error={list.error} />
 
       {/* 1e: the empty queue is the normal state of a small base. */}

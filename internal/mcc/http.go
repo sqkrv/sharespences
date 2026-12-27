@@ -210,6 +210,10 @@ func httpErr(err error) error {
 		return huma.Error404NotFound(ErrNotFound.Error())
 	case errors.Is(err, ErrChainNotFound):
 		return huma.Error404NotFound(ErrChainNotFound.Error())
+	case errors.Is(err, ErrMarkClosed), errors.Is(err, ErrMarkExists):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, ErrMarkLimit):
+		return huma.Error429TooManyRequests(err.Error())
 	case errors.Is(err, ErrBadCode):
 		return huma.Error422UnprocessableEntity(ErrBadCode.Error())
 	case errors.Is(err, ErrNotModerator):
@@ -681,6 +685,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		return &struct{}{}, nil
 	})
+
+	registerMarks(api, s)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "mcc-changes", Method: http.MethodGet,

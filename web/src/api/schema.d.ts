@@ -1022,6 +1022,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcc/chains/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The codes people reported for a chain */
+        get: operations["mcc-chain-reports"];
+        put?: never;
+        /** Report the code of a purchase in a chain */
+        post: operations["mcc-chain-mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcc/changes": {
         parameters: {
             query?: never;
@@ -1088,6 +1106,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcc/marks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take the caller's mark back, the same day */
+        delete: operations["mcc-mark-undo"];
+        options?: never;
+        head?: never;
+        /** Correct how the caller paid, the same day */
+        patch: operations["mcc-mark-change"];
         trace?: never;
     };
     "/api/v1/mcc/merchants": {
@@ -1158,6 +1194,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcc/points-of-sale/{id}/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The codes of a точка and what people say about them */
+        get: operations["mcc-point-codes"];
+        put?: never;
+        /** Confirm the code of a точка or report another one */
+        post: operations["mcc-point-mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcc/resolve": {
         parameters: {
             query?: never;
@@ -1187,6 +1241,58 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Marks about codes, newest first (moderators) */
+        get: operations["moderation-marks-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/marks/{id}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a spam mark out of every count (moderators) */
+        post: operations["moderation-mark-hide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/marks/{id}/mute-author": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop counting everything the mark's author says about codes (moderators) */
+        post: operations["moderation-mark-mute-author"];
+        /** Count the mark's author again (moderators) */
+        delete: operations["moderation-mark-unmute-author"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1856,19 +1962,19 @@ export interface components {
              */
             readonly $schema?: string;
             /** @description exact-matched menu rows still pickable («свободный слот») */
-            available?: components["schemas"]["AvailableEntryDTO"][] | null;
+            available?: components["schemas"]["ChainAvailableDTO"][] | null;
             /** @description «Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships */
-            base?: components["schemas"]["LookupEntryDTO"][] | null;
+            base?: components["schemas"]["ChainEntryDTO"][] | null;
             /** @description exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row */
-            blocked?: components["schemas"]["AvailableEntryDTO"][] | null;
+            blocked?: components["schemas"]["ChainAvailableDTO"][] | null;
             /** @description how the точка was judged; only for a code shared by an ecosystem's shops */
             by?: components["schemas"]["PointBasisDTO"];
             /** @description a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them */
-            friend_available?: components["schemas"]["AvailableEntryDTO"][] | null;
+            friend_available?: components["schemas"]["ChainAvailableDTO"][] | null;
             /** @description for a точка of a chain: the banks' rows that pay for some of its purchases only */
             limited?: components["schemas"]["ShopCardDTO"][] | null;
             /** @description selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends' */
-            ranked?: components["schemas"]["LookupEntryDTO"][] | null;
+            ranked?: components["schemas"]["ChainEntryDTO"][] | null;
         };
         "Cashback-offer-period-attachRequest": {
             /**
@@ -2360,6 +2466,32 @@ export interface components {
             logo_url?: string;
             name: string;
         };
+        ChainReportDTO: {
+            /** @description YYYY-MM-DD for the caller's own report, YYYY-MM for another person's */
+            last: string;
+            mcc: string;
+            mine: boolean;
+            name: string;
+            paid_with: ("mir" | "visa" | "mastercard" | "sbp")[] | null;
+            /** Format: int64 */
+            people: number;
+            /** @enum {string} */
+            place: "offline" | "online";
+        };
+        ChainReportsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ChainReportsDTO.json
+             */
+            readonly $schema?: string;
+            /** @description as in PointCodesDTO */
+            counts_from?: string;
+            mark?: components["schemas"]["OwnMarkDTO"];
+            /** @enum {string} */
+            paid_with?: "mir" | "visa" | "mastercard" | "sbp";
+            reports: components["schemas"]["ChainReportDTO"][] | null;
+        };
         ChangeDTO: {
             /** @enum {string} */
             action: "imported" | "added" | "removed" | "category_added" | "category_removed" | "excluded_imported" | "excluded_added" | "excluded_removed";
@@ -2675,6 +2807,40 @@ export interface components {
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
             stacked_super?: string;
         };
+        "Mcc-chain-markRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Mcc-chain-markRequest.json
+             */
+            readonly $schema?: string;
+            mcc: string;
+            /** @enum {string} */
+            paid_with: "mir" | "visa" | "mastercard" | "sbp";
+            /** @enum {string} */
+            place: "offline" | "online";
+        };
+        "Mcc-mark-changeRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Mcc-mark-changeRequest.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            paid_with: "mir" | "visa" | "mastercard" | "sbp";
+        };
+        "Mcc-point-markRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Mcc-point-markRequest.json
+             */
+            readonly $schema?: string;
+            mcc: string;
+            /** @enum {string} */
+            paid_with: "mir" | "visa" | "mastercard" | "sbp";
+        };
         "Mcc-pos-createRequest": {
             /**
              * Format: uri
@@ -2770,6 +2936,36 @@ export interface components {
             readonly $schema?: string;
             /** @description заметка для оператора; автору не возвращается */
             note?: string;
+        };
+        ModerationMarkDTO: {
+            address?: string;
+            /**
+             * Format: int64
+             * @description how many of the listed marks the same person left, this one included; who it is stays unknown
+             */
+            by_author: number;
+            id: string;
+            marked_on: string;
+            mcc: string;
+            mcc_name: string;
+            /** @enum {string} */
+            paid_with: "mir" | "visa" | "mastercard" | "sbp";
+            /** @enum {string} */
+            place?: "offline" | "online";
+            /** @description the code the точка is recorded with; absent for a chain */
+            point_mcc?: string;
+            shop: string;
+        };
+        ModerationMarksDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ModerationMarksDTO.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["ModerationMarkDTO"][] | null;
+            /** Format: int64 */
+            total: number;
         };
         ModerationPage: {
             /**
@@ -2941,6 +3137,12 @@ export interface components {
             /** @description selected rows for this category, ranked — the first is the row's headline */
             ranked?: components["schemas"]["LookupEntryDTO"][] | null;
             title: string;
+        };
+        OwnMarkDTO: {
+            id: string;
+            mcc: string;
+            /** @enum {string} */
+            paid_with: "mir" | "visa" | "mastercard" | "sbp";
         };
         PartnerFeedDTO: {
             /**
@@ -3474,6 +3676,43 @@ export interface components {
             code?: string;
             /** @description nothing did, so no category answers for it */
             unknown?: boolean;
+        };
+        PointCodeDTO: {
+            /** @description the last confirmation: YYYY-MM-DD for the caller's own or the source's, YYYY-MM for another person's */
+            last?: string;
+            mcc: string;
+            name: string;
+            /** @description what the code was seen with; absent when it holds for any card */
+            paid_with?: ("mir" | "visa" | "mastercard" | "sbp")[] | null;
+            /**
+             * Format: int64
+             * @description how many people confirm the code
+             */
+            people: number;
+            /**
+             * @description main — the code; mine — the caller's own report, first for them only, beside rest — what the others get; cards — the code for the cards in paid_with, beside others; past — replaced; maybe — reported by too few people; sbp — for payments by СБП
+             * @enum {string}
+             */
+            state: "main" | "mine" | "rest" | "cards" | "others" | "past" | "maybe" | "sbp";
+        };
+        PointCodesDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PointCodesDTO.json
+             */
+            readonly $schema?: string;
+            /** @description the first one is what the caller should expect */
+            codes: components["schemas"]["PointCodeDTO"][] | null;
+            /** @description YYYY-MM-DD; the caller's account is new, and its answers count for others from this day on */
+            counts_from?: string;
+            /** @description absent when the caller has not answered today */
+            mark?: components["schemas"]["OwnMarkDTO"];
+            /**
+             * @description the caller's last answer about any shop, to fill in
+             * @enum {string}
+             */
+            paid_with?: "mir" | "visa" | "mastercard" | "sbp";
         };
         PointsUseDTO: {
             condition?: string;
@@ -6062,6 +6301,72 @@ export interface operations {
             };
         };
     };
+    "mcc-chain-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainReportsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-chain-mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Mcc-chain-markRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainReportsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "mcc-changes": {
         parameters: {
             query?: {
@@ -6177,6 +6482,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MerchantDTO"][] | null;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-mark-undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-mark-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Mcc-mark-changeRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -6323,6 +6690,72 @@ export interface operations {
             };
         };
     };
+    "mcc-point-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointCodesDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-point-mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Mcc-point-markRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointCodesDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "mcc-resolve": {
         parameters: {
             query: {
@@ -6377,6 +6810,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ShopSearchDTO"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "moderation-marks-list": {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationMarksDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "moderation-mark-hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "moderation-mark-mute-author": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "moderation-mark-unmute-author": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

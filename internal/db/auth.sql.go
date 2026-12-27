@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -87,6 +88,37 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Role,
 	)
 	return i, err
+}
+
+const listUsersCreatedAt = `-- name: ListUsersCreatedAt :many
+select id, created_at
+from "user"
+where id = any ($1::uuid[])
+`
+
+type ListUsersCreatedAtRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListUsersCreatedAt(ctx context.Context, ids []uuid.UUID) ([]ListUsersCreatedAtRow, error) {
+	rows, err := q.db.Query(ctx, listUsersCreatedAt, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsersCreatedAtRow
+	for rows.Next() {
+		var i ListUsersCreatedAtRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :exec

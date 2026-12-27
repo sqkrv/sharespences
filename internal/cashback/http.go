@@ -1606,11 +1606,11 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Date  string    `query:"date" doc:"YYYY-MM-DD; defaults to today"`
 	}) (*struct {
 		Body struct {
-			Ranked          []LookupEntryDTO    `json:"ranked,omitempty" doc:"selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends'"`
-			Available       []AvailableEntryDTO `json:"available,omitempty" doc:"exact-matched menu rows still pickable («свободный слот»)"`
-			Blocked         []AvailableEntryDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
-			FriendAvailable []AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
-			Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
+			Ranked          []ChainEntryDTO     `json:"ranked,omitempty" doc:"selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends'"`
+			Available       []ChainAvailableDTO `json:"available,omitempty" doc:"exact-matched menu rows still pickable («свободный слот»)"`
+			Blocked         []ChainAvailableDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
+			FriendAvailable []ChainAvailableDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
+			Base            []ChainEntryDTO     `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
 			By              *PointBasisDTO      `json:"by,omitempty" doc:"how the точка was judged; only for a code shared by an ecosystem's shops"`
 			Limited         []ShopCardDTO       `json:"limited,omitempty" doc:"for a точка of a chain: the banks' rows that pay for some of its purchases only"`
 		}
@@ -1627,38 +1627,27 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if in.Point != uuid.Nil {
 			board, err = s.LookupByPoint(ctx, auth.UserID(ctx), in.Code, in.Point, onDate)
 		} else {
-			board.MCCBoard, err = s.LookupByMCC(ctx, auth.UserID(ctx), in.Code, onDate)
+			var plain MCCBoard
+			plain, err = s.LookupByMCC(ctx, auth.UserID(ctx), in.Code, onDate)
+			board.ChainBoard = boardOfOneCode(plain)
 		}
 		if err != nil {
 			return nil, err
 		}
 		out := &struct {
 			Body struct {
-				Ranked          []LookupEntryDTO    `json:"ranked,omitempty" doc:"selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends'"`
-				Available       []AvailableEntryDTO `json:"available,omitempty" doc:"exact-matched menu rows still pickable («свободный слот»)"`
-				Blocked         []AvailableEntryDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
-				FriendAvailable []AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
-				Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
+				Ranked          []ChainEntryDTO     `json:"ranked,omitempty" doc:"selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends'"`
+				Available       []ChainAvailableDTO `json:"available,omitempty" doc:"exact-matched menu rows still pickable («свободный слот»)"`
+				Blocked         []ChainAvailableDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
+				FriendAvailable []ChainAvailableDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
+				Base            []ChainEntryDTO     `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
 				By              *PointBasisDTO      `json:"by,omitempty" doc:"how the точка was judged; only for a code shared by an ecosystem's shops"`
 				Limited         []ShopCardDTO       `json:"limited,omitempty" doc:"for a точка of a chain: the banks' rows that pay for some of its purchases only"`
 			}
 		}{}
-		for _, e := range board.Ranked {
-			out.Body.Ranked = append(out.Body.Ranked, lookupEntryDTO(e))
-		}
-		for _, a := range board.Available {
-			out.Body.Available = append(out.Body.Available, availableEntryDTO(a))
-		}
-		for _, a := range board.Blocked {
-			out.Body.Blocked = append(out.Body.Blocked, availableEntryDTO(a))
-		}
-		for _, a := range board.FriendAvailable {
-			out.Body.FriendAvailable = append(out.Body.FriendAvailable, availableEntryDTO(a))
-		}
-		for _, e := range board.Base {
-			out.Body.Base = append(out.Body.Base, lookupEntryDTO(e))
-		}
-		out.Body.Limited = shopCardDTOs(board.Limited)
+		rows := chainBoardDTO(board.ChainBoard)
+		out.Body.Ranked, out.Body.Base, out.Body.Limited = rows.Ranked, rows.Base, rows.Limited
+		out.Body.Available, out.Body.Blocked, out.Body.FriendAvailable = rows.Available, rows.Blocked, rows.FriendAvailable
 		if board.NamedCode != 0 || board.ChainID != 0 || board.Unknown {
 			out.Body.By = &PointBasisDTO{ChainID: board.ChainID, ChainName: board.ChainName, Unknown: board.Unknown}
 			if board.NamedCode != 0 {

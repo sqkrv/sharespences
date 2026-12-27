@@ -130,9 +130,9 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 	authSvc := &auth.Service{Q: q}
 	store := &attach.Store{Q: q, Dir: cfg.AttachmentsDir}
 	cbSvc := &cashback.Service{Q: q, Pool: cfg.Pool, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision, Now: cfg.Now}
-	// The auth module owns the "user" table, so the moderation gate's role
-	// read crosses that seam as an injected function value too.
-	mccSvc := &mcc.Service{Q: q, RoleOf: authSvc.RoleOf}
+	// The auth module owns the "user" table, so the moderation gate's role read
+	// and the age of an account cross that seam as injected function values too.
+	mccSvc := &mcc.Service{Q: q, Pool: cfg.Pool, RoleOf: authSvc.RoleOf, CreatedAt: authSvc.CreatedAt}
 	frSvc := &friends.Service{Q: q, Pool: cfg.Pool}
 	// Привилегии is self-contained: it reads bank and bank_client as reference
 	// data and owns everything else it touches, so it needs no seam wiring.
@@ -215,6 +215,19 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		}
 		if p.ChainID != nil {
 			out.ChainID = *p.ChainID
+		}
+		if p.MccCode == nil {
+			return out, nil
+		}
+		codes, err := mccSvc.PointCodes(ctx, userID, id)
+		if err != nil {
+			return cashback.Point{}, err
+		}
+		// One code for every card is the ordinary case and needs no list.
+		if len(codes.ByCard) != 1 || codes.ByCard[0].Code != out.MCC {
+			for _, c := range codes.ByCard {
+				out.Codes = append(out.Codes, cashback.ChainCode{MCC: c.Code, PaymentSystem: c.System})
+			}
 		}
 		return out, nil
 	}
