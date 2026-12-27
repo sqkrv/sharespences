@@ -29,7 +29,7 @@ type Chain struct {
 	Spellings []string
 	Places    []string
 	Codes     []ChainCode
-	Met       []int16
+	Met       []ChainCode
 }
 
 // isEcosystemCode tells the codes a group of companies put on all of its
@@ -71,18 +71,28 @@ func shopKey(name string) string {
 	}), " ")
 }
 
-// chainLookup is LookupByMCC for the codes of one chain; plain answers the
-// ordinary ones.
-func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain, onDate time.Time, plain func(int16) (MCCBoard, error)) func(int16) (MCCBoard, error) {
+// OrdinaryCodes lists the codes met at the place that say what the chain sells.
+// The place matters: a shop that sells cosmetics can take its online orders
+// under a department store's code.
+func (c Chain) OrdinaryCodes(place string) []int16 {
+	var out []int16
+	for _, met := range CodesAtPlace(c.Met, place) {
+		if !isEcosystemCode(met.MCC) {
+			out = append(out, met.MCC)
+		}
+	}
+	return out
+}
+
+// chainLookup is LookupByMCC for the codes of one chain at the place; plain
+// answers the ordinary ones.
+func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain, place string, onDate time.Time, plain func(int16) (MCCBoard, error)) func(int16) (MCCBoard, error) {
 	return func(code int16) (MCCBoard, error) {
 		if !isEcosystemCode(code) || s.MCCMemberships == nil {
 			return plain(code)
 		}
 		ordinary := map[int64]bool{}
-		for _, met := range chain.Met {
-			if isEcosystemCode(met) {
-				continue
-			}
+		for _, met := range chain.OrdinaryCodes(place) {
 			members, err := s.MCCMemberships(ctx, userID, met)
 			if err != nil {
 				return MCCBoard{}, err
@@ -178,7 +188,7 @@ func (s *Service) LookupByChain(ctx context.Context, userID uuid.UUID, chainID i
 	if err != nil {
 		return ChainBoard{}, err
 	}
-	lookup := s.chainLookup(ctx, userID, chain, onDate, func(code int16) (MCCBoard, error) {
+	lookup := s.chainLookup(ctx, userID, chain, place, onDate, func(code int16) (MCCBoard, error) {
 		return s.LookupByMCC(ctx, userID, code, onDate)
 	})
 	return chainBoard(CodesAtPlace(chain.Codes, place), systems, lookup)
@@ -342,7 +352,7 @@ func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []in
 	}
 	for _, code := range codes {
 		// An ecosystem's code answers for a named chain only.
-		board, err := chainBoard([]ChainCode{{MCC: code}}, nil, s.chainLookup(ctx, userID, Chain{}, onDate, lookup))
+		board, err := chainBoard([]ChainCode{{MCC: code}}, nil, s.chainLookup(ctx, userID, Chain{}, "", onDate, lookup))
 		if err != nil {
 			return out, err
 		}
@@ -374,7 +384,7 @@ func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []in
 		var cards []ShopCard
 		same := true
 		for _, place := range places {
-			board, err := chainBoard(CodesAtPlace(chain.Codes, place), systems, s.chainLookup(ctx, userID, chain, onDate, lookup))
+			board, err := chainBoard(CodesAtPlace(chain.Codes, place), systems, s.chainLookup(ctx, userID, chain, place, onDate, lookup))
 			if err != nil {
 				return out, err
 			}

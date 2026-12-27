@@ -182,14 +182,15 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		for id, chain := range chains {
 			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places()}
 			for _, code := range chain.Codes {
-				c.Met = append(c.Met, code.MccCode)
+				chainCode := cashback.ChainCode{
+					MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
+				}
+				c.Met = append(c.Met, chainCode)
 				// Only the codes a payment is expected to get answer «чем
 				// платить»; the merely met ones would put cards on the board
 				// that almost never pay.
 				if code.ShownFirst {
-					c.Codes = append(c.Codes, cashback.ChainCode{
-						MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
-					})
+					c.Codes = append(c.Codes, chainCode)
 				}
 			}
 			out[id] = c
