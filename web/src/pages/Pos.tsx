@@ -265,8 +265,8 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
   if (rows.length === 0 && friendRows.length === 0) return null;
   return (
     <>
-      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
       <div className="space-y-1.5" data-sid="CB-11.h">
+        <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Есть у банка, но не выбрано</p>
         {rows.map((e) => (
           <button
             key={e.offer_id}
@@ -427,7 +427,7 @@ export function Leaderboard({
         setWithFriends(!withFriends);
         onFriends?.(!withFriends);
       }}
-      className={`flex items-center gap-1.5 py-1.5 text-[11.5px] transition ${withFriends ? "font-bold text-accl" : "font-semibold text-tx3"}`}
+      className={`-my-1.5 flex items-center gap-1.5 py-1.5 text-[11.5px] transition ${withFriends ? "font-bold text-accl" : "font-semibold text-tx3"}`}
     >
       друзья
       <span className={`h-4 w-7 flex-none rounded-full p-0.5 transition ${withFriends ? "bg-acc" : "bg-inset"}`}>
@@ -458,10 +458,10 @@ export function Leaderboard({
   return (
     <>
       {sheet}
-      {/* The heading belongs to the list — with nothing rankable it would head
-          an empty div; it stays for the controls it carries. */}
-      {(rows.length > 0 || control || friends) && heading}
       <div className="space-y-1.5" data-sid={sid}>
+        {/* The heading belongs to the list — with nothing rankable it would
+            head nothing; it stays for the controls it carries. */}
+        {(rows.length > 0 || control || friends) && heading}
         {rows.map((row, i) => {
           const lead = i === 0;
           const pctCls = lead ? "text-[19px]" : "text-[15px]";
@@ -831,14 +831,14 @@ function CategoryScreen({ slug }: { slug: string }) {
             </button>
           )}
 
-          {/* Guarded like its twin above: with nothing to list it used to head
-              an empty div. */}
-          {others.length > 0 && (
-            <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
-              {best ? "Остальные банки" : "Только в отдельных магазинах"}
-            </p>
-          )}
           <div className="space-y-1.5" data-sid="CB-11.c">
+            {/* Guarded like its twin above: with nothing to list it would head
+                nothing. */}
+            {others.length > 0 && (
+              <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">
+                {best ? "Остальные банки" : "Только в отдельных магазинах"}
+              </p>
+            )}
             {/* Prefixed: the available list below keys by offer_id, and a
                 fresh install numbers offers from 1 — bare indices collided. */}
             {others.map((e, i) => {
