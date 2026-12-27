@@ -1154,7 +1154,9 @@ named as (
                            where s.chain_id = c.id and s.spelling like shop_name_key($7::text) || '%') then 2
                when exists(select from chain_spelling s
                            where s.chain_id = c.id and s.spelling like all (words.patterns)) then 3
-               end as tier
+               end as tier,
+           $8::text <> '' and exists(select from unnest(c.websites) w
+                                                 where w like $8::text || '%') as by_site
     from chain c, words
     where words.patterns is not null
       and ($4::text = '' or exists(
@@ -1162,19 +1164,20 @@ named as (
             where s.chain_id = c.id and p.status = 'approved' and p.type::text = $4::text))
 ),
 chains as (
-    select c.id as chain_id, c.name, coalesce(n.tier, 3) as tier,
-           coalesce(n.tier < 2 or shop_name_key(c.name) like all ((select patterns from words)::text[]), false) as by_name,
-           case when n.tier < 3 then c.recent_count else coalesce(m.confirmations, 0) end as weight,
+    select c.id as chain_id, c.name, coalesce(case when n.by_site then least(n.tier, 2) else n.tier end, 3) as tier,
+           coalesce(n.by_site or n.tier < 2 or shop_name_key(c.name) like all ((select patterns from words)::text[]), false) as by_name,
+           case when n.by_site or n.tier < 3 then c.recent_count else coalesce(m.confirmations, 0) end as weight,
            m.last_confirmed_at
     from chain c
-             left join named n on n.id = c.id and n.tier is not null
+             left join named n on n.id = c.id
              left join (select chain_id, max(confirmations) as confirmations, max(last_confirmed_at) as last_confirmed_at
                         from matched m where chain_id is not null group by chain_id
                         having count(*) * 10 >= (select count(*) from chain_spelling s
                                                      join point_of_sale p on p.name_key = s.spelling
                                                  where s.chain_id = m.chain_id and p.status = 'approved')) m on m.chain_id = c.id
-    where n.tier < 3
-       or (n.id is not null or m.chain_id is not null) and not exists(select from named where tier < 3)
+    where n.by_site
+       or n.tier < 3
+       or (n.tier is not null or m.chain_id is not null) and not exists(select from named where tier < 3)
 ),
 found as (
     select chain_id, null::uuid as point_id, name, tier, weight, last_confirmed_at
@@ -1201,6 +1204,7 @@ type SearchShopsParams struct {
 	Head     string
 	Patterns []string
 	Query    string
+	Site     string
 }
 
 type SearchShopsRow struct {
@@ -1221,6 +1225,8 @@ type SearchShopsRow struct {
 // match: one odd point does not put a big chain into somebody else's search.
 // Words that lead to more than five chains by their spellings alone («магазин»,
 // «аптека») name none of them, and those chains are left out.
+// The start of a site's address finds its chain too («5ka», «vprok.r»), beside
+// whatever the words find.
 // The author's pending point stays a row of its own until it is approved.
 func (q *Queries) SearchShops(ctx context.Context, arg SearchShopsParams) ([]SearchShopsRow, error) {
 	rows, err := q.db.Query(ctx, searchShops,
@@ -1231,6 +1237,7 @@ func (q *Queries) SearchShops(ctx context.Context, arg SearchShopsParams) ([]Sea
 		arg.Head,
 		arg.Patterns,
 		arg.Query,
+		arg.Site,
 	)
 	if err != nil {
 		return nil, err

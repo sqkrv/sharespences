@@ -23,3 +23,14 @@ func TestLinkHost(t *testing.T) {
 		}
 	}
 }
+
+func TestSiteStart(t *testing.T) {
+	for query, want := range map[string]string{
+		"5ka": "5ka", "Example.r": "example.r", "www.exam": "exam", "https://exam": "exam", "example.ru/cat": "example.ru",
+		"кафе example": "", "e": "", "exam%": "", "www.": "",
+	} {
+		if got := siteStart(query); got != want {
+			t.Errorf("%q = %q, want %q", query, got, want)
+		}
+	}
+}

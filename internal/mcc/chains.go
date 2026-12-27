@@ -75,7 +75,7 @@ func (s *Service) SearchShops(ctx context.Context, userID uuid.UUID, query, posT
 		return nil, 0, nil
 	}
 	found, err := s.Q.SearchShops(ctx, db.SearchShopsParams{
-		UserID: userID, Query: query, Head: patterns[0], Patterns: patterns,
+		UserID: userID, Query: query, Site: siteStart(query), Head: patterns[0], Patterns: patterns,
 		PosType: posType, MaxRows: limit, SkipRows: offset,
 	})
 	if err != nil || len(found) == 0 {

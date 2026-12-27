@@ -156,6 +156,10 @@ func TestChainsE2E(t *testing.T) {
 			}
 		}
 		want("https://notzvezda.example/", "")
+		// The start of an address is enough, and hides nothing the words find.
+		want("stars.ex", "", "сеть Звёздный")
+		want("www.dom.z", "", "сеть Звёздный Дом")
+		want("zvezda", "", "сеть Звёздный")
 	})
 
 	t.Run("a pending point is its author's own row", func(t *testing.T) {
