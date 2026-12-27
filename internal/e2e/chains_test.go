@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +47,7 @@ type shopsJSON struct {
 	Items []struct {
 		Chain *chainJSON `json:"chain"`
 		Point *struct {
+			ID     string `json:"id"`
 			Name   string `json:"name"`
 			Status string `json:"status"`
 		} `json:"point"`
@@ -228,6 +230,25 @@ func TestChainsE2E(t *testing.T) {
 			t.Fatalf("a chain without a logo has %q", bare.LogoURL)
 		}
 		w.must("GET", fmt.Sprintf("/api/v1/mcc/chains/%d/logo", bare.ID), nil, nil, http.StatusNotFound)
+		// A точка answers with its chain; one of its own has none.
+		type ref struct {
+			ID      int64  `json:"id"`
+			Name    string `json:"name"`
+			LogoURL string `json:"logo_url"`
+		}
+		for query, want := range map[string]*ref{
+			"маркетоза": {c.ID, c.Name, c.LogoURL},
+			"луна":      nil,
+		} {
+			items := search(w.client, query, "").Items
+			var point struct {
+				Chain *ref `json:"chain"`
+			}
+			w.must("GET", "/api/v1/mcc/points-of-sale/"+items[len(items)-1].Point.ID, nil, &point, http.StatusOK)
+			if !reflect.DeepEqual(point.Chain, want) {
+				t.Errorf("%s: chain = %+v, want %+v", query, point.Chain, want)
+			}
+		}
 	})
 
 	t.Run("the card's payment system picks the code", func(t *testing.T) {

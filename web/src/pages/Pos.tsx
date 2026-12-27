@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories } from "../hooks";
-import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
@@ -638,6 +638,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
     <>
       <div className="flex items-center gap-2.5">
         <BackButton fallback="/search" />
+        {point.data?.chain && <ChainLogo name={point.data.chain.name} url={point.data.chain.logo_url} size={36} />}
         <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">
           {loadingPoint ? "…" : title}
         </h1>

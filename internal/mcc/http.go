@@ -68,6 +68,15 @@ type MerchantDTO struct {
 	UserConfirmations int64      `json:"user_confirmations"`
 	LastConfirmedAt   *time.Time `json:"last_confirmed_at,omitempty"`
 	Status            string     `json:"status,omitempty" enum:"approved,pending" doc:"pending rows are the caller's own submissions awaiting moderation"`
+	// Chain is what the point's own screen draws beside its name.
+	Chain *ChainRefDTO `json:"chain,omitempty" doc:"the chain the point belongs to; only in the answer for one point"`
+}
+
+// ChainRefDTO names a chain without its codes.
+type ChainRefDTO struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	LogoURL string `json:"logo_url,omitempty"`
 }
 
 // SimilarPointDTO is one 5e duplicate-net hit: an existing точка the form
@@ -307,6 +316,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		if r.Confirmations != nil {
 			d.Confirmations = *r.Confirmations
+		}
+		if r.ChainID != nil {
+			c, err := s.Chain(ctx, *r.ChainID)
+			if err != nil {
+				return nil, err
+			}
+			full := chainDTO(c)
+			d.Chain = &ChainRefDTO{ID: full.ID, Name: full.Name, LogoURL: full.LogoURL}
 		}
 		return &struct{ Body MerchantDTO }{d}, nil
 	})

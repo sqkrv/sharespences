@@ -2291,6 +2291,12 @@ export interface components {
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
             stacked_super?: string;
         };
+        ChainRefDTO: {
+            /** Format: int64 */
+            id: number;
+            logo_url?: string;
+            name: string;
+        };
         ChangeDTO: {
             /** @enum {string} */
             action: "imported" | "added" | "removed" | "category_added" | "category_removed" | "excluded_imported" | "excluded_added" | "excluded_removed";
@@ -2621,6 +2627,8 @@ export interface components {
              */
             readonly $schema?: string;
             address?: string;
+            /** @description the chain the point belongs to; only in the answer for one point */
+            chain?: components["schemas"]["ChainRefDTO"];
             /** Format: int64 */
             confirmations: number;
             id: string;
