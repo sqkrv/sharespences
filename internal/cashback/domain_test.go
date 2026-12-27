@@ -1260,3 +1260,83 @@ func TestEqualPercentPrefersOwnCard(t *testing.T) {
 	}
 	check("chainBoard()", chain)
 }
+
+func TestPurchaseCeilings(t *testing.T) {
+	ceiling := func(amount string, over CeilingOver, allPurchasesOnly bool) *PurchaseCeiling {
+		return &PurchaseCeiling{Amount: decimal.RequireFromString(amount), Over: over, AllPurchasesOnly: allPurchasesOnly}
+	}
+	const basic, premium, flat, small, lifted = int64(1), int64(2), int64(3), int64(4), int64(5)
+	ceilings := NewPurchaseCeilings([]TierCeiling{
+		{premium, "Разный", ceiling("500000", CeilingExcess, false)},
+		{basic, "Разный", ceiling("100000", CeilingExcess, false)},
+		{flat, "Единый", ceiling("1000000", CeilingWhole, false)},
+		{small, "Базовый", ceiling("15000", CeilingUnstated, true)},
+		{lifted, "Базовый", nil},
+	})
+	tier := func(id int64) *int64 { return &id }
+	cases := []struct {
+		name         string
+		e            LookupEntry
+		tier         *int64
+		allPurchases bool
+		want         string // "" = none
+		ordinary     bool
+	}{
+		{"own tariff", LookupEntry{BankName: "Разный"}, tier(premium), false, "500000", false},
+		{"own ordinary tariff is known, not assumed", LookupEntry{BankName: "Разный"}, tier(basic), false, "100000", false},
+		{"no tariff set", LookupEntry{BankName: "Разный"}, nil, false, "100000", true},
+		{"one ceiling for all tariffs", LookupEntry{BankName: "Единый"}, nil, false, "1000000", false},
+		{"a friend's tariff is not consulted", LookupEntry{BankName: "Разный", FriendName: "Катя"}, tier(premium), false, "100000", true},
+		{"picked category is exempt", LookupEntry{BankName: "Базовый"}, tier(small), false, "", false},
+		{"rate on all purchases", LookupEntry{BankName: "Базовый"}, tier(small), true, "15000", false},
+		{"tariff without a ceiling", LookupEntry{BankName: "Базовый"}, tier(lifted), true, "", false},
+		{"bank without a ceiling", LookupEntry{BankName: "Другой"}, tier(99), true, "", false},
+	}
+	for _, c := range cases {
+		got := ceilings.For(c.e, c.tier, c.allPurchases)
+		switch {
+		case c.want == "" && got != nil:
+			t.Errorf("%s: ceiling %s, want none", c.name, got.Amount)
+		case c.want != "" && got == nil:
+			t.Errorf("%s: no ceiling, want %s", c.name, c.want)
+		case got != nil && (got.Amount.String() != c.want || got.Ordinary != c.ordinary):
+			t.Errorf("%s: %s, ordinary %v; want %s, %v", c.name, got.Amount, got.Ordinary, c.want, c.ordinary)
+		}
+	}
+}
+
+func TestBankRounding(t *testing.T) {
+	const ordinary, private = int64(1), int64(2)
+	const transport, transportCodes, food = int64(10), int64(11), int64(12)
+	bank := BankRounding{
+		Step: 100, Reward: RewardDown, ExactTiers: []int64{private},
+		ExactCategories: []int64{transport, transportCodes}, ExactCodesOf: []int64{transportCodes},
+	}
+	tier := func(id int64) *int64 { return &id }
+	cases := []struct {
+		name    string
+		e       LookupEntry
+		tier    *int64
+		matched int64
+		step    int32
+		reward  RewardRounding
+	}{
+		{"ordinary category", LookupEntry{BankCategoryID: food}, tier(ordinary), food, 100, RewardDown},
+		{"no tariff set", LookupEntry{BankCategoryID: food}, nil, food, 100, RewardDown},
+		{"exact tariff", LookupEntry{BankCategoryID: food}, tier(private), food, 0, RewardDown},
+		{"a friend's tariff is not consulted", LookupEntry{BankCategoryID: food, FriendName: "Катя"}, tier(private), food, 100, RewardDown},
+		{"exact category", LookupEntry{BankCategoryID: transport}, nil, transport, 0, RewardDown},
+		{"its code paid by another rate", LookupEntry{BankCategoryID: food}, nil, transport, 100, RewardDown},
+		{"codes exact under any rate", LookupEntry{BankCategoryID: food}, nil, transportCodes, 0, RewardDown},
+		{"партнёрка", LookupEntry{Kind: OfferPartner}, nil, food, 0, ""},
+	}
+	for _, c := range cases {
+		step, reward := bank.For(c.e, c.tier, map[int64]bool{c.matched: true})
+		if step != c.step || reward != c.reward {
+			t.Errorf("%s: step %d, reward %q; want %d, %q", c.name, step, reward, c.step, c.reward)
+		}
+	}
+	if step, reward := (BankRounding{}).For(LookupEntry{}, nil, nil); step != 0 || reward != "" {
+		t.Errorf("a bank without a rule: step %d, reward %q", step, reward)
+	}
+}

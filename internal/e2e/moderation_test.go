@@ -173,6 +173,11 @@ func TestModerationE2E(t *testing.T) {
 		t.Fatalf("queue row: %+v", page.Items[0])
 	}
 
+	// Nothing was said about the card, and the queue does not make it up.
+	if _, ok := page.Items[0]["payment_system"]; ok {
+		t.Errorf("a submission without a payment system carries one: %+v", page.Items[0])
+	}
+
 	// --- approve → public; the row moves to the published stream ---
 	mod.must("POST", "/api/v1/moderation/pos/"+created.ID+"/approve", nil, nil, 204)
 	if n := merchantHits(t, mod, "Лавка у Автора"); n != 1 {
@@ -228,6 +233,70 @@ func TestModerationE2E(t *testing.T) {
 	mod.must("POST", "/api/v1/moderation/pos/"+created.ID+"/reject", nil, nil, 204)
 	if n := merchantHits(t, author, "Лавка у Автора"); n != 0 {
 		t.Fatalf("pruned row still visible: %d hits", n)
+	}
+
+	// --- the payment system and the comment: moderator first, public after ---
+	var mirPoint struct {
+		ID string `json:"id"`
+	}
+	author.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{
+		"mcc": "5300", "name": "Склад Ромашка", "type": "online",
+		"payment_system": "mir", "comment": "  при оплате на сайте  ",
+	}, &mirPoint, 201)
+	type cardNote struct {
+		PaymentSystem string  `json:"payment_system"`
+		Comment       *string `json:"comment"`
+	}
+	check := func(where string, got cardNote) {
+		t.Helper()
+		if got.PaymentSystem != "mir" || got.Comment == nil || *got.Comment != "при оплате на сайте" {
+			t.Errorf("%s: %+v, want mir and the trimmed comment", where, got)
+		}
+	}
+	var queue struct {
+		Items []cardNote `json:"items"`
+	}
+	mod.must("GET", "/api/v1/moderation/pos", nil, &queue, 200)
+	if len(queue.Items) != 1 {
+		t.Fatalf("queue: %+v", queue)
+	}
+	check("moderation queue", queue.Items[0])
+	operator.must("GET", "/api/pos?query=Ромашка", nil, &queue, 200)
+	check("sidecar list", queue.Items[0])
+	mod.must("POST", "/api/v1/moderation/pos/"+mirPoint.ID+"/approve", nil, nil, 204)
+	var card cardNote
+	mod.must("GET", "/api/v1/mcc/points-of-sale/"+mirPoint.ID, nil, &card, 200)
+	check("approved point", card)
+
+	// The duplicate net: another payment system of the same shop and code is
+	// not a copy; the same one, or none stated, still may be.
+	for system, want := range map[string]int{"": 1, "mir": 1, "visa": 0} {
+		var similar []cardNote
+		author.must("GET", "/api/v1/mcc/points-of-sale/similar?mcc=5300&name=Ромашка&payment_system="+system, nil, &similar, 200)
+		if len(similar) != want {
+			t.Errorf("similar for payment system %q: %d hits, want %d", system, len(similar), want)
+		}
+	}
+	// A record that names no system is offered whatever the new one names.
+	author.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{
+		"mcc": "5262", "name": "Склад Ромашка", "type": "online", "comment": "   ",
+	}, &mirPoint, 201)
+	var plain []cardNote
+	author.must("GET", "/api/v1/mcc/points-of-sale/similar?mcc=5262&name=Ромашка&payment_system=visa", nil, &plain, 200)
+	if len(plain) != 1 || plain[0].PaymentSystem != "" {
+		t.Errorf("similar without a stated system: %+v", plain)
+	}
+	card = cardNote{}
+	author.must("GET", "/api/v1/mcc/points-of-sale/"+mirPoint.ID, nil, &card, 200)
+	if card.Comment != nil {
+		t.Errorf("a blank comment was stored: %q", *card.Comment)
+	}
+	for field, bad := range map[string]string{"comment": strings.Repeat("я", 201), "payment_system": "jcb"} {
+		if got := author.do("POST", "/api/v1/mcc/points-of-sale", map[string]any{
+			"mcc": "5300", "name": "Склад", "type": "online", field: bad,
+		}, nil); got != 422 {
+			t.Errorf("a bad %s: %d, want 422", field, got)
+		}
 	}
 
 	// --- an administrator moderates too ---

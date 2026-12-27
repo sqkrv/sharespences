@@ -157,6 +157,8 @@ export interface POS {
   mcc_code?: number;
   type?: string;
   address?: string;
+  payment_system?: string;
+  comment?: string;
   confirmations?: number;
   created_at: string;
   last_confirmed_at?: string;

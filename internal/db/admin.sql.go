@@ -573,6 +573,8 @@ select p.id,
        p.mcc_code,
        p.type,
        p.address,
+       p.payment_system,
+       p.comment,
        p.confirmations,
        p.created_at,
        p.last_confirmed_at,
@@ -604,6 +606,8 @@ type AdminSearchPOSRow struct {
 	MccCode         *int16
 	Type            NullPointOfSaleType
 	Address         *string
+	PaymentSystem   NullPaymentSystem
+	Comment         *string
 	Confirmations   *int64
 	CreatedAt       time.Time
 	LastConfirmedAt *time.Time
@@ -635,6 +639,8 @@ func (q *Queries) AdminSearchPOS(ctx context.Context, arg AdminSearchPOSParams) 
 			&i.MccCode,
 			&i.Type,
 			&i.Address,
+			&i.PaymentSystem,
+			&i.Comment,
 			&i.Confirmations,
 			&i.CreatedAt,
 			&i.LastConfirmedAt,
@@ -697,7 +703,7 @@ set title                 = $1,
     active                = $5
 where bc.id = $6
   and bc.is_custom
-returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by
+returning bc.id, bc.bank_id, bc.title, bc.canonical_category_id, bc.kind, bc.emoji, bc.is_custom, bc.active, bc.created_by, bc.exact_amount
 `
 
 type AdminUpdateCustomBankCategoryParams struct {
@@ -730,6 +736,7 @@ func (q *Queries) AdminUpdateCustomBankCategory(ctx context.Context, arg AdminUp
 		&i.IsCustom,
 		&i.Active,
 		&i.CreatedBy,
+		&i.ExactAmount,
 	)
 	return i, err
 }

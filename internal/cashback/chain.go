@@ -302,6 +302,9 @@ func chainBoard(codes []ChainCode, systems map[int64][]string, lookup func(code 
 		for i := range *list {
 			if chainRowKey((*list)[i].AvailableEntry) == key {
 				(*list)[i].Codes = append((*list)[i].Codes, code)
+				// Transport codes can be exempt from the bank's step; the merged
+				// row promises only what holds for each of its codes.
+				(*list)[i].Entry.Step = max((*list)[i].Entry.Step, a.Entry.Step)
 				return
 			}
 		}

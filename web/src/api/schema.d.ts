@@ -1545,6 +1545,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -1561,8 +1563,27 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2148,6 +2169,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2164,8 +2187,27 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2273,6 +2315,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2284,8 +2328,27 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2573,6 +2636,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2584,8 +2649,27 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -2600,11 +2684,18 @@ export interface components {
             readonly $schema?: string;
             /** @description офлайн — адрес, онлайн — сайт, приложение — название, другое — описание */
             address?: string;
+            /** @description после модерации виден всем */
+            comment?: string;
             /** @description 4 цифры — из истории транзакций */
             mcc: string;
             /** @description как в выписке или SMS, латиницей */
             merchant_title?: string;
             name: string;
+            /**
+             * @description платёжная система карты, с которой получен код
+             * @enum {string}
+             */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /** @enum {string} */
             type: "offline" | "online" | "app" | "other";
         };
@@ -2629,6 +2720,8 @@ export interface components {
             address?: string;
             /** @description the chain the point belongs to; only in the answer for one point */
             chain?: components["schemas"]["ChainRefDTO"];
+            /** @description free text from whoever added the point; only on a single point */
+            comment?: string;
             /** Format: int64 */
             confirmations: number;
             id: string;
@@ -2639,6 +2732,11 @@ export interface components {
             name: string;
             /** @enum {string} */
             origin: "mcc_codes" | "user_manual" | "user_transaction" | "admin";
+            /**
+             * @description the card's payment system the code was seen with; only on a single point, absent when not stated
+             * @enum {string}
+             */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /**
              * @description pending rows are the caller's own submissions awaiting moderation
              * @enum {string}
@@ -2686,6 +2784,7 @@ export interface components {
         };
         ModerationRowDTO: {
             address?: string;
+            comment?: string;
             created_at: string;
             id: string;
             mcc?: string;
@@ -2696,6 +2795,8 @@ export interface components {
             name: string;
             /** @enum {string} */
             origin: "mcc_codes" | "user_manual" | "user_transaction" | "admin";
+            /** @enum {string} */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /** @enum {string} */
             type?: "offline" | "online" | "app" | "other";
         };
@@ -2862,6 +2963,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2873,8 +2976,27 @@ export interface components {
             period_end: string;
             period_start: string;
             points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
             /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
             raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
             /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
             stacked_regular?: string;
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
@@ -3524,6 +3646,8 @@ export interface components {
             id: string;
             mcc: string;
             name: string;
+            /** @enum {string} */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
         };
         SlotCandidateDTO: {
             /** Format: int64 */
@@ -6110,6 +6234,8 @@ export interface operations {
             query: {
                 mcc: string;
                 name: string;
+                /** @description leaves out the points that name another one */
+                payment_system?: "" | "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             };
             header?: never;
             path?: never;

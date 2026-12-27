@@ -122,3 +122,27 @@ func TestBestCard(t *testing.T) {
 		}
 	}
 }
+
+// A bank's base rate counts transport codes exactly and the others by full
+// 100 ₽: one row for both codes keeps the step.
+func TestChainRowKeepsTheStep(t *testing.T) {
+	for _, codes := range [][]ChainCode{{{MCC: 4111}, {MCC: 5411}}, {{MCC: 4111}, {MCC: 4789}}} {
+		board, err := chainBoard(codes, nil, func(code int16) (MCCBoard, error) {
+			e := LookupEntry{ClientID: 1, RawTitle: "Все покупки", Step: 100}
+			if code != 5411 {
+				e.Step = 0
+			}
+			return MCCBoard{Base: []LookupEntry{e}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := int32(0)
+		if codes[1].MCC == 5411 {
+			want = 100
+		}
+		if len(board.Base) != 1 || board.Base[0].Entry.Step != want || board.Base[0].Codes != nil {
+			t.Errorf("%v: %+v, want one row with step %d", codes, board.Base, want)
+		}
+	}
+}

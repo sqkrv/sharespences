@@ -153,6 +153,8 @@ type POSDTO struct {
 	MccCode         *int16    `json:"mcc_code,omitempty"`
 	Type            *string   `json:"type,omitempty"`
 	Address         *string   `json:"address,omitempty"`
+	PaymentSystem   string    `json:"payment_system,omitempty"`
+	Comment         *string   `json:"comment,omitempty"`
 	Confirmations   *int64    `json:"confirmations,omitempty"`
 	CreatedAt       string    `json:"created_at"`
 	LastConfirmedAt *string   `json:"last_confirmed_at,omitempty"`
@@ -651,6 +653,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			d := POSDTO{
 				ID: p.ID, Name: p.Name, MerchantTitle: p.MerchantTitle,
 				MccCode: p.MccCode, Address: p.Address, Confirmations: p.Confirmations,
+				PaymentSystem: string(p.PaymentSystem.PaymentSystem), Comment: p.Comment,
 				CreatedAt: p.CreatedAt.Format("2006-01-02"),
 				Status:    string(p.Status), Author: p.Author, ModerationNote: p.ModerationNote,
 			}

@@ -13,9 +13,9 @@ import (
 )
 
 const createUserPointOfSale = `-- name: CreateUserPointOfSale :one
-insert into point_of_sale (name, merchant_title, mcc_code, type, address, status, author_user_id, origin)
-values ($1, $2, $3, $4, $5, 'pending', $6, 'user_manual')
-returning id, name, merchant_title, mcc_code, type, address, confirmations, created_at, last_confirmed_at, location, status, author_user_id, origin, user_confirmations, moderation_note, moderated_at, name_key
+insert into point_of_sale (name, merchant_title, mcc_code, type, address, payment_system, comment, status, author_user_id, origin)
+values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, 'user_manual')
+returning id, name, merchant_title, mcc_code, type, address, confirmations, created_at, last_confirmed_at, location, status, author_user_id, origin, user_confirmations, moderation_note, moderated_at, name_key, payment_system, comment
 `
 
 type CreateUserPointOfSaleParams struct {
@@ -24,6 +24,8 @@ type CreateUserPointOfSaleParams struct {
 	MccCode       *int16
 	Type          NullPointOfSaleType
 	Address       *string
+	PaymentSystem NullPaymentSystem
+	Comment       *string
 	AuthorUserID  *uuid.UUID
 }
 
@@ -34,6 +36,8 @@ func (q *Queries) CreateUserPointOfSale(ctx context.Context, arg CreateUserPoint
 		arg.MccCode,
 		arg.Type,
 		arg.Address,
+		arg.PaymentSystem,
+		arg.Comment,
 		arg.AuthorUserID,
 	)
 	var i PointOfSale
@@ -55,6 +59,8 @@ func (q *Queries) CreateUserPointOfSale(ctx context.Context, arg CreateUserPoint
 		&i.ModerationNote,
 		&i.ModeratedAt,
 		&i.NameKey,
+		&i.PaymentSystem,
+		&i.Comment,
 	)
 	return i, err
 }
@@ -77,7 +83,7 @@ func (q *Queries) FindChainByHost(ctx context.Context, host string) (int64, erro
 }
 
 const findSimilarPointsOfSale = `-- name: FindSimilarPointsOfSale :many
-select id, name, merchant_title, mcc_code
+select id, name, merchant_title, mcc_code, coalesce(payment_system::text, '')::text as payment_system
 from point_of_sale
 where mcc_code = $1
   and (status = 'approved' or (author_user_id = $2::uuid and status = 'pending'))
@@ -87,15 +93,17 @@ where mcc_code = $1
   and ($3::text = '' or coalesce(type::text, '') = $3::text)
   and (translate(lower(name), 'ё', 'е') like '%' || translate(lower($4::text), 'ё', 'е') || '%'
     or translate(lower($4::text), 'ё', 'е') like '%' || translate(lower(name), 'ё', 'е') || '%')
+  and ($5::text = '' or payment_system is null or payment_system::text = $5::text)
 order by confirmations desc nulls last, name
 limit 3
 `
 
 type FindSimilarPointsOfSaleParams struct {
-	MccCode *int16
-	UserID  uuid.UUID
-	PosType string
-	Name    string
+	MccCode       *int16
+	UserID        uuid.UUID
+	PosType       string
+	Name          string
+	PaymentSystem string
 }
 
 type FindSimilarPointsOfSaleRow struct {
@@ -103,16 +111,20 @@ type FindSimilarPointsOfSaleRow struct {
 	Name          string
 	MerchantTitle *string
 	MccCode       *int16
+	PaymentSystem string
 }
 
 // The 5e duplicate net: same MCC and either name contains the other —
 // «Хлебник» must catch a new «Пекарня Хлебник» before a copy is created.
+// Two records that name different payment systems are not copies: the code may
+// hold for one card and not for the other. One that names none can still be.
 func (q *Queries) FindSimilarPointsOfSale(ctx context.Context, arg FindSimilarPointsOfSaleParams) ([]FindSimilarPointsOfSaleRow, error) {
 	rows, err := q.db.Query(ctx, findSimilarPointsOfSale,
 		arg.MccCode,
 		arg.UserID,
 		arg.PosType,
 		arg.Name,
+		arg.PaymentSystem,
 	)
 	if err != nil {
 		return nil, err
@@ -126,6 +138,7 @@ func (q *Queries) FindSimilarPointsOfSale(ctx context.Context, arg FindSimilarPo
 			&i.Name,
 			&i.MerchantTitle,
 			&i.MccCode,
+			&i.PaymentSystem,
 		); err != nil {
 			return nil, err
 		}
@@ -179,6 +192,8 @@ select id,
        last_confirmed_at,
        status,
        origin::text as origin,
+       coalesce(payment_system::text, '')::text as payment_system,
+       comment,
        sp.chain_id
 from point_of_sale
 left join chain_spelling sp on sp.spelling = point_of_sale.name_key
@@ -208,6 +223,8 @@ type GetPointOfSaleRow struct {
 	LastConfirmedAt   *time.Time
 	Status            PointOfSaleStatus
 	Origin            string
+	PaymentSystem     string
+	Comment           *string
 	ChainID           *int64
 }
 
@@ -228,6 +245,8 @@ func (q *Queries) GetPointOfSale(ctx context.Context, arg GetPointOfSaleParams) 
 		&i.LastConfirmedAt,
 		&i.Status,
 		&i.Origin,
+		&i.PaymentSystem,
+		&i.Comment,
 		&i.ChainID,
 	)
 	return i, err
@@ -732,6 +751,8 @@ select p.id,
        m.name as mcc_name,
        coalesce(p.type::text, '')::text as pos_type,
        p.address,
+       coalesce(p.payment_system::text, '')::text as payment_system,
+       p.comment,
        p.origin::text                   as origin,
        p.created_at,
        count(*) over ()::bigint         as total
@@ -755,6 +776,8 @@ type ModerationListPendingPOSRow struct {
 	MccName       *string
 	PosType       string
 	Address       *string
+	PaymentSystem string
+	Comment       *string
 	Origin        string
 	CreatedAt     time.Time
 	Total         int64
@@ -782,6 +805,8 @@ func (q *Queries) ModerationListPendingPOS(ctx context.Context, arg ModerationLi
 			&i.MccName,
 			&i.PosType,
 			&i.Address,
+			&i.PaymentSystem,
+			&i.Comment,
 			&i.Origin,
 			&i.CreatedAt,
 			&i.Total,
@@ -804,6 +829,8 @@ select p.id,
        m.name as mcc_name,
        coalesce(p.type::text, '')::text as pos_type,
        p.address,
+       coalesce(p.payment_system::text, '')::text as payment_system,
+       p.comment,
        p.origin::text                   as origin,
        p.created_at,
        p.moderated_at,
@@ -829,6 +856,8 @@ type ModerationListPublishedPOSRow struct {
 	MccName       *string
 	PosType       string
 	Address       *string
+	PaymentSystem string
+	Comment       *string
 	Origin        string
 	CreatedAt     time.Time
 	ModeratedAt   *time.Time
@@ -856,6 +885,8 @@ func (q *Queries) ModerationListPublishedPOS(ctx context.Context, arg Moderation
 			&i.MccName,
 			&i.PosType,
 			&i.Address,
+			&i.PaymentSystem,
+			&i.Comment,
 			&i.Origin,
 			&i.CreatedAt,
 			&i.ModeratedAt,

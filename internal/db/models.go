@@ -923,6 +923,8 @@ type BankCategory struct {
 	IsCustom            bool
 	Active              bool
 	CreatedBy           *uuid.UUID
+	// the program's purchase_step does not apply: category = while this category pays; codes = to its codes whichever rate of the bank pays
+	ExactAmount *string
 }
 
 type BankCategoryAlias struct {
@@ -987,6 +989,10 @@ type CashbackProgram struct {
 	Notes             *string
 	MidPeriodAdd      CashbackMidPeriodAdd
 	Activation        CashbackActivation
+	// only full steps of this many rubles are counted, per purchase; null = the exact amount
+	PurchaseStep *int32
+	// how the cashback of one purchase becomes a whole number; null = the terms do not say, or it stays exact
+	RewardRounding *string
 }
 
 type Category struct {
@@ -1244,6 +1250,10 @@ type PointOfSale struct {
 	ModerationNote    *string
 	ModeratedAt       *time.Time
 	NameKey           *string
+	// the payment system of the card this code was seen with; null = not stated
+	PaymentSystem NullPaymentSystem
+	// free text from whoever added the point, public once the point is approved
+	Comment *string
 }
 
 type ProgramTier struct {
@@ -1256,6 +1266,14 @@ type ProgramTier struct {
 	CapPerCategory     *decimal.Decimal
 	MaxCategories      *int32
 	Notes              *string
+	// the largest single purchase counted for cashback, in rubles; null = the terms name none
+	PurchaseCeiling *decimal.Decimal
+	// excess = only the part above it earns nothing; whole = a purchase of this amount or more earns nothing; unstated = the terms name the amount and not the consequence
+	PurchaseCeilingOver *string
+	// all = every rate of the program; all_purchases = only the rate paid on all purchases, not the picked categories
+	PurchaseCeilingScope *string
+	// the program's purchase_step does not apply to this tariff
+	ExactAmount bool
 }
 
 type ReceiptPosition struct {

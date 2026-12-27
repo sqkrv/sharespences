@@ -68,6 +68,8 @@ type MerchantDTO struct {
 	UserConfirmations int64      `json:"user_confirmations"`
 	LastConfirmedAt   *time.Time `json:"last_confirmed_at,omitempty"`
 	Status            string     `json:"status,omitempty" enum:"approved,pending" doc:"pending rows are the caller's own submissions awaiting moderation"`
+	PaymentSystem     string     `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express" doc:"the card's payment system the code was seen with; only on a single point, absent when not stated"`
+	Comment           *string    `json:"comment,omitempty" doc:"free text from whoever added the point; only on a single point"`
 	// Chain is what the point's own screen draws beside its name.
 	Chain *ChainRefDTO `json:"chain,omitempty" doc:"the chain the point belongs to; only in the answer for one point"`
 }
@@ -82,9 +84,10 @@ type ChainRefDTO struct {
 // SimilarPointDTO is one 5e duplicate-net hit: an existing точка the form
 // offers to open instead of creating a copy.
 type SimilarPointDTO struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	MCC  string `json:"mcc"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	MCC           string `json:"mcc"`
+	PaymentSystem string `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express"`
 }
 
 // MerchantSearchDTO wraps the page in an object so the count travels with
@@ -226,6 +229,8 @@ type ModerationRowDTO struct {
 	MCCName       *string `json:"mcc_name,omitempty" doc:"словарное название кода — категория в свёрнутой строке"`
 	Type          *string `json:"type,omitempty" enum:"offline,online,app,other"`
 	Address       *string `json:"address,omitempty"`
+	PaymentSystem string  `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express"`
+	Comment       *string `json:"comment,omitempty"`
 	Origin        string  `json:"origin" enum:"mcc_codes,user_manual,user_transaction,admin"`
 	CreatedAt     string  `json:"created_at"`
 	// ModeratedAt is the verdict moment — for a manual row also its publish
@@ -306,6 +311,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Address: r.Address, LastConfirmedAt: r.LastConfirmedAt,
 			Status: string(r.Status),
 			Origin: r.Origin, UserConfirmations: r.UserConfirmations,
+			PaymentSystem: r.PaymentSystem, Comment: r.Comment,
 		}
 		if r.MccCode != nil {
 			d.MCC = FormatCode(*r.MccCode)
@@ -465,18 +471,20 @@ func RegisterHTTP(api huma.API, s *Service) {
 	}, func(ctx context.Context, in *struct {
 		Code string `query:"mcc" required:"true" pattern:"^[0-9]{3,4}$"`
 		Name string `query:"name" required:"true" minLength:"2"`
+		// Empty = not stated: then every record of the code counts.
+		PaymentSystem string `query:"payment_system" enum:",visa,mastercard,mir,unionpay,american_express" doc:"leaves out the points that name another one"`
 	}) (*struct{ Body []SimilarPointDTO }, error) {
 		code, err := ParseCode(in.Code)
 		if err != nil {
 			return nil, httpErr(err)
 		}
-		rows, err := s.SimilarPoints(ctx, auth.UserID(ctx), code, in.Name)
+		rows, err := s.SimilarPoints(ctx, auth.UserID(ctx), code, in.Name, in.PaymentSystem)
 		if err != nil {
 			return nil, err
 		}
 		out := make([]SimilarPointDTO, len(rows))
 		for i, r := range rows {
-			out[i] = SimilarPointDTO{ID: r.ID.String(), Name: r.Name}
+			out[i] = SimilarPointDTO{ID: r.ID.String(), Name: r.Name, PaymentSystem: r.PaymentSystem}
 			if r.MccCode != nil {
 				out[i].MCC = FormatCode(*r.MccCode)
 			}
@@ -495,11 +503,17 @@ func RegisterHTTP(api huma.API, s *Service) {
 			MerchantTitle *string `json:"merchant_title,omitempty" maxLength:"120" doc:"как в выписке или SMS, латиницей"`
 			Type          string  `json:"type" enum:"offline,online,app,other"`
 			Address       *string `json:"address,omitempty" maxLength:"250" doc:"офлайн — адрес, онлайн — сайт, приложение — название, другое — описание"`
+			PaymentSystem *string `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express" doc:"платёжная система карты, с которой получен код"`
+			Comment       *string `json:"comment,omitempty" maxLength:"200" doc:"после модерации виден всем"`
 		}
 	}) (*struct{ Body MerchantDTO }, error) {
 		code, err := ParseCode(in.Body.MCC)
 		if err != nil {
 			return nil, httpErr(err)
+		}
+		var system db.NullPaymentSystem
+		if in.Body.PaymentSystem != nil {
+			system = db.NullPaymentSystem{PaymentSystem: db.PaymentSystem(*in.Body.PaymentSystem), Valid: true}
 		}
 		p, err := s.CreatePoint(ctx, auth.UserID(ctx), db.CreateUserPointOfSaleParams{
 			Name:          in.Body.Name,
@@ -507,11 +521,14 @@ func RegisterHTTP(api huma.API, s *Service) {
 			MccCode:       &code,
 			Type:          db.NullPointOfSaleType{PointOfSaleType: db.PointOfSaleType(in.Body.Type), Valid: true},
 			Address:       in.Body.Address,
+			PaymentSystem: system,
+			Comment:       in.Body.Comment,
 		})
 		if err != nil {
 			return nil, httpErr(err)
 		}
-		d := MerchantDTO{ID: p.ID.String(), Name: p.Name, MerchantTitle: p.MerchantTitle, Status: string(p.Status)}
+		d := MerchantDTO{ID: p.ID.String(), Name: p.Name, MerchantTitle: p.MerchantTitle, Status: string(p.Status),
+			PaymentSystem: string(p.PaymentSystem.PaymentSystem), Comment: p.Comment}
 		if p.MccCode != nil {
 			d.MCC = FormatCode(*p.MccCode)
 		}
@@ -573,10 +590,10 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Items []ModerationRowDTO `json:"items"`
 	}
 	rowDTO := func(id uuid.UUID, name string, merchantTitle *string, mccCode *int16, mccName *string,
-		posType string, address *string, origin string, createdAt time.Time) ModerationRowDTO {
+		posType string, address *string, paymentSystem string, comment *string, origin string, createdAt time.Time) ModerationRowDTO {
 		d := ModerationRowDTO{
 			ID: id.String(), Name: name, MerchantTitle: merchantTitle, MCCName: mccName,
-			Address: address, Origin: origin,
+			Address: address, PaymentSystem: paymentSystem, Comment: comment, Origin: origin,
 			CreatedAt: createdAt.Format("2006-01-02 15:04"),
 		}
 		if mccCode != nil {
@@ -606,7 +623,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			}
 			for _, r := range rows {
 				out.Body.Total = r.Total
-				d := rowDTO(r.ID, r.Name, r.MerchantTitle, r.MccCode, r.MccName, r.PosType, r.Address, r.Origin, r.CreatedAt)
+				d := rowDTO(r.ID, r.Name, r.MerchantTitle, r.MccCode, r.MccName, r.PosType, r.Address, r.PaymentSystem, r.Comment, r.Origin, r.CreatedAt)
 				if r.ModeratedAt != nil {
 					m := r.ModeratedAt.Format("2006-01-02 15:04")
 					d.ModeratedAt = &m
@@ -622,7 +639,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 		for _, r := range rows {
 			out.Body.Total = r.Total
 			out.Body.Items = append(out.Body.Items,
-				rowDTO(r.ID, r.Name, r.MerchantTitle, r.MccCode, r.MccName, r.PosType, r.Address, r.Origin, r.CreatedAt))
+				rowDTO(r.ID, r.Name, r.MerchantTitle, r.MccCode, r.MccName, r.PosType, r.Address, r.PaymentSystem, r.Comment, r.Origin, r.CreatedAt))
 		}
 		return out, nil
 	})

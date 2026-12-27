@@ -39,9 +39,10 @@ func TestTierTermsMatchPublishedRules(t *testing.T) {
 		{"МКБ", "Премиальный без сегмента «Премиум»", "5000", "", 4},
 		{"МКБ", "Премиальный", "20000", "", 4},
 		{"МКБ", "Эксклюзивный", "50000", "", 4},
-		{"СберБанк", "СберПремьер", "20000", "", 5},
-		{"СберБанк", "Премиальное обслуживание, уровень 4", "50000", "", 5},
-		{"СберБанк", "Премиальное обслуживание, уровни 5 и 6", "", "", 6},
+		{"СберБанк", "СберПремьер, уровни 1–3", "20000", "", 5},
+		{"СберБанк", "СберПервый, уровень 4", "50000", "", 5},
+		{"СберБанк", "СберПервый 5, Private Banking 6", "", "", 6},
+		{"СберБанк", "СберПервый (старый пакет)", "20000", "", 5},
 		{"Т-Банк", "Private", "100000", "", 0},
 		{"ОТП Банк", "ОТП Карта", "3000", "", 4},
 		{"ОТП Банк", "Зарплатный клиент", "5000", "", 5},
@@ -136,6 +137,55 @@ func TestCatalogCarriesCurrentPickerRows(t *testing.T) {
 	} {
 		if !have[[2]string{w[0], cashback.NormalizeTitle(w[1])}] {
 			t.Errorf("%s «%s» missing from the catalog", w[0], w[1])
+		}
+	}
+}
+
+// A misspelt tier would leave its ceiling unseeded without an error.
+func TestPurchaseCeilingsNameSeededTiers(t *testing.T) {
+	seen := map[[2]string]bool{}
+	for _, c := range purchaseCeilings {
+		tiers := map[string]bool{}
+		for _, tr := range findProgram(t, c.bank).tiers {
+			tiers[tr.name] = true
+		}
+		for _, name := range c.tiers {
+			if !tiers[name] {
+				t.Errorf("%s / %s: no such tier", c.bank, name)
+			}
+			if key := [2]string{c.bank, name}; seen[key] {
+				t.Errorf("%s / %s: listed twice", c.bank, name)
+			} else {
+				seen[key] = true
+			}
+		}
+	}
+}
+
+// The same for the rounding of a purchase: a misspelt tariff or category would
+// silently lose its exception.
+func TestPurchaseStepsNameSeededRows(t *testing.T) {
+	for _, s := range purchaseSteps {
+		tiers := map[string]bool{}
+		for _, tr := range findProgram(t, s.bank).tiers {
+			tiers[tr.name] = true
+		}
+		for _, name := range s.exactTiers {
+			if !tiers[name] {
+				t.Errorf("%s / %s: no such tier", s.bank, name)
+			}
+		}
+		for title := range s.exact {
+			found := false
+			for _, c := range bankCategories {
+				found = found || (c.bank == s.bank && c.title == title)
+			}
+			if !found {
+				t.Errorf("%s / %s: no such category", s.bank, title)
+			}
+		}
+		if (len(s.exactTiers) > 0 || len(s.exact) > 0) && s.step == 0 {
+			t.Errorf("%s: exceptions without a step", s.bank)
 		}
 	}
 }

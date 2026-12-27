@@ -265,14 +265,16 @@ var programs = []program{
 			{name: "Подписка СберПрайм", paid: true, capValue: "10000", capScope: "total", maxCategories: 5,
 				notes: sberAsOf + "; та же ступень — ТП «Формула выгоды»"},
 			{name: "Подписка СберПрайм+", paid: true, capValue: "15000", capScope: "total", maxCategories: 5, notes: sberAsOf},
-			{name: "СберПремьер", capValue: "20000", capScope: "total", maxCategories: 5,
-				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровней 1–3; та же ступень — «СберПервый»"},
-			{name: "Премиальное обслуживание, уровень 4", capValue: "50000", capScope: "total", maxCategories: 5,
-				notes: sberAsOf + "; 20 000 бонусов для держателя дополнительной карты, а не владельца пакета"},
-			{name: "Премиальное обслуживание, уровни 5 и 6", capScope: "total", maxCategories: 6,
-				notes: sberAsOf + "; лимит не установлен; на уровне 5 держателю дополнительной карты — 20 000 бонусов"},
+			{name: "СберПремьер, уровни 1–3", capValue: "20000", capScope: "total", maxCategories: 5,
+				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровней 1–3"},
+			{name: "СберПервый, уровень 4", capValue: "50000", capScope: "total", maxCategories: 5,
+				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровня 4; 20 000 бонусов для держателя дополнительной карты, а не владельца пакета"},
+			{name: "СберПервый 5, Private Banking 6", capScope: "total", maxCategories: 6,
+				notes: sberAsOf + "; пакет услуг «Премиальное обслуживание» уровней 5 и 6; лимит не установлен; на уровне 5 держателю дополнительной карты — 20 000 бонусов"},
 			{name: "Sber Private Banking", capScope: "total", maxCategories: 6,
 				notes: sberAsOf + "; лимит не установлен; категории назначаются банком, самостоятельная активация не требуется"},
+			{name: "СберПервый (старый пакет)", capValue: "20000", capScope: "total", maxCategories: 5,
+				notes: sberAsOf + "; отдельный пакет услуг «СберПервый», закрыт для новых клиентов"},
 		},
 	},
 	{
@@ -1785,6 +1787,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
+	if err := seedPurchaseCeilings(ctx, pool); err != nil {
+		return err
+	}
+
 	for _, c := range canonicalCategories {
 		if _, err := pool.Exec(ctx, `
 			insert into canonical_category (slug, title_ru, emoji)
@@ -1866,6 +1872,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 		if err := seedBankCategory(ctx, pool, c); err != nil {
 			return fmt.Errorf("seed bank category %s/%s: %w", c.bank, c.title, err)
 		}
+	}
+	if err := seedPurchaseSteps(ctx, pool); err != nil {
+		return err
 	}
 
 	if err := seedBankServices(ctx, pool); err != nil {

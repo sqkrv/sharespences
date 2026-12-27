@@ -1772,6 +1772,7 @@ func partnerEntryOf(p db.ListPartnerOffersForUserRow) LookupEntry {
 		PartnerID:       p.ID,
 		PartnerScope:    PartnerScope(p.ScopeKind),
 		NeedsActivation: p.RequiresActivation && p.ActivatedAt == nil,
+		MinAmount:       p.MinAmount,
 	}
 	if p.CurrencyKind.Valid {
 		e.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)
@@ -1965,7 +1966,15 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 	if err != nil {
 		return nil, err
 	}
-	return matchPartners(partners, query, onDate), nil
+	entries := matchPartners(partners, query, onDate)
+	setTerms, err := s.purchaseTerms(ctx, userID, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := range entries {
+		setTerms(&entries[i], false)
+	}
+	return entries, nil
 }
 
 func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, onDate time.Time) []LookupEntry {
@@ -2267,5 +2276,68 @@ func (s *Service) boardOf(ctx context.Context, userID uuid.UUID, members []Membe
 			board.Base = append(board.Base, e)
 		}
 	}
+
+	setTerms, err := s.purchaseTerms(ctx, userID, matched)
+	if err != nil {
+		return board, err
+	}
+	for i := range board.Ranked {
+		setTerms(&board.Ranked[i], false)
+	}
+	for i := range board.Available {
+		setTerms(&board.Available[i].Entry, false)
+	}
+	for i := range board.Base {
+		setTerms(&board.Base[i], true)
+	}
 	return board, nil
+}
+
+// purchaseTerms fills in what a bank does with one purchase, for the viewer's
+// own cards and for shared ones: its ceiling and its rounding. matched are the
+// bank categories that hold the looked-up code.
+func (s *Service) purchaseTerms(ctx context.Context, userID uuid.UUID, matched map[int64]bool) (func(e *LookupEntry, allPurchases bool), error) {
+	rows, err := s.Q.ListPurchaseCeilings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := s.Q.ListPurchaseRounding(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clients, err := s.Q.ListBankClientsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tiers := make([]TierCeiling, len(rows))
+	for i, r := range rows {
+		tiers[i] = TierCeiling{TierID: r.ProgramTierID, BankName: r.BankName}
+		if r.PurchaseCeiling != nil && r.PurchaseCeilingOver != nil && r.PurchaseCeilingScope != nil {
+			tiers[i].Ceiling = &PurchaseCeiling{
+				Amount:           *r.PurchaseCeiling,
+				Over:             CeilingOver(*r.PurchaseCeilingOver),
+				AllPurchasesOnly: *r.PurchaseCeilingScope == "all_purchases",
+			}
+		}
+	}
+	ceilings := NewPurchaseCeilings(tiers)
+	tierOf := make(map[int64]*int64, len(clients))
+	for _, c := range clients {
+		tierOf[c.ID] = c.ProgramTierID
+	}
+	rounding := make(map[string]BankRounding, len(steps))
+	for _, r := range steps {
+		b := BankRounding{ExactTiers: r.ExactTiers, ExactCategories: r.ExactCategories, ExactCodesOf: r.ExactCodesOf}
+		if r.PurchaseStep != nil {
+			b.Step = *r.PurchaseStep
+		}
+		if r.RewardRounding != nil {
+			b.Reward = RewardRounding(*r.RewardRounding)
+		}
+		rounding[r.BankName] = b
+	}
+	return func(e *LookupEntry, allPurchases bool) {
+		e.Ceiling = ceilings.For(*e, tierOf[e.ClientID], allPurchases)
+		e.Step, e.Rounding = rounding[e.BankName].For(*e, tierOf[e.ClientID], matched)
+	}, nil
 }
