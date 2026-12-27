@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, unwrap } from "../api/client";
 import { useCategories } from "../hooks";
-import { BackButton, Btn, Card, ErrMsg, Field, Input } from "../components/ui";
-import { FALLBACK_EMOJI } from "../lib";
+import { BackButton, Btn, Card, Chevron, ErrMsg, Field, Input } from "../components/ui";
+import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
+import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU } from "../lib";
 
 // CB-13 «Новая точка» (redesign 5e): the zero-results tail of «Поиск», по
 // модели mcc-codes — the MCC is the main field, the category is derived
@@ -29,6 +30,10 @@ const TAIL: Record<PosType, { label: string; placeholder: string }> = {
   other: { label: "Описание", placeholder: "терминал у курьера, в транспорте…" },
 };
 
+// The systems a code has been seen to depend on.
+const SYSTEMS = ["mir", "visa", "mastercard"] as const;
+type PaySystem = (typeof SYSTEMS)[number];
+
 export default function PosNew() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -39,6 +44,9 @@ export default function PosNew() {
   const [merchant, setMerchant] = useState("");
   const [type, setType] = useState<PosType>("offline");
   const [tail, setTail] = useState("");
+  const [more, setMore] = useState(false);
+  const [system, setSystem] = useState<PaySystem | null>(null);
+  const [comment, setComment] = useState("");
 
   const codeReady = /^\d{3,4}$/.test(mcc);
   const resolve = useQuery({
@@ -52,14 +60,15 @@ export default function PosNew() {
   const canon = canonRef && (categories.data ?? []).find((c) => c.slug === canonRef.slug);
 
   // The duplicate net: same MCC + similar name → open the existing карточка,
-  // считать will the same one.
+  // считать will the same one. A record for another payment system is not a
+  // copy: the server leaves it out.
   const similar = useQuery({
-    queryKey: ["pos-similar", mcc, name.trim()],
+    queryKey: ["pos-similar", mcc, name.trim(), system],
     enabled: codeReady && name.trim().length >= 2,
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/mcc/points-of-sale/similar", {
-          params: { query: { mcc, name: name.trim() } },
+          params: { query: { mcc, name: name.trim(), ...(system ? { payment_system: system } : {}) } },
         }),
       ) ?? [],
   });
@@ -75,6 +84,8 @@ export default function PosNew() {
             ...(merchant.trim() ? { merchant_title: merchant.trim() } : {}),
             type,
             ...(tail.trim() ? { address: tail.trim() } : {}),
+            ...(system ? { payment_system: system } : {}),
+            ...(comment.trim() ? { comment: comment.trim() } : {}),
           },
         }),
       ),
@@ -147,7 +158,10 @@ export default function PosNew() {
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-gold">
                   Похожая точка уже есть
-                  <span className="block text-[11px] font-medium text-tx3">«{dupe.name}» · MCC {dupe.mcc}</span>
+                  <span className="block text-[11px] font-medium text-tx3">
+                    «{dupe.name}», MCC {dupe.mcc}
+                    {dupe.payment_system && `, карты ${PAYMENT_SYSTEM_RU[dupe.payment_system]}`}
+                  </span>
                 </span>
                 <Btn
                   type="button"
@@ -158,7 +172,11 @@ export default function PosNew() {
                   Открыть
                 </Btn>
               </div>
-              <p className="text-[10px] font-medium text-tx4">Если это она — не создавай копию: считать будет та же карточка.</p>
+              <p className="text-[10px] font-medium text-tx4">
+                {system && !dupe.payment_system
+                  ? `В ней не указана платёжная система. Если код такой только у карт ${PAYMENT_SYSTEM_RU[system]}, сохрани свою запись.`
+                  : "Если это она — не создавай копию: считать будет та же карточка."}
+              </p>
             </div>
           )}
 
@@ -191,6 +209,51 @@ export default function PosNew() {
           </Field>
           {type === "offline" && (
             <p className="text-[10px] font-medium text-tx4">Если терминал у курьера или в транспорте — выбери «Другое» и так и напиши.</p>
+          )}
+
+          <button
+            type="button"
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+            className="flex w-full items-center gap-2 border-t border-brd pt-3 text-left"
+          >
+            <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-tx2">
+              Платёжная система и комментарий
+              <span className="block text-[10px] font-medium text-tx4">не обязательно</span>
+            </span>
+            <Chevron open={more} />
+          </button>
+          {more && (
+            <div className="space-y-3" data-sid="CB-13.c">
+              <Field label="Платёжная система" group>
+                <span className="flex gap-1.5">
+                  {SYSTEMS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={system === s}
+                      onClick={() => setSystem(system === s ? null : s)}
+                      className={`flex h-9 flex-1 items-center justify-center rounded-xl border ${system === s ? "border-acc bg-acc/15 text-accl" : "border-brd2 bg-srf2 text-tx3"}`}
+                    >
+                      <PaymentSystemLogo system={s} />
+                    </button>
+                  ))}
+                </span>
+              </Field>
+              <p className="text-[10px] font-medium text-tx4">
+                Какой картой ты платил. У одного магазина код бывает разным для Мир, Visa и Mastercard. Второе нажатие снимает выбор.
+              </p>
+              <Field label="Комментарий">
+                <textarea
+                  className="min-h-[60px] w-full rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-sm font-medium text-tx placeholder:text-tx4 focus:border-acc focus:outline-none"
+                  maxLength={200}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="при оплате в приложении код другой"
+                />
+              </Field>
+              <p className="text-[10px] font-medium text-tx4">До 200 символов. После модерации его увидят все, поэтому без личных данных.</p>
+            </div>
           )}
 
           <Btn type="submit" className="w-full" disabled={save.isPending || !codeReady || unknownCode}>

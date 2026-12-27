@@ -16,7 +16,7 @@ import { useMe } from "../auth";
 import { useCategories } from "../hooks";
 import { BackButton, Btn, Empty, ErrMsg, SegTabs, Spinner } from "../components/ui";
 import { Sheet } from "../components/Sheet";
-import { FALLBACK_EMOJI, afterDecision, dayWords } from "../lib";
+import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU, afterDecision, dayWords } from "../lib";
 
 type Tab = "pending" | "published";
 type Row = Schemas["ModerationRowDTO"];
@@ -52,10 +52,14 @@ function ExpandedCard({ row, onApprove, onReject, busy }: { row: Row; onApprove:
   const canonRef = (resolve.data?.canonicals ?? [])[0];
   const canon = canonRef && (categories.data ?? []).find((c) => c.slug === canonRef.slug);
   const similar = useQuery({
-    queryKey: ["pos-similar", row.mcc, row.name],
+    queryKey: ["pos-similar", row.mcc, row.name, row.payment_system ?? null],
     enabled: !!row.mcc && row.name.length >= 2,
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/mcc/points-of-sale/similar", { params: { query: { mcc: row.mcc ?? "", name: row.name } } })) ?? [],
+      unwrap(
+        await api.GET("/api/v1/mcc/points-of-sale/similar", {
+          params: { query: { mcc: row.mcc ?? "", name: row.name, payment_system: row.payment_system } },
+        }),
+      ) ?? [],
   });
   const hits = (similar.data ?? []).filter((s) => s.id !== row.id).slice(0, 2);
 
@@ -91,6 +95,18 @@ function ExpandedCard({ row, onApprove, onReject, busy }: { row: Row; onApprove:
             <span className="min-w-0 flex-1 font-mono font-semibold text-tx">{row.merchant_title}</span>
           </div>
         )}
+        {row.payment_system && (
+          <div className="flex gap-2 text-[11.5px]">
+            <span className={label}>Платёжная система</span>
+            <span className="min-w-0 flex-1 font-semibold text-tx">{PAYMENT_SYSTEM_RU[row.payment_system]}</span>
+          </div>
+        )}
+        {row.comment && (
+          <div className="flex gap-2 text-[11.5px]">
+            <span className={label}>Комментарий</span>
+            <span className="min-w-0 flex-1 font-semibold break-words text-tx">{row.comment}</span>
+          </div>
+        )}
         {hits.length > 0 && (
           <div className="flex gap-2 text-[11.5px]">
             <span className={label}>Похожие</span>
@@ -102,7 +118,8 @@ function ExpandedCard({ row, onApprove, onReject, busy }: { row: Row; onApprove:
                   className="block max-w-full truncate text-left font-semibold text-gold"
                   onClick={() => navigate(`/pos?mcc=${h.mcc}&merchant=${encodeURIComponent(h.name)}&pos=${h.id}`)}
                 >
-                  «{h.name}» · MCC {h.mcc} — открыть
+                  «{h.name}», MCC {h.mcc}
+                  {h.payment_system && `, карты ${PAYMENT_SYSTEM_RU[h.payment_system]}`} — открыть
                 </button>
               ))}
             </span>

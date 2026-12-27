@@ -2557,11 +2557,18 @@ export interface components {
             readonly $schema?: string;
             /** @description офлайн — адрес, онлайн — сайт, приложение — название, другое — описание */
             address?: string;
+            /** @description после модерации виден всем */
+            comment?: string;
             /** @description 4 цифры — из истории транзакций */
             mcc: string;
             /** @description как в выписке или SMS, латиницей */
             merchant_title?: string;
             name: string;
+            /**
+             * @description платёжная система карты, с которой получен код
+             * @enum {string}
+             */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /** @enum {string} */
             type: "offline" | "online" | "app" | "other";
         };
@@ -2584,6 +2591,8 @@ export interface components {
              */
             readonly $schema?: string;
             address?: string;
+            /** @description free text from whoever added the point; only on a single point */
+            comment?: string;
             /** Format: int64 */
             confirmations: number;
             id: string;
@@ -2594,6 +2603,11 @@ export interface components {
             name: string;
             /** @enum {string} */
             origin: "mcc_codes" | "user_manual" | "user_transaction" | "admin";
+            /**
+             * @description the card's payment system the code was seen with; only on a single point, absent when not stated
+             * @enum {string}
+             */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /**
              * @description pending rows are the caller's own submissions awaiting moderation
              * @enum {string}
@@ -2641,6 +2655,7 @@ export interface components {
         };
         ModerationRowDTO: {
             address?: string;
+            comment?: string;
             created_at: string;
             id: string;
             mcc?: string;
@@ -2651,6 +2666,8 @@ export interface components {
             name: string;
             /** @enum {string} */
             origin: "mcc_codes" | "user_manual" | "user_transaction" | "admin";
+            /** @enum {string} */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /** @enum {string} */
             type?: "offline" | "online" | "app" | "other";
         };
@@ -3465,6 +3482,8 @@ export interface components {
             id: string;
             mcc: string;
             name: string;
+            /** @enum {string} */
+            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
         };
         SlotCandidateDTO: {
             /** Format: int64 */
@@ -6016,6 +6035,8 @@ export interface operations {
             query: {
                 mcc: string;
                 name: string;
+                /** @description leaves out the points that name another one */
+                payment_system?: "" | "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             };
             header?: never;
             path?: never;

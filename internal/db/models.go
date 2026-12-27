@@ -1231,6 +1231,10 @@ type PointOfSale struct {
 	ModerationNote    *string
 	ModeratedAt       *time.Time
 	NameKey           *string
+	// the payment system of the card this code was seen with; null = not stated
+	PaymentSystem NullPaymentSystem
+	// free text from whoever added the point, public once the point is approved
+	Comment *string
 }
 
 type ProgramTier struct {

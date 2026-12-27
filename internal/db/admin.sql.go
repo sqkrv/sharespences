@@ -573,6 +573,8 @@ select p.id,
        p.mcc_code,
        p.type,
        p.address,
+       p.payment_system,
+       p.comment,
        p.confirmations,
        p.created_at,
        p.last_confirmed_at,
@@ -604,6 +606,8 @@ type AdminSearchPOSRow struct {
 	MccCode         *int16
 	Type            NullPointOfSaleType
 	Address         *string
+	PaymentSystem   NullPaymentSystem
+	Comment         *string
 	Confirmations   *int64
 	CreatedAt       time.Time
 	LastConfirmedAt *time.Time
@@ -635,6 +639,8 @@ func (q *Queries) AdminSearchPOS(ctx context.Context, arg AdminSearchPOSParams) 
 			&i.MccCode,
 			&i.Type,
 			&i.Address,
+			&i.PaymentSystem,
+			&i.Comment,
 			&i.Confirmations,
 			&i.CreatedAt,
 			&i.LastConfirmedAt,

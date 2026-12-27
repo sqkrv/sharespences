@@ -149,6 +149,8 @@ export default function Pos() {
                   <Th>MCC</Th>
                   <Th>Тип</Th>
                   <Th>Адрес</Th>
+                  <Th>Плат. система</Th>
+                  <Th>Комментарий</Th>
                   <Th>Статус</Th>
                   <Th>Подтв.</Th>
                   <Th></Th>
@@ -165,6 +167,8 @@ export default function Pos() {
                       </Td>
                       <Td className="text-tx3">{p.type ?? ""}</Td>
                       <Td className="max-w-72 truncate text-tx3">{p.address ?? ""}</Td>
+                      <Td className="text-tx3">{p.payment_system ?? ""}</Td>
+                      <Td className="max-w-72 text-tx3">{p.comment ?? ""}</Td>
                       <Td className="text-tx3">
                         {p.status === "pending" && (
                           <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-semibold text-amber-500">
@@ -217,7 +221,7 @@ export default function Pos() {
                     </tr>
                     {editing === p.id && (
                       <tr key={`e${p.id}`}>
-                        <td colSpan={8} className="p-2">
+                        <td colSpan={10} className="p-2">
                           <RowForm
                             initial={p}
                             onDone={() => {

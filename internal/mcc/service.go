@@ -127,14 +127,15 @@ func (s *Service) Point(ctx context.Context, userID uuid.UUID, id uuid.UUID) (db
 }
 
 // SimilarPoints is the 5e duplicate net: same MCC, either name contains the
-// other — shown on the form so an existing точка is opened, not copied.
-func (s *Service) SimilarPoints(ctx context.Context, userID uuid.UUID, mccCode int16, name string) ([]db.FindSimilarPointsOfSaleRow, error) {
+// other — shown on the form so an existing точка is opened, not copied. A
+// point that names another payment system is not a copy and is left out.
+func (s *Service) SimilarPoints(ctx context.Context, userID uuid.UUID, mccCode int16, name, paymentSystem string) ([]db.FindSimilarPointsOfSaleRow, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, nil
 	}
 	return s.Q.FindSimilarPointsOfSale(ctx, db.FindSimilarPointsOfSaleParams{
-		MccCode: &mccCode, UserID: userID, Name: name,
+		MccCode: &mccCode, UserID: userID, Name: name, PaymentSystem: paymentSystem,
 	})
 }
 
@@ -152,6 +153,13 @@ func (s *Service) CreatePoint(ctx context.Context, userID uuid.UUID, p db.Create
 		return db.PointOfSale{}, err
 	}
 	p.AuthorUserID = &userID
+	if p.Comment != nil {
+		c := strings.TrimSpace(*p.Comment)
+		p.Comment = &c
+		if c == "" {
+			p.Comment = nil
+		}
+	}
 	return s.Q.CreateUserPointOfSale(ctx, p)
 }
 

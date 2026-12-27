@@ -261,7 +261,9 @@ select id,
        user_confirmations,
        last_confirmed_at,
        status,
-       origin::text as origin
+       origin::text as origin,
+       coalesce(payment_system::text, '')::text as payment_system,
+       comment
 from point_of_sale
 where id = $1
   and (status = 'approved' or (author_user_id = sqlc.arg(user_id)::uuid and status = 'pending'))
@@ -273,7 +275,9 @@ where id = $1
 -- name: FindSimilarPointsOfSale :many
 -- The 5e duplicate net: same MCC and either name contains the other —
 -- «Хлебник» must catch a new «Пекарня Хлебник» before a copy is created.
-select id, name, merchant_title, mcc_code
+-- Two records that name different payment systems are not copies: the code may
+-- hold for one card and not for the other. One that names none can still be.
+select id, name, merchant_title, mcc_code, coalesce(payment_system::text, '')::text as payment_system
 from point_of_sale
 where mcc_code = sqlc.arg(mcc_code)
   and (status = 'approved' or (author_user_id = sqlc.arg(user_id)::uuid and status = 'pending'))
@@ -283,12 +287,13 @@ where mcc_code = sqlc.arg(mcc_code)
   and (sqlc.arg(pos_type)::text = '' or coalesce(type::text, '') = sqlc.arg(pos_type)::text)
   and (translate(lower(name), 'ё', 'е') like '%' || translate(lower(sqlc.arg(name)::text), 'ё', 'е') || '%'
     or translate(lower(sqlc.arg(name)::text), 'ё', 'е') like '%' || translate(lower(name), 'ё', 'е') || '%')
+  and (sqlc.arg(payment_system)::text = '' or payment_system is null or payment_system::text = sqlc.arg(payment_system)::text)
 order by confirmations desc nulls last, name
 limit 3;
 
 -- name: CreateUserPointOfSale :one
-insert into point_of_sale (name, merchant_title, mcc_code, type, address, status, author_user_id, origin)
-values ($1, $2, $3, $4, $5, 'pending', $6, 'user_manual')
+insert into point_of_sale (name, merchant_title, mcc_code, type, address, payment_system, comment, status, author_user_id, origin)
+values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, 'user_manual')
 returning *;
 
 -- Moderation (roles-moderation.md). The queue is ANONYMOUS by column
@@ -305,6 +310,8 @@ select p.id,
        m.name as mcc_name,
        coalesce(p.type::text, '')::text as pos_type,
        p.address,
+       coalesce(p.payment_system::text, '')::text as payment_system,
+       p.comment,
        p.origin::text                   as origin,
        p.created_at,
        count(*) over ()::bigint         as total
@@ -326,6 +333,8 @@ select p.id,
        m.name as mcc_name,
        coalesce(p.type::text, '')::text as pos_type,
        p.address,
+       coalesce(p.payment_system::text, '')::text as payment_system,
+       p.comment,
        p.origin::text                   as origin,
        p.created_at,
        p.moderated_at,

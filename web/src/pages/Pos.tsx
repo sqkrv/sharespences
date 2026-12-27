@@ -8,6 +8,7 @@ import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
+  PAYMENT_SYSTEM_RU,
   POS_TYPE_RU,
   categoryCap,
   dayWords,
@@ -195,6 +196,7 @@ export function AboutPoint({
     ]);
   }
   if (point?.merchant_title) rows.push(["в выписке", <span key="mt" className="font-mono tracking-wide">{point.merchant_title}</span>]);
+  if (point?.payment_system) rows.push(["платёжная система", PAYMENT_SYSTEM_RU[point.payment_system]]);
   if (point?.type) rows.push(["канал", POS_TYPE_RU[point.type] ?? point.type]);
   if (addr) {
     rows.push([
@@ -208,6 +210,7 @@ export function AboutPoint({
       ),
     ]);
   }
+  if (point?.comment) rows.push(["комментарий", <span key="comment" className="break-words">{point.comment}</span>]);
   if (point) {
     // The credit rides the row it is true of (origin, 00027): scrape rows
     // name mcc-codes.ru — the license's point of use — the rest name who
@@ -239,7 +242,7 @@ export function AboutPoint({
       <p className="text-[10px] font-extrabold tracking-[.14em] text-tx3 uppercase">О точке</p>
       {rows.map(([label, value]) => (
         <div key={label} className="flex items-baseline gap-2">
-          <dt className="w-[78px] flex-none text-[10px] font-medium tracking-[.06em] text-tx4 uppercase">{label}</dt>
+          <dt className="w-[88px] flex-none text-[10px] font-medium tracking-[.06em] text-tx4 uppercase">{label}</dt>
           <dd className="min-w-0 flex-1 text-[12px] font-semibold text-tx2">{value}</dd>
         </div>
       ))}
