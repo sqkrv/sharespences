@@ -48,6 +48,19 @@ func TestCodesAtPlace(t *testing.T) {
 	}
 }
 
+// The online code must not vouch for a category in the shop.
+func TestOrdinaryCodes(t *testing.T) {
+	chain := Chain{Met: []ChainCode{
+		{MCC: 3992, Place: "offline", PaymentSystem: "mir"}, {MCC: 5977, Place: "offline"},
+		{MCC: 5311, Place: "online"}, {MCC: 5411},
+	}}
+	for place, want := range map[string][]int16{"offline": {5977, 5411}, "online": {5311, 5411}, "": {5977, 5311, 5411}} {
+		if got := chain.OrdinaryCodes(place); !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", place, got, want)
+		}
+	}
+}
+
 func TestEcosystemMembers(t *testing.T) {
 	// One bank lists the services of each category, another leaves it to the
 	// service's ordinary code.
@@ -106,6 +119,30 @@ func TestBestCard(t *testing.T) {
 		got, _ := BestCard(tc.board, tc.partners, tc.friends)
 		if got.Entry.RawTitle+" "+got.State != tc.want {
 			t.Errorf("%s: %s %s, want %s", tc.name, got.Entry.RawTitle, got.State, tc.want)
+		}
+	}
+}
+
+// A bank's base rate counts transport codes exactly and the others by full
+// 100 ₽: one row for both codes keeps the step.
+func TestChainRowKeepsTheStep(t *testing.T) {
+	for _, codes := range [][]ChainCode{{{MCC: 4111}, {MCC: 5411}}, {{MCC: 4111}, {MCC: 4789}}} {
+		board, err := chainBoard(codes, nil, func(code int16) (MCCBoard, error) {
+			e := LookupEntry{ClientID: 1, RawTitle: "Все покупки", Step: 100}
+			if code != 5411 {
+				e.Step = 0
+			}
+			return MCCBoard{Base: []LookupEntry{e}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := int32(0)
+		if codes[1].MCC == 5411 {
+			want = 100
+		}
+		if len(board.Base) != 1 || board.Base[0].Entry.Step != want || board.Base[0].Codes != nil {
+			t.Errorf("%v: %+v, want one row with step %d", codes, board.Base, want)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,10 @@ type Service struct {
 	// them, over the same seam; an unknown id is absent. Nil = chain boards
 	// answer empty.
 	Chains func(ctx context.Context, ids []int64) (map[int64]Chain, error)
+
+	// Point returns one точка the user may see, over the same seam; an
+	// ErrNotFound otherwise. Nil = a точка is judged by its code alone.
+	Point func(ctx context.Context, userID uuid.UUID, id uuid.UUID) (Point, error)
 
 	// Now is the clock; nil = the system's.
 	Now func() time.Time
@@ -211,8 +216,8 @@ func entryOf(o db.ListUserOffersRow) LookupEntry {
 		ClientLabel:    clientLabel(o.BankName, o.HolderLabel),
 		HolderLabel:    holderOf(o.HolderLabel),
 		BankName:       o.BankName,
-		BankCategoryID: o.BankCategoryID,
 		RawTitle:       o.RawTitle,
+		BankCategoryID: o.BankCategoryID,
 		Emoji:          emoji,
 		Percent:        o.Percent,
 		CurrencyKind:   currencyOf(o),
@@ -1748,6 +1753,8 @@ type LookupResultView struct {
 	// stack rather than a sentence.
 	FriendAvailable []AvailableEntry
 	Partner         []db.ListPartnerOffersForUserRow
+	// Services pay here only through a service of the bank («Альфа-Тревел»).
+	Services []ShopCard
 }
 
 // partnerEntryOf turns one partner_offer row into a rankable entry. Caps
@@ -1927,7 +1934,20 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 	if err != nil {
 		return LookupResultView{}, err
 	}
+	services, err := s.Q.ListBankServices(ctx, cat.ID)
+	if err != nil {
+		return LookupResultView{}, err
+	}
+	serviceRows := make([]MembershipRow, len(services))
+	for i, id := range services {
+		serviceRows[i].BankCategoryID = id
+	}
+	serviceCards, err := s.limitedCards(ctx, userID, serviceRows, func(int64) string { return "" }, onDate)
+	if err != nil {
+		return LookupResultView{}, err
+	}
 	return LookupResultView{
+		Services: serviceCards,
 		Category: cat, Ranked: ranked.Ranked,
 		Fallback: fallback, Available: RankAvailable(available), Blocked: RankAvailable(blocked),
 		FriendAvailable: RankAvailable(friendAvail[cat.ID]), Partner: footnote,
@@ -2021,11 +2041,26 @@ func (s *Service) LookupByMCC(ctx context.Context, userID uuid.UUID, code int16,
 	if s.MCCMemberships == nil {
 		return MCCBoard{}, nil
 	}
-	members, err := s.MCCMemberships(ctx, userID, code)
+	members, err := s.codeMembers(ctx, userID, code)
 	if err != nil {
 		return MCCBoard{}, err
 	}
 	return s.boardOf(ctx, userID, members, onDate)
+}
+
+// codeMembers are the catalog rows that pay under a code wherever it is
+// charged. A bank's service («Альфа-Тревел») can hold a code too, but pays for
+// purchases made through it, and other shops charge under the same code.
+func (s *Service) codeMembers(ctx context.Context, userID uuid.UUID, code int16) ([]MembershipRow, error) {
+	members, err := s.MCCMemberships(ctx, userID, code)
+	if err != nil {
+		return nil, err
+	}
+	services, err := s.Q.ListServiceBankCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(members, func(m MembershipRow) bool { return slices.Contains(services, m.BankCategoryID) }), nil
 }
 
 // boardOf builds the board of the catalog rows that hold a code.

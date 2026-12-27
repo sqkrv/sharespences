@@ -1056,6 +1056,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcc/codes/{code}/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chains expected to charge under a code */
+        get: operations["mcc-code-chains"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcc/codes/{code}/merchants": {
         parameters: {
             query?: never;
@@ -1518,6 +1535,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -1826,6 +1845,8 @@ export interface components {
             partner?: components["schemas"]["PartnerOfferDTO"][] | null;
             /** @description regular + super + special, marked by kind (invariant 6 amendment 2026-07-27) */
             ranked: components["schemas"]["LookupEntryDTO"][] | null;
+            /** @description rows of the banks' own services («Альфа-Тревел»): they pay here only when the purchase goes through the service */
+            services?: components["schemas"]["ShopCardDTO"][] | null;
         };
         "Cashback-mcc-boardResponse": {
             /**
@@ -1840,8 +1861,12 @@ export interface components {
             base?: components["schemas"]["LookupEntryDTO"][] | null;
             /** @description exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row */
             blocked?: components["schemas"]["AvailableEntryDTO"][] | null;
+            /** @description how the точка was judged; only for a code shared by an ecosystem's shops */
+            by?: components["schemas"]["PointBasisDTO"];
             /** @description a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them */
             friend_available?: components["schemas"]["AvailableEntryDTO"][] | null;
+            /** @description for a точка of a chain: the banks' rows that pay for some of its purchases only */
+            limited?: components["schemas"]["ShopCardDTO"][] | null;
             /** @description selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends' */
             ranked?: components["schemas"]["LookupEntryDTO"][] | null;
         };
@@ -2134,6 +2159,8 @@ export interface components {
             client_label: string;
             /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2199,6 +2226,8 @@ export interface components {
             base?: components["schemas"]["ChainEntryDTO"][] | null;
             blocked?: components["schemas"]["ChainAvailableDTO"][] | null;
             friend_available?: components["schemas"]["ChainAvailableDTO"][] | null;
+            /** @description the banks' rows that pay for some of the shop's purchases only; each names them in condition */
+            limited?: components["schemas"]["ShopCardDTO"][] | null;
             ranked?: components["schemas"]["ChainEntryDTO"][] | null;
         };
         ChainCardsDTO: {
@@ -2260,6 +2289,8 @@ export interface components {
              * @description records of the last two years behind the codes
              */
             recent_count: number;
+            /** @description host of the chain's site, without a scheme */
+            website?: string;
         };
         ChainEntryDTO: {
             /**
@@ -2274,6 +2305,8 @@ export interface components {
             client_label: string;
             /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2321,6 +2354,12 @@ export interface components {
             /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
             stacked_super?: string;
         };
+        ChainRefDTO: {
+            /** Format: int64 */
+            id: number;
+            logo_url?: string;
+            name: string;
+        };
         ChangeDTO: {
             /** @enum {string} */
             action: "imported" | "added" | "removed" | "category_added" | "category_removed" | "excluded_imported" | "excluded_added" | "excluded_removed";
@@ -2357,6 +2396,8 @@ export interface components {
             code: string;
             description?: string;
             name: string;
+            /** @description set when the code alone does not tell the category: the cashback depends on the shop */
+            note?: string;
         };
         CollisionDTO: {
             bank_name: string;
@@ -2585,6 +2626,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -2675,6 +2718,8 @@ export interface components {
              */
             readonly $schema?: string;
             address?: string;
+            /** @description the chain the point belongs to; only in the answer for one point */
+            chain?: components["schemas"]["ChainRefDTO"];
             /** @description free text from whoever added the point; only on a single point */
             comment?: string;
             /** Format: int64 */
@@ -2908,6 +2953,8 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
             currency_kind: string;
             /** @description the row's icon: its catalog row's, else the canonical's */
             emoji?: string;
@@ -3415,6 +3462,18 @@ export interface components {
              * @description остаток за год, если он был неизвестен; только вместе со schedule
              */
             year_left?: number;
+        };
+        PointBasisDTO: {
+            /**
+             * Format: int64
+             * @description the chain it was judged as
+             */
+            chain_id?: number;
+            chain_name?: string;
+            /** @description the code written in the name the bank sees the точка under */
+            code?: string;
+            /** @description nothing did, so no category answers for it */
+            unknown?: boolean;
         };
         ProgramDTO: {
             /** @enum {string} */
@@ -4568,6 +4627,8 @@ export interface operations {
             query?: {
                 /** @description MCC code */
                 code?: number;
+                /** @description the точка the code is asked for; matters for the codes an ecosystem's shops share */
+                point?: string;
                 /** @description YYYY-MM-DD; defaults to today */
                 date?: string;
             };
@@ -5385,6 +5446,8 @@ export interface operations {
             query?: {
                 chain?: number[] | null;
                 code?: number[] | null;
+                /** @description the chain whose shops the codes are asked for */
+                in_chain?: number;
                 /** @description let friends' cards answer too */
                 friends?: boolean;
                 /** @description YYYY-MM-DD; defaults to today */
@@ -6020,6 +6083,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CodeDTO"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mcc-code-chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainDTO"][] | null;
                 };
             };
             /** @description Error */

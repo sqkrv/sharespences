@@ -2,14 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "../api/client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCategories } from "../hooks";
+import { ChainRow } from "../components/Shops";
 import { BackButton, Card, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
-import { FALLBACK_EMOJI, POS_ORIGIN_MARK } from "../lib";
+import { FALLBACK_EMOJI, POS_ORIGIN_MARK, initWithFriends } from "../lib";
 import { Leaderboard } from "./Pos";
 
 // CB-14 «Экран кода» (13a) — where a tap on an MCC lands: the official code
 // name, its canonical categories, «Этот код в ваших банках» (the same exact
 // per-bank board the точка продаж uses — each bank judged by its OWN
-// category for the code), and the known points carrying it.
+// category for the code), and the known points carrying it. A code with a note
+// (an ecosystem's) says whose shop it is and not what it sells: no category
+// and no card answers for it, so the chains that use it stand there instead.
 
 export default function Mcc() {
   const code = useParams().code ?? "";
@@ -21,9 +24,25 @@ export default function Mcc() {
     retry: false,
     queryFn: async () => unwrap(await api.GET("/api/v1/mcc/resolve", { params: { query: { code } } })),
   });
+  const note = resolve.data?.code.note;
   const board = useQuery({
     queryKey: ["mcc-board", code],
+    enabled: resolve.data != null && !note,
     queryFn: async () => unwrap(await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(code) } } })),
+  });
+  const chains = useQuery({
+    queryKey: ["mcc-code-chains", code],
+    enabled: !!note,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/mcc/codes/{code}/chains", { params: { path: { code: Number(code) } } })) ?? [],
+  });
+  const chainIDs = (chains.data ?? []).map((c) => c.id);
+  const withFriends = initWithFriends();
+  const cards = useQuery({
+    queryKey: ["shop-cards", chainIDs, [], withFriends],
+    enabled: chainIDs.length > 0,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { chain: chainIDs, friends: withFriends } } })),
   });
   const merchants = useQuery({
     queryKey: ["mcc-code-merchants", code],
@@ -60,7 +79,8 @@ export default function Mcc() {
               <p className="mt-0.5 text-[10px] font-medium text-tx4">официальное имя кода в платёжных сетях</p>
             </div>
           </div>
-          {canonicals.length > 0 && (
+          {note && <p className="mt-2.5 border-t border-brd/60 pt-2.5 text-[12.5px] leading-snug font-medium text-tx2">{note}</p>}
+          {!note && canonicals.length > 0 && (
             <div className="mt-2.5 border-t border-brd/60 pt-2.5">
               <p className="text-[10px] font-medium tracking-[.06em] text-tx4 uppercase">каноническая категория</p>
               <p className="mt-1 text-[12.5px] font-semibold text-tx2">
@@ -71,9 +91,19 @@ export default function Mcc() {
         </Card>
       )}
 
-      {board.isPending && <Spinner />}
+      {board.isFetching && !board.data && <Spinner />}
       {board.isError && <ErrMsg error={board.error} />}
       {board.data && <Leaderboard board={board.data} matches={[]} sid="CB-14.b" />}
+
+      {chains.isError && <ErrMsg error={chains.error} />}
+      {chainIDs.length > 0 && (
+        <div className="space-y-2" data-sid="CB-14.d">
+          <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Сети с кодом {code}</p>
+          {(chains.data ?? []).map((c) => (
+            <ChainRow key={c.id} c={c} cards={cards.data?.chains?.find((x) => x.chain === c.id)?.cards} loading={cards.isFetching} />
+          ))}
+        </div>
+      )}
 
       {(merchants.data ?? []).length > 0 && (
         <div className="space-y-1.5" data-sid="CB-14.c">

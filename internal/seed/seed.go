@@ -882,6 +882,10 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Tasty Coffee", emoji: "☕"},
 	{bank: "Альфа-Банк", title: "Комус", emoji: "✏️"},
 	{bank: "Альфа-Банк", title: "Вкусно и точка", emoji: "🍔"},
+	{bank: "Альфа-Банк", title: "Lamoda", emoji: "👠"},
+	{bank: "Альфа-Банк", title: "Азбука Вкуса", emoji: "🥬"},
+	{bank: "Альфа-Банк", title: "Альфа-Мания", emoji: "🎁"},
+	{bank: "Альфа-Банк", title: "Лемана про", emoji: "🔨"},
 	// Rows carried by the bank's MCC appendix:
 	{bank: "Альфа-Банк", title: "Спорт и красота у партнёра", emoji: "💪"}, // WellPass partner category
 	// The umbrella duplicate of Фастфуд + Кафе и рестораны: seeded hidden so
@@ -931,6 +935,16 @@ var bankCategories = []bankCategory{
 	{bank: "Ozon Банк", title: "РИВ ГОШ", emoji: "💄"},
 	{bank: "Ozon Банк", title: "Отели на Туту", emoji: "🏨"},
 	{bank: "Ozon Банк", title: "Сварщица Екатерина", emoji: "🔧"},
+	{bank: "Ozon Банк", title: "Wollmer", emoji: "🍳"},
+	{bank: "Ozon Банк", title: "Яндекс Лавка", emoji: "🥬"},
+	{bank: "Ozon Банк", title: "Дикси", emoji: "🛒"},
+	{bank: "Ozon Банк", title: "Перекрёсток Доставка", emoji: "🛒"},
+	{bank: "Ozon Банк", title: "СберЗдоровье Анализы", emoji: "🧪"},
+	{bank: "Ozon Банк", title: "Hoff", emoji: "🛋️"},
+	{bank: "Ozon Банк", title: "МЕДСИ", emoji: "🩺"},
+	{bank: "Ozon Банк", title: `Аптека "Максавит"`, emoji: "💊"},
+	{bank: "Ozon Банк", title: "Онлайн-консультации в СберЗдоровье", emoji: "🩺"},
+	{bank: "Ozon Банк", title: "Авиабилеты на Туту", emoji: "✈️"},
 	// ВТБ
 	{bank: "ВТБ", title: "Супермаркеты", slug: "supermarkets"},
 	{bank: "ВТБ", title: "Кафе и рестораны", slug: "restaurants"},
@@ -981,11 +995,24 @@ var bankCategories = []bankCategory{
 	{bank: "ВТБ", title: "ВТБ Путешествия", emoji: "🧳"},
 	{bank: "ВТБ", title: "ВТБ Шопинг", emoji: "🛍️"},
 	{bank: "ВТБ", title: "ВТБ Афиша", emoji: "🎟️"},
+	// Rows for one part of a service, and for paying in one way.
+	{bank: "ВТБ", title: "Авиа и ж/д в ВТБ Путешествиях", emoji: "🚆"},
+	{bank: "ВТБ", title: "Ж/д в ВТБ Путешествиях", emoji: "🚆"},
+	{bank: "ВТБ", title: "Технопарк в ВТБ Шопинг", emoji: "💻"},
+	{bank: "ВТБ", title: "Магнит в ВТБ Онлайн", emoji: "🧲"},
+	{bank: "ВТБ", title: "ВТБ Pay на все покупки", emoji: "📲"},
 	// Merchant rows inside the ВТБ picker.
 	{bank: "ВТБ", title: "Вайлдберриз", emoji: "🛍️"},
 	{bank: "ВТБ", title: "Яндекс Лавка", emoji: "🥬"},
 	{bank: "ВТБ", title: "М.Косметик", emoji: "💄"},
 	{bank: "ВТБ", title: "Почта России", emoji: "📮"},
+	{bank: "ВТБ", title: "WOLLMER", emoji: "🍳"},
+	{bank: "ВТБ", title: "Авито Путешествия", emoji: "🧳"},
+	{bank: "ВТБ", title: "zolla", emoji: "👗"},
+	{bank: "ВТБ", title: "Tasty Coffee", emoji: "☕"},
+	{bank: "ВТБ", title: "РИВ ГОШ", emoji: "💄"},
+	{bank: "ВТБ", title: "Азбука вкуса", emoji: "🥬"},
+	{bank: "ВТБ", title: "Игровые сервисы", emoji: "🎮"},
 	// Т-Банк
 	{bank: "Т-Банк", title: "Супермаркеты", slug: "supermarkets"},
 	{bank: "Т-Банк", title: "Рестораны", slug: "restaurants"},
@@ -1023,6 +1050,7 @@ var bankCategories = []bankCategory{
 	{bank: "Т-Банк", title: "Медицина", slug: "medicine"},
 	{bank: "Т-Банк", title: "Ювелирные изделия и часы", slug: "jewelry"},
 	{bank: "Т-Банк", title: "Подарки и творчество", slug: "hobby"},
+	{bank: "Т-Банк", title: "Культура", slug: "culture"},
 	{bank: "Т-Банк", title: "Все покупки", slug: "all-purchases"},
 	// Geo-scoped «… в Городе» family — where Т-Банк's headline rates live
 	// (10–30% vs 5–7% on plain rows). None of them carries a canonical: «в
@@ -1038,9 +1066,18 @@ var bankCategories = []bankCategory{
 	// маркетплейсы, so no single canonical is honest for it either.
 	{bank: "Т-Банк", title: "Шопинг в Городе", emoji: "🛍️"},
 	{bank: "Т-Банк", title: "Афиша в Городе", emoji: "🎭"},
+	{bank: "Т-Банк", title: "Магнит Мигом в Городе", emoji: "🧲"},
+	{bank: "Т-Банк", title: "Пятёрочка в Городе", emoji: "🛒"},
+	{bank: "Т-Банк", title: "Перекрёсток в Городе", emoji: "🛒"},
+	{bank: "Т-Банк", title: "Самокат в Городе", emoji: "🛵"},
 	// Own-service rows — slot-consuming, hence catalog rows.
 	{bank: "Т-Банк", title: "Т-Страхование", emoji: "🛡️"},
 	{bank: "Т-Банк", title: "Долями", emoji: "💳"},
+	{bank: "Т-Банк", title: "Поезда в Т-Банк Путешествиях", emoji: "🚆"},
+	{bank: "Т-Банк", title: "Отели в Т-Банк Путешествиях", emoji: "🏨"},
+	{bank: "Т-Банк", title: "Т-Банк Шоп", emoji: "🛍️"},
+	{bank: "Т-Банк", title: "Красота и бытовая химия в Шопинге", emoji: "🧴"},
+	{bank: "Т-Банк", title: "Курсы Т—Ж", emoji: "🎓"},
 	// Merchant + subscription-reward rows inside the Т-Банк picker.
 	{bank: "Т-Банк", title: "MODI", emoji: "🛍️"},
 	{bank: "Т-Банк", title: "Подписка Магнит в Т-Банке", emoji: "🧲"},
@@ -1065,6 +1102,7 @@ var bankCategories = []bankCategory{
 	{bank: "Яндекс Пэй", title: "Онлайн-кинотеатры", slug: "online-cinema"},
 	{bank: "Яндекс Пэй", title: "Кино", slug: "cinema"},
 	{bank: "Яндекс Пэй", title: "Спорт и фитнес", slug: "active-leisure"},
+	{bank: "Яндекс Пэй", title: "Спортивные товары", slug: "sport-goods"},
 	{bank: "Яндекс Пэй", title: "Электроника и бытовая техника", slug: "electronics"},
 	{bank: "Яндекс Пэй", title: "Цветы", slug: "flowers"},
 	{bank: "Яндекс Пэй", title: "Товары для детей", slug: "kids"},
@@ -1090,6 +1128,8 @@ var bankCategories = []bankCategory{
 	// through Яндекс's service, so mapping it would make «какой картой платить?»
 	// recommend it for an ОСАГО bought anywhere else.
 	{bank: "Яндекс Пэй", title: "ОСАГО", emoji: "🛡️"},
+	{bank: "Яндекс Пэй", title: "КАСКО", emoji: "🛡️"},
+	{bank: "Яндекс Пэй", title: "Яндекс Доставка", emoji: "📦"},
 	// Channel rows (from the rules PDF).
 	{bank: "Яндекс Пэй", title: "Сервис «Яндекс Go»", emoji: "🚖"},
 	{bank: "Яндекс Пэй", title: "1% в Сервисах Яндекса", emoji: "🟡"},
@@ -1111,6 +1151,17 @@ var bankCategories = []bankCategory{
 	{bank: "Яндекс Пэй", title: "Амедиатека", emoji: "🎬"},
 	{bank: "Яндекс Пэй", title: "START", emoji: "🎬"},
 	{bank: "Яндекс Пэй", title: "Иви", emoji: "📺"},
+	{bank: "Яндекс Пэй", title: "Островок", emoji: "🏨"},
+	{bank: "Яндекс Пэй", title: "Перекрёсток", emoji: "🛒"},
+	{bank: "Яндекс Пэй", title: "AliExpress", emoji: "📦"},
+	{bank: "Яндекс Пэй", title: "Еда и Деливери", emoji: "🍱"},
+	{bank: "Яндекс Пэй", title: "СберЗдоровье", emoji: "🩺"},
+	{bank: "Яндекс Пэй", title: "СДЭК Шоппинг", emoji: "📦"},
+	{bank: "Яндекс Пэй", title: "MAAG, ECRU, VILET, DUB", emoji: "👗"},
+	{bank: "Яндекс Пэй", title: "Бристоль", emoji: "🍷"},
+	{bank: "Яндекс Пэй", title: "Музторг", emoji: "🎸"},
+	{bank: "Яндекс Пэй", title: "Adamas", emoji: "💍"},
+	{bank: "Яндекс Пэй", title: "PEGAS Touristik", emoji: "🏖️"},
 	// ⚠️ Provisional titles: the Russian wording of these rows is unconfirmed,
 	// so retire them on the first sighting that disagrees. Seeded anyway on the
 	// «more rows over fewer» rule.
@@ -1435,11 +1486,44 @@ var bankCategories = []bankCategory{
 	{bank: "МТС Деньги", title: "Экосистема МТС", emoji: "🔴"},
 	{bank: "МТС Деньги", title: "Оплата по QR за рубежом в Мой МТС", emoji: "🌍"},
 
-	// Яндекс Про — only one row is documented: «Все покупки» stands permanently
-	// alongside the six chosen categories. The six themselves are picked from a
-	// menu no first-party source lists, so the catalog stops here rather than
-	// borrowing Яндекс Пэй's — a different card in a different app.
+	// Яндекс Про — «Все покупки» stands permanently alongside the six chosen
+	// categories. The menu changes monthly and comes from the list in the card's
+	// rules (Приложение № 1). The app words some rows differently: the rows down
+	// to «Книги» are titled as in the app, the rest as in the rules.
 	{bank: "Яндекс Про", title: "Все покупки", slug: "all-purchases"},
+	{bank: "Яндекс Про", title: "Кафе и рестораны", slug: "restaurants"},
+	{bank: "Яндекс Про", title: "Товары для дома", slug: "home-repair"},
+	{bank: "Яндекс Про", title: "Аптеки", slug: "pharmacies"},
+	{bank: "Яндекс Про", title: "Одежда и обувь", slug: "clothes"},
+	{bank: "Яндекс Про", title: "Медицина", slug: "medicine"},
+	{bank: "Яндекс Про", title: "Авиалинии", slug: "avia-tickets"},
+	{bank: "Яндекс Про", title: "Ж/Д транспорт", slug: "rail-tickets"},
+	{bank: "Яндекс Про", title: "Ювелирные украшения", slug: "jewelry"},
+	{bank: "Яндекс Про", title: "Образование", slug: "education"},
+	{bank: "Яндекс Про", title: "Кино", slug: "cinema"},
+	{bank: "Яндекс Про", title: "Книги", slug: "books"},
+	{bank: "Яндекс Про", title: "Развлечения", slug: "entertainment"},
+	{bank: "Яндекс Про", title: "Городской транспорт", slug: "transport"},
+	{bank: "Яндекс Про", title: "Цветы", slug: "flowers"},
+	{bank: "Яндекс Про", title: "Красота", slug: "beauty"},
+	{bank: "Яндекс Про", title: "Спорт и фитнес", slug: "active-leisure"},
+	{bank: "Яндекс Про", title: "Супермаркеты", slug: "supermarkets"},
+	{bank: "Яндекс Про", title: "Автоуслуги", slug: "auto-services"},
+	{bank: "Яндекс Про", title: "Питомцы", slug: "pets"},
+	{bank: "Яндекс Про", title: "Платные дороги и парковки", slug: "toll-roads"},
+	{bank: "Яндекс Про", title: "Аренда авто", slug: "car-rental"},
+	{bank: "Яндекс Про", title: "Водный транспорт", emoji: "🚢"},
+	{bank: "Яндекс Про", title: "Игрушки и хобби", slug: "hobby"},
+	{bank: "Яндекс Про", title: "Канцтовары", emoji: "✏️"},
+	{bank: "Яндекс Про", title: "Отели", slug: "hotels"},
+	{bank: "Яндекс Про", title: "Транспортные средства", slug: "car-purchase"},
+	{bank: "Яндекс Про", title: "Страхование", slug: "insurance"},
+	{bank: "Яндекс Про", title: "Такси", slug: "taxi"},
+	{bank: "Яндекс Про", title: "Заправки", slug: "gas-stations"},
+	{bank: "Яндекс Про", title: "Турагентства", slug: "travel-agencies"},
+	{bank: "Яндекс Про", title: "Уборка и химчистка", slug: "household-services"},
+	{bank: "Яндекс Про", title: "Фото", slug: "photo-video"},
+	{bank: "Яндекс Про", title: "Цифровые товары", slug: "digital-goods"},
 
 	// Газпромбанк — the bank's own MCC appendix («Категории покупок и MCC», in
 	// force 17.12.2026). The picker shows 5–10 of these per client, six of them
@@ -1544,6 +1628,10 @@ var bankCategories = []bankCategory{
 	{bank: "СберБанк", title: "На всё за оплату улыбкой", emoji: "😊"},
 	{bank: "СберБанк", title: "На всё по SberPay NFC", emoji: "📱"},
 	{bank: "СберБанк", title: "На всё за оплату Вжух", emoji: "💫"},
+	{bank: "СберБанк", title: "На траты с близкими", emoji: "👪"},
+	// Shops with a choice of their own beside the categories.
+	{bank: "СберБанк", title: "Rendez Vous", emoji: "👠"},
+	{bank: "СберБанк", title: "Пятёрочка", emoji: "🛒"},
 
 	// Совкомбанк — Приложение №1 of the «Дебетовая карта с кешбэком на
 	// категории» rules (версия 13.0, с 24.09.2026). The app deals 8 rows per
@@ -1786,6 +1874,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	if err := seedPurchaseSteps(ctx, pool); err != nil {
+		return err
+	}
+
+	if err := seedBankServices(ctx, pool); err != nil {
 		return err
 	}
 

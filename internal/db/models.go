@@ -965,6 +965,11 @@ type BankMcc struct {
 	Footnote *string
 }
 
+type BankService struct {
+	BankCategoryID      int64
+	CanonicalCategoryID int64
+}
+
 type CanonicalCategory struct {
 	ID      int64
 	Slug    string
@@ -1026,6 +1031,14 @@ type Chain struct {
 	RecentCount int32
 	LastSeen    *time.Time
 	UpdatedAt   time.Time
+	Websites    []string
+}
+
+type ChainBankCategory struct {
+	ChainID        int64
+	BankCategoryID int64
+	Limited        bool
+	Note           *string
 }
 
 type ChainCode struct {

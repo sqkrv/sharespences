@@ -597,3 +597,14 @@ delete
 from partner_offer_attachment
 where partner_offer_id = $1
   and attachment_id = $2;
+
+-- name: ListBankServices :many
+-- The catalog rows that pay in this category through a bank's service only.
+select bank_category_id
+from bank_service
+where canonical_category_id = $1;
+
+-- name: ListServiceBankCategories :many
+-- Every catalog row that is a bank's service.
+select distinct bank_category_id
+from bank_service;

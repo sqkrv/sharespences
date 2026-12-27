@@ -2,13 +2,28 @@ package cashback
 
 // otherSpellings pairs names that banks print in two ways, sometimes both in
 // one document: ВТБ's rules have «Вайлдберриз» (Wildberries). A catalog row
-// keeps one title, and the other spelling still finds it.
+// keeps one title, and the other spelling still finds it. The pairs hold for
+// every bank, and a name may stand in one pair only.
 var otherSpellings = [][2]string{
 	{"Вайлдберриз", "Wildberries"},
 	{"KION", "КИОН"},
 	{"МТС Music", "МТС Музыка"},
 	{"Дьюти-фри", "Duty Free"},
 	{"Оплата по QR", "Оплата по QR-коду"},
+	// The app and the bank's document word these differently.
+	{"Автоуслуги", "Автомобильные услуги"},
+	{"Ж/д билеты", "Железнодорожные билеты"},
+	{"МТС SHOP", "Shop.mts.ru"},
+	{"Техника", "Техника, электроника"},
+	{"Питомцы", "Зоотовары"},
+	{"Косметика, духи", "Косметика и парфюмерия"},
+	{"Спорт товары", "Спортивные товары"},
+	{"М.Косметик в ВТБ Онлайн", "М.Косметик"},
+	{"Электроника", "Электроника и бытовая техника"},
+	{"Все покупки на кассе", "Все покупки"},
+	{"1% на все покупки", "1% на всё"},
+	{"Одежда и обувь", "Одежда, обувь"},
+	{"Остальное", "Остальные покупки"},
 }
 
 // OtherSpelling returns the second spelling of a title, "" when it has none.

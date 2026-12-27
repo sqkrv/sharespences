@@ -268,6 +268,7 @@ type LookupEntryDTO struct {
 	PurchaseCeilingOrdinary bool    `json:"purchase_ceiling_ordinary,omitempty" doc:"the bank's tariffs differ and this is the ordinary one: the card's own is not known"`
 	PurchaseStep            int32   `json:"purchase_step,omitempty" doc:"only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board"`
 	RewardRounding          string  `json:"reward_rounding,omitempty" enum:"down,nearest," doc:"how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board"`
+	Condition               string  `json:"condition,omitempty" doc:"which purchases the bank's row for this shop pays for, in words"`
 }
 
 func lookupEntryDTOPtr(e *LookupEntry) *LookupEntryDTO {
@@ -308,6 +309,7 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
 		MinAmount:    decToStr(e.MinAmount),
 		PurchaseStep: e.Step, RewardRounding: string(e.Rounding),
+		Condition: e.Condition,
 	}
 	if e.Ceiling != nil {
 		dto.PurchaseCeiling = decToStr(&e.Ceiling.Amount)
@@ -389,6 +391,15 @@ type ChainBoardDTO struct {
 	Blocked         []ChainAvailableDTO `json:"blocked,omitempty"`
 	FriendAvailable []ChainAvailableDTO `json:"friend_available,omitempty"`
 	Base            []ChainEntryDTO     `json:"base,omitempty"`
+	Limited         []ShopCardDTO       `json:"limited,omitempty" doc:"the banks' rows that pay for some of the shop's purchases only; each names them in condition"`
+}
+
+// PointBasisDTO says what told a точка from the other shops of its ecosystem.
+type PointBasisDTO struct {
+	Code      string `json:"code,omitempty" doc:"the code written in the name the bank sees the точка under"`
+	ChainID   int64  `json:"chain_id,omitempty" doc:"the chain it was judged as"`
+	ChainName string `json:"chain_name,omitempty"`
+	Unknown   bool   `json:"unknown,omitempty" doc:"nothing did, so no category answers for it"`
 }
 
 // ShopCardDTO is the top line of a shop's board, for a row of the search.
@@ -411,6 +422,13 @@ type CodeCardDTO struct {
 type ShopCardsDTO struct {
 	Chains []ChainCardsDTO `json:"chains" doc:"chains no card answers for are absent"`
 	Codes  []CodeCardDTO   `json:"codes" doc:"codes no card answers for are absent"`
+}
+
+func shopCardDTOs(cards []ShopCard) (out []ShopCardDTO) {
+	for _, c := range cards {
+		out = append(out, shopCardDTO(c))
+	}
+	return out
 }
 
 func shopCardDTO(c ShopCard) ShopCardDTO {
@@ -439,7 +457,8 @@ func chainBoardDTO(b ChainBoard) ChainBoardDTO {
 		return out
 	}
 	return ChainBoardDTO{
-		Ranked: entries(b.Ranked), Available: available(b.Available), Blocked: available(b.Blocked),
+		Limited: shopCardDTOs(b.Limited),
+		Ranked:  entries(b.Ranked), Available: available(b.Available), Blocked: available(b.Blocked),
 		FriendAvailable: available(b.FriendAvailable), Base: entries(b.Base),
 	}
 }
@@ -1510,6 +1529,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 	}, func(ctx context.Context, in *struct {
 		Chains  []int64 `query:"chain,explode" maxItems:"200"`
 		Codes   []int16 `query:"code,explode" maxItems:"200"`
+		InChain int64   `query:"in_chain" doc:"the chain whose shops the codes are asked for"`
 		Friends bool    `query:"friends" doc:"let friends' cards answer too"`
 		Date    string  `query:"date" doc:"YYYY-MM-DD; defaults to today"`
 	}) (*struct{ Body ShopCardsDTO }, error) {
@@ -1520,7 +1540,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				return nil, err
 			}
 		}
-		cards, err := s.ShopCards(ctx, auth.UserID(ctx), in.Chains, in.Codes, in.Friends, onDate)
+		cards, err := s.ShopCards(ctx, auth.UserID(ctx), in.Chains, in.Codes, in.InChain, in.Friends, onDate)
 		if err != nil {
 			return nil, err
 		}
@@ -1542,8 +1562,9 @@ func RegisterHTTP(api huma.API, s *Service) {
 		OperationID: "cashback-mcc-board", Method: http.MethodGet,
 		Path: "/api/v1/cashback/mcc-board", Summary: "«Чем платить» for one MCC — exact per-bank matching", Tags: []string{"cashback"},
 	}, func(ctx context.Context, in *struct {
-		Code int16  `query:"code" minimum:"1" maximum:"9999" doc:"MCC code"`
-		Date string `query:"date" doc:"YYYY-MM-DD; defaults to today"`
+		Code  int16     `query:"code" minimum:"1" maximum:"9999" doc:"MCC code"`
+		Point uuid.UUID `query:"point" doc:"the точка the code is asked for; matters for the codes an ecosystem's shops share"`
+		Date  string    `query:"date" doc:"YYYY-MM-DD; defaults to today"`
 	}) (*struct {
 		Body struct {
 			Ranked          []LookupEntryDTO    `json:"ranked,omitempty" doc:"selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends'"`
@@ -1551,6 +1572,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Blocked         []AvailableEntryDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
 			FriendAvailable []AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
 			Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
+			By              *PointBasisDTO      `json:"by,omitempty" doc:"how the точка was judged; only for a code shared by an ecosystem's shops"`
+			Limited         []ShopCardDTO       `json:"limited,omitempty" doc:"for a точка of a chain: the banks' rows that pay for some of its purchases only"`
 		}
 	}, error) {
 		onDate := s.today()
@@ -1560,7 +1583,13 @@ func RegisterHTTP(api huma.API, s *Service) {
 				return nil, err
 			}
 		}
-		board, err := s.LookupByMCC(ctx, auth.UserID(ctx), in.Code, onDate)
+		var board PointBoard
+		var err error
+		if in.Point != uuid.Nil {
+			board, err = s.LookupByPoint(ctx, auth.UserID(ctx), in.Code, in.Point, onDate)
+		} else {
+			board.MCCBoard, err = s.LookupByMCC(ctx, auth.UserID(ctx), in.Code, onDate)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1571,6 +1600,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 				Blocked         []AvailableEntryDTO `json:"blocked,omitempty" doc:"exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row"`
 				FriendAvailable []AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them"`
 				Base            []LookupEntryDTO    `json:"base,omitempty" doc:"«Кешбэк на всё»: clients whose only answer is the selected base row — incl. every bank without ingested MCC memberships"`
+				By              *PointBasisDTO      `json:"by,omitempty" doc:"how the точка was judged; only for a code shared by an ecosystem's shops"`
+				Limited         []ShopCardDTO       `json:"limited,omitempty" doc:"for a точка of a chain: the banks' rows that pay for some of its purchases only"`
 			}
 		}{}
 		for _, e := range board.Ranked {
@@ -1587,6 +1618,13 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 		for _, e := range board.Base {
 			out.Body.Base = append(out.Body.Base, lookupEntryDTO(e))
+		}
+		out.Body.Limited = shopCardDTOs(board.Limited)
+		if board.NamedCode != 0 || board.ChainID != 0 || board.Unknown {
+			out.Body.By = &PointBasisDTO{ChainID: board.ChainID, ChainName: board.ChainName, Unknown: board.Unknown}
+			if board.NamedCode != 0 {
+				out.Body.By.Code = fmt.Sprintf("%04d", board.NamedCode)
+			}
 		}
 		return out, nil
 	})
@@ -1608,6 +1646,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			FriendAvailable []AvailableEntryDTO  `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only, no offer id"`
 			Partner         []PartnerOfferDTO    `json:"partner,omitempty"`
 			Message         string               `json:"message,omitempty"`
+			Services        []ShopCardDTO        `json:"services,omitempty" doc:"rows of the banks' own services («Альфа-Тревел»): they pay here only when the purchase goes through the service"`
 		}
 	}, error) {
 		onDate := s.today()
@@ -1632,8 +1671,10 @@ func RegisterHTTP(api huma.API, s *Service) {
 				FriendAvailable []AvailableEntryDTO  `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only, no offer id"`
 				Partner         []PartnerOfferDTO    `json:"partner,omitempty"`
 				Message         string               `json:"message,omitempty"`
+				Services        []ShopCardDTO        `json:"services,omitempty" doc:"rows of the banks' own services («Альфа-Тревел»): they pay here only when the purchase goes through the service"`
 			}
 		}{}
+		out.Body.Services = shopCardDTOs(res.Services)
 		out.Body.Category = CanonicalCategoryDTO{ID: res.Category.ID, Slug: res.Category.Slug, TitleRu: res.Category.TitleRu, Emoji: res.Category.Emoji}
 		out.Body.Date = onDate.Format("2006-01-02")
 		out.Body.Ranked = make([]LookupEntryDTO, len(res.Ranked))
@@ -1661,8 +1702,8 @@ func RegisterHTTP(api huma.API, s *Service) {
 			})
 		}
 		// The dead-end message only when there is truly nothing — neither
-		// ranked nor available (spec S3b).
-		if len(out.Body.Ranked) == 0 && len(out.Body.Available) == 0 {
+		// ranked nor available (spec S3b), nor a bank's service.
+		if len(out.Body.Ranked) == 0 && len(out.Body.Available) == 0 && len(out.Body.Services) == 0 {
 			out.Body.Message = "нет активных выборов"
 		}
 		return out, nil
