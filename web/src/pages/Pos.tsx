@@ -5,10 +5,10 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories, useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
+import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
 import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
-  PAYMENT_SYSTEM_RU,
   POS_TYPE_RU,
   categoryCap,
   dayWords,
@@ -199,7 +199,7 @@ export function AboutPoint({
     ]);
   }
   if (point?.merchant_title) rows.push(["в выписке", <span key="mt" className="font-mono tracking-wide">{point.merchant_title}</span>]);
-  if (point?.payment_system) rows.push(["платёжная система", PAYMENT_SYSTEM_RU[point.payment_system]]);
+  if (point?.payment_system) rows.push(["платёжная система", <PaymentSystemLogo key="ps" system={point.payment_system} />]);
   if (point?.type) rows.push(["канал", POS_TYPE_RU[point.type] ?? point.type]);
   if (addr) {
     rows.push([
