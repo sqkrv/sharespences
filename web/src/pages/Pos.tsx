@@ -537,8 +537,11 @@ export function Leaderboard({
 // The точка screen (12a): «О точке» first, then the leaderboard.
 function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string | null; posID: string | null }) {
   const board = useQuery({
-    queryKey: ["mcc-board", mcc],
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc) } } })),
+    queryKey: ["mcc-board", mcc, posID],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc), ...(posID ? { point: posID } : {}) } } }),
+      ),
   });
   const point = useQuery({
     queryKey: ["mcc-point", posID],
@@ -568,6 +571,15 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
     enabled: named != null && named !== "",
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: named! } } })),
+  });
+
+  const matches = partnerMatch.data?.matches ?? [];
+  const by = board.data?.by;
+  const resolve = useQuery({
+    queryKey: ["mcc-resolve", mcc],
+    enabled: by?.unknown === true,
+    retry: false,
+    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/resolve", { params: { query: { code: mcc } } })),
   });
 
   useEffect(() => {
@@ -610,7 +622,35 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
 
       {board.isPending && <Spinner />}
       {board.isError && <ErrMsg error={board.error} />}
-      {board.data && <Leaderboard board={board.data} matches={partnerMatch.data?.matches ?? []} sid="CB-11.c" />}
+      {/* Nothing tells this shop from the others with its code: the note says
+          so, and only a партнёрка found by the name can still answer. */}
+      {by?.unknown && (
+        <Card className="space-y-1.5 p-4" data-sid="CB-11.j">
+          <p className="text-sm font-semibold text-tx2">По этому коду карту не подобрать</p>
+          <p className="text-[12px] leading-snug font-medium text-tx3">{resolve.data?.code.note}</p>
+        </Card>
+      )}
+      {board.data && !(by?.unknown && matches.length === 0) && (
+        <Leaderboard board={by?.unknown ? {} : board.data} matches={matches} sid="CB-11.c" />
+      )}
+      {by && !by.unknown && (
+        <p className="mx-0.5 text-[12px] leading-snug font-medium text-tx3" data-sid="CB-11.j">
+          {by.code ? (
+            <>
+              Код {mcc} общий для разных магазинов, поэтому подбираем карты по коду {by.code} из названия магазина, которое видит банк. Банк
+              может посчитать иначе.
+            </>
+          ) : (
+            <>
+              Код {mcc} общий для разных магазинов, поэтому подбираем карты как для сети{" "}
+              <Link to={`/chain/${by.chain_id}`} className="text-accl underline decoration-accl/40">
+                {by.chain_name}
+              </Link>
+              . Банк может посчитать иначе.
+            </>
+          )}
+        </p>
+      )}
 
       <AboutPoint mcc={mcc} point={point.data} />
     </>

@@ -198,6 +198,24 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		return out, nil
 	}
 
+	cbSvc.Point = func(ctx context.Context, userID uuid.UUID, id uuid.UUID) (cashback.Point, error) {
+		p, namedCode, err := mccSvc.PointSells(ctx, userID, id)
+		if errors.Is(err, mcc.ErrNotFound) {
+			return cashback.Point{}, cashback.ErrNotFound
+		}
+		if err != nil {
+			return cashback.Point{}, err
+		}
+		out := cashback.Point{Name: p.Name, Place: p.PosType, NamedCode: namedCode}
+		if p.MccCode != nil {
+			out.MCC = *p.MccCode
+		}
+		if p.ChainID != nil {
+			out.ChainID = *p.ChainID
+		}
+		return out, nil
+	}
+
 	registerVersion(api, apiVersion)
 	registerAuth(api, sm, authSvc)
 	registerBanks(api, q)

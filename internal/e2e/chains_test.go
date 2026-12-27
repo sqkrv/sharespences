@@ -81,6 +81,10 @@ func TestChainsE2E(t *testing.T) {
 	point("Звёздный", "LUNA AT ZVEZDA", "5411", "offline", "Пермь, Мира 2", "3")
 	point("Кафе Звёздный путь", "PUT", "5812", "offline", "Омск, Мира 3", "90")
 	point("Магазин Луна", "LUNA", "5712", "offline", "Омск, Мира 4", "5")
+	// One code of an ecosystem's: the second shop's own code is in its name.
+	point("Звёздный Дом", "GAZPROM DOM", "3992", "offline", "Тула, Мира 1", "0")
+	point("Мойка", "GAZPROM*5411*MOYKA", "3992", "offline", "Тула, Мира 2", "0")
+	point("Мойка без кода", "GAZPROM*1111*MOYKA", "3992", "offline", "Тула, Мира 3", "0")
 	if _, err := mcc.ImportPointsOfSale(ctx, pool, strings.NewReader(csv.String()), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +303,47 @@ func TestChainsE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("an ecosystem's code is told by the shop", func(t *testing.T) {
+		w := newWallet(t, base, "ecosystem")
+		period := w.month("ВТБ")
+		for title, codes := range map[string][]int{"Супермаркеты": {3992, 5411}, "Рестораны": {3992, 5200}} {
+			w.offer(period, "ВТБ", title, "5", "regular", true)
+			for _, code := range codes {
+				if _, err := pool.Exec(ctx, `
+					insert into bank_category_mcc (bank_category_id, mcc_code)
+					select id, $3 from bank_category where bank_id = $1 and title = $2 and created_by is null`,
+					w.banks["ВТБ"], title, code); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for n, want := range map[int]string{
+			7:  "[Рестораны] by {Code: ChainName:Звёздный Дом Unknown:false}",
+			8:  "[Супермаркеты] by {Code:5411 ChainName: Unknown:false}",
+			9:  "[] by {Code: ChainName: Unknown:true}",
+			99: "[] by {Code: ChainName: Unknown:true}", // no such точка
+		} {
+			var b struct {
+				Ranked []struct {
+					RawTitle string `json:"raw_title"`
+				} `json:"ranked"`
+				By struct {
+					Code      string `json:"code"`
+					ChainName string `json:"chain_name"`
+					Unknown   bool   `json:"unknown"`
+				} `json:"by"`
+			}
+			w.must("GET", fmt.Sprintf("/api/v1/cashback/mcc-board?code=3992&date=2026-07-15&point=9e0e3ba5-0000-4000-8000-%012d", n), nil, &b, http.StatusOK)
+			var titles []string
+			for _, r := range b.Ranked {
+				titles = append(titles, r.RawTitle)
+			}
+			if got := fmt.Sprintf("%v by %+v", titles, b.By); got != want {
+				t.Errorf("point %d: %s, want %s", n, got, want)
+			}
+		}
+	})
+
 	t.Run("import", func(t *testing.T) {
 		id := search(w.client, "звездный", "").Items[0].Chain.ID
 		for name, broken := range map[string]string{
@@ -317,12 +362,13 @@ func TestChainsE2E(t *testing.T) {
 			}
 		}
 		want("звездный", "", "сеть Звёздный", "сеть Звёздный Дом", "Кафе Звёздный путь")
-		// The next file drops a chain; the others keep their ids.
+		// The next file drops a chain: its точка answers for itself, and the
+		// other chains keep their ids.
 		i, j := strings.Index(chainsFixture, `	{"name": "Звёздный Дом"`), strings.Index(chainsFixture, `	{"name": "Маркетоза"`)
 		if err := importChains(chainsFixture[:i] + chainsFixture[j:]); err != nil {
 			t.Fatal(err)
 		}
-		if p := want("звездный", "", "сеть Звёздный", "Кафе Звёздный путь"); p.Items[0].Chain.ID != id {
+		if p := want("звездный", "", "сеть Звёздный", "Кафе Звёздный путь", "Звёздный Дом"); p.Items[0].Chain.ID != id {
 			t.Fatal("the chain changed its id on re-import")
 		}
 	})

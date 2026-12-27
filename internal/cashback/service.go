@@ -91,6 +91,10 @@ type Service struct {
 	// answer empty.
 	Chains func(ctx context.Context, ids []int64) (map[int64]Chain, error)
 
+	// Point returns one точка the user may see, over the same seam; an
+	// ErrNotFound otherwise. Nil = a точка is judged by its code alone.
+	Point func(ctx context.Context, userID uuid.UUID, id uuid.UUID) (Point, error)
+
 	// Now is the clock; nil = the system's.
 	Now func() time.Time
 

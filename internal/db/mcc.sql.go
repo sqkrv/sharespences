@@ -178,8 +178,10 @@ select id,
        user_confirmations,
        last_confirmed_at,
        status,
-       origin::text as origin
+       origin::text as origin,
+       sp.chain_id
 from point_of_sale
+left join chain_spelling sp on sp.spelling = point_of_sale.name_key
 where id = $1
   and (status = 'approved' or (author_user_id = $2::uuid and status = 'pending'))
   -- Point-of-sale type filter: empty means «any». The same merchant is often
@@ -206,6 +208,7 @@ type GetPointOfSaleRow struct {
 	LastConfirmedAt   *time.Time
 	Status            PointOfSaleStatus
 	Origin            string
+	ChainID           *int64
 }
 
 // The «О точке» card (8b): one row by id — approved, or the caller's own
@@ -225,6 +228,7 @@ func (q *Queries) GetPointOfSale(ctx context.Context, arg GetPointOfSaleParams) 
 		&i.LastConfirmedAt,
 		&i.Status,
 		&i.Origin,
+		&i.ChainID,
 	)
 	return i, err
 }

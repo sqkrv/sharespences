@@ -1836,6 +1836,8 @@ export interface components {
             base?: components["schemas"]["LookupEntryDTO"][] | null;
             /** @description exact-matched menu rows this period can no longer take (slots_full/locked) — shown apart, the client still answers with its base row */
             blocked?: components["schemas"]["AvailableEntryDTO"][] | null;
+            /** @description how the точка was judged; only for a code shared by an ecosystem's shops */
+            by?: components["schemas"]["PointBasisDTO"];
             /** @description a friend's shared menu row holding this code that they have not picked and still can — display only, offer_id is 0: the action is asking them */
             friend_available?: components["schemas"]["AvailableEntryDTO"][] | null;
             /** @description selected rows whose bank counts this code in that category (bank_category_mcc) — own + friends' */
@@ -3315,6 +3317,18 @@ export interface components {
              */
             year_left?: number;
         };
+        PointBasisDTO: {
+            /**
+             * Format: int64
+             * @description the chain it was judged as
+             */
+            chain_id?: number;
+            chain_name?: string;
+            /** @description the code written in the name the bank sees the точка under */
+            code?: string;
+            /** @description nothing did, so no category answers for it */
+            unknown?: boolean;
+        };
         ProgramDTO: {
             /** @enum {string} */
             activation: "immediate" | "next_day" | "unknown";
@@ -4465,6 +4479,8 @@ export interface operations {
             query?: {
                 /** @description MCC code */
                 code?: number;
+                /** @description the точка the code is asked for; matters for the codes an ecosystem's shops share */
+                point?: string;
                 /** @description YYYY-MM-DD; defaults to today */
                 date?: string;
             };
