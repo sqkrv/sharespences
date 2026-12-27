@@ -1526,6 +1526,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2121,6 +2123,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2240,6 +2244,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2530,6 +2536,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;
@@ -2832,6 +2840,8 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
             offer_cap_value?: string;

@@ -1764,6 +1764,7 @@ func partnerEntryOf(p db.ListPartnerOffersForUserRow) LookupEntry {
 		PartnerID:       p.ID,
 		PartnerScope:    PartnerScope(p.ScopeKind),
 		NeedsActivation: p.RequiresActivation && p.ActivatedAt == nil,
+		MinAmount:       p.MinAmount,
 	}
 	if p.CurrencyKind.Valid {
 		e.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)

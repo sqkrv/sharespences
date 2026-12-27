@@ -419,6 +419,7 @@ type LookupEntry struct {
 	PartnerID       int64
 	PartnerScope    PartnerScope
 	NeedsActivation bool
+	MinAmount       *decimal.Decimal // the smallest purchase the партнёрка pays for
 }
 
 // MidPeriodAddPolicy mirrors cashback_program.mid_period_add (2026-07-16):

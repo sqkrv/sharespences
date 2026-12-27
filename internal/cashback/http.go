@@ -257,9 +257,10 @@ type LookupEntryDTO struct {
 	// Партнёрка entries (kind=partner, v2 2026-08-06): the source row's id;
 	// merchant scope in a category ranking means «только в „<raw_title>“»;
 	// needs_activation ranks with a warning, never silently.
-	PartnerID       int64  `json:"partner_id,omitempty"`
-	PartnerScope    string `json:"partner_scope,omitempty" enum:"merchant,category,"`
-	NeedsActivation bool   `json:"needs_activation,omitempty"`
+	PartnerID       int64   `json:"partner_id,omitempty"`
+	PartnerScope    string  `json:"partner_scope,omitempty" enum:"merchant,category,"`
+	NeedsActivation bool    `json:"needs_activation,omitempty"`
+	MinAmount       *string `json:"min_amount,omitempty" doc:"партнёрка: a purchase below this earns nothing"`
 }
 
 func lookupEntryDTOPtr(e *LookupEntry) *LookupEntryDTO {
@@ -298,6 +299,7 @@ func lookupEntryDTO(e LookupEntry) LookupEntryDTO {
 		StackedRegular: decToStr(e.StackedRegular), StackedSuper: decToStr(e.StackedSuper),
 		FriendName: e.FriendName, FriendUsername: e.FriendUsername,
 		PartnerID: e.PartnerID, PartnerScope: string(e.PartnerScope), NeedsActivation: e.NeedsActivation,
+		MinAmount: decToStr(e.MinAmount),
 	}
 }
 

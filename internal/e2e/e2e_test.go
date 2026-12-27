@@ -1738,12 +1738,13 @@ func TestCashbackE2E(t *testing.T) {
 	// The точка продаж match is name-based, both directions normalized.
 	var pMatch struct {
 		Matches []struct {
-			PartnerID int64 `json:"partner_id"`
+			PartnerID int64  `json:"partner_id"`
+			MinAmount string `json:"min_amount"`
 		} `json:"matches"`
 	}
 	owner.must("GET", "/api/v1/cashback/partner-offers/match?query="+url.QueryEscape("Авито"), nil, &pMatch, http.StatusOK)
-	if len(pMatch.Matches) != 1 || pMatch.Matches[0].PartnerID != partnerOffer.ID {
-		t.Fatalf("partner match = %+v, want the Авито offer", pMatch.Matches)
+	if len(pMatch.Matches) != 1 || pMatch.Matches[0].PartnerID != partnerOffer.ID || pMatch.Matches[0].MinAmount != "3000" {
+		t.Fatalf("partner match = %+v, want the Авито offer from 3000", pMatch.Matches)
 	}
 	// End: out of every ranking, status ended; reopen restores it.
 	owner.must("POST", fmt.Sprintf("/api/v1/cashback/partner-offers/%d/end", partnerOffer.ID), nil, nil, http.StatusNoContent)

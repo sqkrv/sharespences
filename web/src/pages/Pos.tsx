@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useBanks, useCards, useCategories } from "../hooks";
-import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { useBanks, useCards, useCategories, useKeptState } from "../hooks";
+import { BackButton, BankBadge, Card, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import {
   FALLBACK_EMOJI,
@@ -12,12 +12,14 @@ import {
   POS_TYPE_RU,
   categoryCap,
   dayWords,
+  groupDigits,
   initWithFriends,
   monthKey,
   plural,
   todayISO,
   verdictNote,
 } from "../lib";
+import { baseJoins, byPayout, payoutOf, type Payout } from "../payout";
 import { pushRecent } from "../recent";
 
 // CB-11 «Точка продаж» (redesign 12a): one ranked leaderboard «Чем платить —
@@ -29,7 +31,8 @@ import { pushRecent } from "../recent";
 //
 // The board ranks by the nominal percent across currencies
 // (2026-08-27): ordering is not conversion, so invariant 5 stands — the
-// percent's colour carries the currency.
+// percent's colour carries the currency. With the purchase amount typed in,
+// it ranks by what that purchase returns, rubles before points (payout.ts).
 //
 // The category context (?cat=, from the feed's base row and search) keeps
 // the canonical lookup and the 2b verdict-row layout.
@@ -325,9 +328,59 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
   );
 }
 
-type BoardRow =
-  | { key: string; kind: "entry"; percent?: string | null; e: BoardEntry }
-  | { key: string; kind: "avail"; percent?: string | null; a: BoardAvailable };
+// `pay` is set only while the purchase amount is known.
+type BoardRow = { key: string; percent?: string | null; pay?: Payout } & (
+  | { kind: "entry" | "base"; e: BoardEntry }
+  | { kind: "avail"; a: BoardAvailable }
+);
+
+const entryOfRow = (row: BoardRow): LookupEntry => (row.kind === "avail" ? row.a : row.e);
+
+// An amount in the entry's own unit; kopecks only where they are most of it.
+function money(value: number, currency: string): string {
+  const v = value < 10 ? value : Math.round(value);
+  // Genitive: every amount here follows «до», «от» or «лимит».
+  const points = v % 1 !== 0 || (v % 10 === 1 && v % 100 !== 11) ? "балла" : "баллов";
+  return [groupDigits(String(v)), currency === "rub" ? "₽" : currency === "points" ? points : ""].join(" ").trim();
+}
+
+// The right edge of a row: the percent, or what the purchase gives back with
+// the percent under it.
+function Rate({ e, pay, unpicked, className }: { e: LookupEntry; pay?: Payout; unpicked?: boolean; className: string }) {
+  if (pay?.value == null) return <Pct percent={e.percent} currency={e.currency_kind} unpicked={unpicked} className={className} />;
+  const muted = unpicked || pay.value === 0;
+  return (
+    <span className="flex flex-none flex-col items-end">
+      <span
+        className={`font-extrabold whitespace-nowrap ${muted ? "text-tx3" : e.currency_kind === "rub" ? "text-mint" : e.currency_kind === "points" ? "text-pts" : "text-tx4"} ${className}`}
+      >
+        {pay.value === 0 ? money(0, e.currency_kind) : `до ${money(pay.value, e.currency_kind)}`}
+      </span>
+      <span className="text-[10.5px] font-semibold text-tx4">{e.percent}%</span>
+    </span>
+  );
+}
+
+// The limit of a row: its category's one, or, for a known amount, whatever
+// decided the result.
+function LimitChip({ e, pay }: { e: LookupEntry; pay?: Payout }) {
+  if (!pay) return categoryCap(e) ? <Chip>{categoryCap(e)}</Chip> : null;
+  if (pay.below != null) return <Chip>только от {money(pay.below, "rub")}</Chip>;
+  if (pay.cappedBy != null) return <Chip>лимит {money(pay.cappedBy, e.currency_kind)}</Chip>;
+  return pay.capUnknown && pay.value ? <Chip>лимит не указан</Chip> : null;
+}
+
+// The purchase amount typed over the list, in whole rubles. Kept on the
+// history entry, so «назад» from a bank's menu returns to the same order.
+function useAmount() {
+  const [kept, setKept] = useKeptState<string>("amount", "");
+  const [text, setText] = useState(kept);
+  useEffect(() => {
+    const t = setTimeout(() => setKept(text), 400);
+    return () => clearTimeout(t);
+  }, [text, setKept]);
+  return { text, setText, amount: Number(text) };
+}
 
 // The list's heading and, on its right, the switches that change this list.
 export function PayHeading({ ranked, children }: { ranked?: boolean; children?: React.ReactNode }) {
@@ -362,6 +415,7 @@ export function Leaderboard({
   const [showBase, setShowBase] = useState(false);
   const banks = useBanks();
   const { openClient, openEntry, sheet } = useOpenEntry();
+  const { text, setText, amount } = useAmount();
   const colorOf = (bank: string) => (banks.data ?? []).find((b) => b.name === bank)?.color_hex ?? undefined;
 
   const ranked = (board.ranked ?? []).filter((e) => withFriends || !e.friend_name);
@@ -369,12 +423,24 @@ export function Leaderboard({
   // one: a friend who has the row but has not picked it is exactly the case
   // where their name would otherwise be unhideable.
   const hasFriends = (board.ranked ?? []).some((e) => e.friend_name) || (board.friend_available ?? []).length > 0;
-  const rows: BoardRow[] = [
+  let rows: BoardRow[] = [
     ...ranked.map((e, i): BoardRow => ({ key: `e${i}`, kind: "entry", percent: e.percent, e })),
     ...matches.map((m, i): BoardRow => ({ key: `p${i}`, kind: "entry", percent: m.percent, e: m })),
     ...(board.available ?? []).map((a): BoardRow => ({ key: `a${a.offer_id}`, kind: "avail", percent: a.percent, a })),
   ].sort((x, y) => pctOf(y.percent) - pctOf(x.percent));
-  const base = board.base ?? [];
+  let base = board.base ?? [];
+  const payOf = (e: LookupEntry) => (amount > 0 ? payoutOf(e, amount) : undefined);
+  if (amount > 0) {
+    const listed = rows.map(entryOfRow);
+    const joins = (e: LookupEntry) => baseJoins(e, listed, amount);
+    rows = [
+      ...rows,
+      ...base.filter(joins).map((e, i): BoardRow => ({ key: `b${i}`, kind: "base", percent: e.percent, e })),
+    ]
+      .map((row) => ({ ...row, pay: payoutOf(entryOfRow(row), amount) }))
+      .sort((x, y) => byPayout({ e: entryOfRow(x), pay: x.pay }, { e: entryOfRow(y), pay: y.pay }));
+    base = base.filter((e) => !joins(e));
+  }
   const blocked = board.blocked ?? [];
   const friendAvailable = withFriends ? (board.friend_available ?? []) : [];
 
@@ -423,13 +489,34 @@ export function Leaderboard({
       {sheet}
       {/* The heading belongs to the list — with nothing rankable it would head
           an empty div; it stays for the controls it carries. */}
-      {(rows.length > 0 || control || friends) && heading}
+      {(rows.length > 0 || base.length > 0 || control || friends) && heading}
+      {(rows.length > 0 || base.length > 0) && (
+        <div className="space-y-1" data-sid="CB-11.j">
+          <label className="flex items-center gap-2">
+            <span className="mx-0.5 min-w-0 flex-1 text-[12px] font-semibold text-tx3">Сумма покупки</span>
+            <span className="relative w-32 flex-none">
+              <Input
+                inputMode="numeric"
+                value={text}
+                // Whole rubles; a pasted «60 000,50» keeps its 60000.
+                onChange={(e) => setText(e.target.value.replace(/[.,].*$/, "").replace(/\D/g, "").slice(0, 8))}
+                placeholder="не обязательно"
+                className="!py-1.5 !pr-7 text-right placeholder:text-[11px]"
+              />
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-medium text-tx4">₽</span>
+            </span>
+          </label>
+          {amount > 0 && (
+            <p className="mx-0.5 text-[10.5px] leading-snug font-medium text-tx4">Это максимум: остаток лимита приложению неизвестен.</p>
+          )}
+        </div>
+      )}
       <div className="space-y-1.5" data-sid={sid}>
         {rows.map((row, i) => {
           const lead = i === 0;
           const pctCls = lead ? "text-[19px]" : "text-[15px]";
           const stripe = lead
-            ? { borderLeft: `3px solid ${(row.kind === "entry" && colorOf(row.e.bank_name)) || (row.kind === "avail" && colorOf(row.a.bank_name)) || "var(--t-acc)"}` }
+            ? { borderLeft: `3px solid ${colorOf(entryOfRow(row).bank_name) || "var(--t-acc)"}` }
             : undefined;
           if (row.kind === "avail") {
             const a = row.a;
@@ -451,16 +538,17 @@ export function Leaderboard({
                     <span className="font-semibold text-tx3">можно выбрать</span>
                     {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
+                    {row.pay && <LimitChip e={a} pay={row.pay} />}
                     <CodesChip codes={a.codes} />
                   </p>
                 </div>
-                <Pct percent={a.percent} currency={a.currency_kind} unpicked className={pctCls} />
+                <Rate e={a} pay={row.pay} unpicked className={pctCls} />
                 {CHEVRON}
               </button>
             );
           }
           const e = row.e;
-          const st = stateOf(e);
+          const st = row.kind === "base" ? { dot: "bg-tx4", word: "на всё", tone: "text-tx3" } : stateOf(e);
           const mechanic = stackShort(e) || (e.kind === "super" ? "барабан" : e.kind === "special" ? "спец" : "");
           return (
             <button
@@ -483,11 +571,11 @@ export function Leaderboard({
                   </span>
                   {mechanic && <Chip tone="gold">{mechanic}</Chip>}
                   {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
-                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+                  <LimitChip e={e} pay={row.pay} />
                   <CodesChip codes={e.codes} />
                 </p>
               </div>
-              <Pct percent={e.percent} currency={e.currency_kind} className={pctCls} />
+              <Rate e={e} pay={row.pay} className={pctCls} />
               {CHEVRON}
             </button>
           );
@@ -526,7 +614,7 @@ export function Leaderboard({
                     <span className="font-medium text-tx4">{e.raw_title}</span>
                   </span>
                   <span className="flex-none text-[10px]"><CodesChip codes={e.codes} /></span>
-                  <Pct percent={e.percent} currency={e.currency_kind} className="text-[13px]" />
+                  <Rate e={e} pay={payOf(e)} className="text-[13px]" />
                 </div>
               ))}
             </div>
