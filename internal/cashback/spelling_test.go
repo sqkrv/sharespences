@@ -37,3 +37,18 @@ func TestBuildDraftMatchesOtherSpelling(t *testing.T) {
 		t.Errorf("row = %+v, want the exact title, catalog row 2", got)
 	}
 }
+
+// OtherSpelling returns one name, so a second pair with the same name would
+// never be found.
+func TestOtherSpellingsDoNotRepeat(t *testing.T) {
+	seen := map[string]bool{}
+	for _, p := range otherSpellings {
+		for _, title := range p {
+			if n := NormalizeTitle(title); seen[n] {
+				t.Errorf("«%s» stands in two pairs", title)
+			} else {
+				seen[n] = true
+			}
+		}
+	}
+}
