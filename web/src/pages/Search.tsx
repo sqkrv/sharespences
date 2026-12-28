@@ -82,10 +82,8 @@ export default function Search() {
   const isCode = /^\d{3,4}$/.test(debouncedQ);
   const active = debouncedQ.length >= 2;
   // Point-of-sale type filter, shown only on the «Магазины» tab. Kept
-  // on the history entry on purpose, not in localStorage: privacy policy §3.2 lists the storage
-  // keys the app uses, so a persisted filter would be a policy edit — and a
-  // filter the user cannot see (they are on another tab) is worse than one
-  // that resets.
+  // on the history entry on purpose, not in localStorage: a filter the user
+  // cannot see (they are on another tab) is worse than one that resets.
   const [posType, setPosType] = useKeptState<PosType>("type", "");
 
   const codes = useQuery({

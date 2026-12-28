@@ -3,9 +3,8 @@ import { midMonthISO } from "./lib";
 
 // The viewed month, shared by the feed (CB-01) and «Банки» (CB-09): both
 // screens carry the same month chip, and hopping between them must not snap
-// a backfilling user to the current month. Module state, not storage — the
-// choice is a view preference for one visit, and privacy.html §3.2
-// enumerates every persisted key, so it deliberately does not earn one.
+// a backfilling user to the current month. Module state, not storage: the
+// choice is a view preference for one visit.
 //
 // The pick lasts for the calendar month it was made in. An app left open, or
 // resumed from the Home Screen, over a change of month would otherwise go on

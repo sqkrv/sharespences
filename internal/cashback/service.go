@@ -337,9 +337,9 @@ func (s *Service) DetachScreenshot(ctx context.Context, userID uuid.UUID, period
 }
 
 // reclaimAttachments drops the row and the disk file of every id nothing links
-// to any more. Policy §7.4 promises uploaded files go with the record they were
-// attached to, so every unlink path has to end here — an attachment left behind
-// is reachable through its content URL forever with nothing left to delete it.
+// to any more. The privacy policy keeps data only while the user has it or the
+// account, so every unlink path has to end here — an attachment left behind is
+// reachable through its content URL forever with nothing left to delete it.
 func (s *Service) reclaimAttachments(ctx context.Context, userID uuid.UUID, ids ...uuid.UUID) error {
 	uid := userID
 	for _, id := range ids {
@@ -838,7 +838,7 @@ func (s *Service) SetPeriodMaxOverride(ctx context.Context, userID uuid.UUID, pe
 
 // DeleteOfferPeriod removes a period with everything under it — menu rows,
 // their selections, attachment links, and any screenshot the unlink leaves
-// with nothing pointing at it (policy §7.4).
+// with nothing pointing at it.
 func (s *Service) DeleteOfferPeriod(ctx context.Context, userID uuid.UUID, periodID int64) error {
 	if _, err := s.Q.GetOfferPeriodForUser(ctx, db.GetOfferPeriodForUserParams{ID: periodID, UserID: userID}); err != nil {
 		return notFound(err)

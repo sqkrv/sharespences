@@ -393,10 +393,10 @@ export function verdictNote(e: { verdict: string; kind?: string; activation?: st
   return parts.join(" · ");
 }
 
-// «Карты друзей» in rankings (friends-sharing FR-S4) — persisted under the
-// policy-listed lookup-friends key (privacy.html §3.2). Default on: the
-// shared card is the feature's whole point. The feed reads the same key —
-// with friends off a row falls back to the own winner, it never vanishes.
+// «Карты друзей» in rankings (friends-sharing FR-S4), persisted under the
+// lookup-friends key. Default on: the shared card is the feature's whole
+// point. The feed reads the same key — with friends off a row falls back to
+// the own winner, it never vanishes.
 export const FRIENDS_KEY = "lookup-friends";
 export function initWithFriends(): boolean {
   return localStorage.getItem(FRIENDS_KEY) !== "off";
@@ -405,9 +405,9 @@ export function initWithFriends(): boolean {
 // Public status page (Uptime Kuma, deliberately on separate infrastructure —
 // it has to answer when sharespences.com does not). Linked from the offline
 // chip and from network-failure messages; never fetched, embedded or
-// preconnected, because privacy policy §2.4 states the app loads no
-// third-party resources — an outbound link the user chooses to follow is not
-// one, a request the page makes on its own would be.
+// preconnected: a request the page makes on its own would hand the visitor's
+// IP address to another service, a recipient the privacy policy does not name.
+// An outbound link the user chooses to follow does not.
 export const STATUS_URL = "https://status.sharespences.com";
 
 export function currencyRank(kind?: string): number {

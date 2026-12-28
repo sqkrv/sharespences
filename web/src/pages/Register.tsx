@@ -89,12 +89,13 @@ export default function Register() {
             Логин подставлен из имени, его можно изменить: по нему тебя найдут друзья. {USERNAME_HINT}.
           </p>
           {/*
-            Consent is collected as an affirmative act, unticked by default:
-            the primary legal basis is п. 5 ч. 1 ст. 6 ФЗ-152 (processing needed
-            to perform the Соглашение), and ст. 9's consent sits on top of it.
+            The tick accepts the Соглашение only. Processing rests on that
+            contract (п. 5 ч. 1 ст. 6 ФЗ-152), so no consent is asked for; one
+            would have to be separate from other documents anyway (ст. 9 ч. 1).
+            The policy is linked in the footer below the card.
             `required` lets the browser block the submit — no state, no wiring.
           */}
-          <label className="flex items-start gap-2.5 pt-1 text-[12px] leading-snug font-medium text-tx3">
+          <label className="flex items-center gap-2.5 pt-1 text-[12px] leading-snug font-medium text-tx3">
             {/*
               Not the shared <Input> — that one carries the text-field styling.
               It only borrows the validity handlers, so the browser's own
@@ -104,16 +105,12 @@ export default function Register() {
               type="checkbox"
               required
               {...validityProps<HTMLInputElement>()}
-              className="mt-0.5 h-4 w-4 flex-none accent-[var(--t-acc)]"
+              className="h-4 w-4 flex-none accent-[var(--t-acc)]"
             />
             <span>
               Принимаю{" "}
               <a className="font-semibold text-accl" href="/terms" target="_blank" rel="noreferrer">
                 Пользовательское соглашение
-              </a>{" "}
-              и согласие на обработку персональных данных на условиях{" "}
-              <a className="font-semibold text-accl" href="/privacy" target="_blank" rel="noreferrer">
-                Политики
               </a>
             </span>
           </label>

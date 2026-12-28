@@ -240,6 +240,44 @@ tbody tr + tr td {
   border-top: 1px solid var(--brd);
 }
 
+/* On a phone the policy's table becomes one block per purpose: scrolled
+   sideways, it hid the column that says how long data is kept. */
+@media (max-width: 40rem) {
+  .tablewrap--stack :is(table, tbody, tr, td) {
+    display: block;
+  }
+
+  .tablewrap--stack thead {
+    display: none;
+  }
+
+  .tablewrap--stack tr {
+    padding: 0.7rem 0.95rem;
+  }
+
+  .tablewrap--stack td {
+    padding: 0.1rem 0;
+  }
+
+  .tablewrap--stack tbody tr + tr {
+    border-top: 1px solid var(--brd);
+  }
+
+  .tablewrap--stack tbody tr + tr td {
+    border-top: 0;
+  }
+
+  .tablewrap--stack td:first-child {
+    color: var(--tx);
+    font-weight: 600;
+  }
+
+  .tablewrap--stack td:last-child::before {
+    content: "Хранение: ";
+    color: var(--tx3);
+  }
+}
+
 code {
   padding: 0.08em 0.36em;
   border-radius: 5px;

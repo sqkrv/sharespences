@@ -34,7 +34,7 @@ function useOverview(date: string) {
 }
 
 // The feed sort (ТУР 2): «по алфавиту» default, «по проценту» keeps the API
-// order (currency group → percent desc). Persisted under the policy-listed
+// order (currency group → percent desc). Persisted under the
 // overview-cats-sort key; the retired «по банку» value reads as the default.
 type CatsSort = "percent" | "alpha";
 const CATS_SORT_KEY = "overview-cats-sort";
@@ -471,8 +471,7 @@ export default function Overview() {
   const navigate = useNavigate();
   // State, not a read: the toggle below is on this screen now, so the feed
   // has to re-render when it flips. The key is the boards' own
-  // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14 —
-  // and no new localStorage key means no policy edit (§3.2).
+  // (`lookup-friends`), so one answer covers лента, Поиск and CB-11/CB-14.
   const [friendsOn, setFriendsOn] = useState(initWithFriends);
   const monthName = monthNameOf(monthDate);
   const isCurrentMonth = monthKey(monthDate) === monthKey(todayISO());
