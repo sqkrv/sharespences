@@ -76,6 +76,42 @@ func TestBuildDraftMergesScrollOverlap(t *testing.T) {
 	}
 }
 
+// The model sometimes leaves the row's percent in the title. Such a row is the
+// same as the clean one from the next screenshot, and matches the catalog.
+func TestBuildDraftDropsPercentFromTitle(t *testing.T) {
+	catalog := []CatalogRow{{ID: 1, Title: "Такси", Kind: OfferRegular}, {ID: 2, Title: "Каршеринг", Kind: OfferRegular}}
+	draft := BuildDraft([]RecognizedImage{
+		menuImage(row("5", "5% Такси"), row("1.5", "1,5 % Каршеринг")),
+		menuImage(row("5", "Такси")),
+	}, catalog, nil, "", nil)
+	if len(draft.Rows) != 2 {
+		t.Fatalf("rows = %+v, want «Такси» merged and «Каршеринг»", draft.Rows)
+	}
+	for i, want := range []string{"Такси", "Каршеринг"} {
+		if r := draft.Rows[i]; r.RawTitle != want || r.BankCategoryID == nil || r.NeedsReview {
+			t.Errorf("row %d = %+v, want «%s» from the catalog", i, r, want)
+		}
+	}
+}
+
+func TestWithoutPercent(t *testing.T) {
+	catalog := []CatalogRow{{ID: 1, Title: "1% на всё"}, {ID: 2, Title: "100% Газпром Бонус"}}
+	for _, tc := range []struct{ title, percent, want, why string }{
+		{"5% Детские товары", "5%", "Детские товары", "the row's own percent"},
+		{"10%\u00a0МКБ Путешествия", "10", "МКБ Путешествия", "a no-break space"},
+		{"100% Газпром Бонус", "100", "100% Газпром Бонус", "a catalog title"},
+		{"1% на все покупки", "1", "1% на все покупки", "another spelling of a catalog title"},
+		{"5% Такси", "7", "5% Такси", "a different percent"},
+		{"5% Такси", "", "5% Такси", "no percent of its own"},
+		{"5%", "5", "5%", "nothing else in the title"},
+		{"36,6", "36.6", "36,6", "a number that is not a percent"},
+	} {
+		if got := withoutPercent(tc.title, tc.percent, catalog); got != tc.want {
+			t.Errorf("withoutPercent(%q, %q) = %q, want %q (%s)", tc.title, tc.percent, got, tc.want, tc.why)
+		}
+	}
+}
+
 // Same title + different percent = surfaced conflict, never auto-resolved.
 func TestBuildDraftSurfacesPercentConflict(t *testing.T) {
 	draft := BuildDraft([]RecognizedImage{
@@ -471,6 +507,22 @@ func TestBuildDraftCarriesSubtitleAcrossOverlap(t *testing.T) {
 	}
 	if r := draft.Rows[0]; r.Subtitle != "Покупка билетов в театры и кинотеатры" || r.NeedsReview {
 		t.Fatalf("row = %+v, want the subtitle kept and no review flag", r)
+	}
+}
+
+// A row at the edge of the screen shows only part of its subtitle: the fuller
+// one wins, whichever screenshot comes first.
+func TestBuildDraftKeepsFullerSubtitle(t *testing.T) {
+	const full = "Пополнение проездных карт, оплата проезда в общественном транспорте"
+	img := func(subtitle string) RecognizedImage {
+		return menuImage(vision.Row{Percent: "5", Title: "Городской транспорт", Subtitle: subtitle, State: "unchecked"})
+	}
+	cut := img("Пополнение проездных карт, оплата проезда в")
+	for _, images := range [][]RecognizedImage{{cut, img(full)}, {img(full), cut}} {
+		draft := BuildDraft(images, nil, nil, "", nil)
+		if len(draft.Rows) != 1 || draft.Rows[0].Subtitle != full {
+			t.Errorf("rows = %+v, want one row with the full subtitle", draft.Rows)
+		}
 	}
 }
 

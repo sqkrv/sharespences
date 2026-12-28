@@ -171,6 +171,29 @@ func slotIsRemaining(sourceText string) bool {
 	return strings.Contains(t, "ещё") || strings.Contains(t, "еще") || strings.Contains(t, " more")
 }
 
+// titlePercentRe finds a percent printed in front of a title.
+var titlePercentRe = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)[\s\x{a0}\x{202f}]*%[\s\x{a0}\x{202f}]*`)
+
+// withoutPercent drops the row's own percent from the front of its title,
+// where the model sometimes leaves it: «5% Такси» at 5% is «Такси». A title
+// that the catalog has with its percent stays whole («1% на все покупки»).
+func withoutPercent(title, percent string, catalog []CatalogRow) string {
+	m := titlePercentRe.FindStringSubmatch(title)
+	if m == nil || len(m[0]) == len(title) {
+		return title
+	}
+	printed, _ := parseExtractedNumber(m[1])
+	if own, ok := parseExtractedNumber(percent); !ok || own != printed {
+		return title
+	}
+	for _, c := range catalog {
+		if SameTitle(c.Title, title) {
+			return title
+		}
+	}
+	return title[len(m[0]):]
+}
+
 // draftRow is the merge accumulator for one (kind, normalized title).
 type draftRow struct {
 	row      RecognitionRowDTO
@@ -239,6 +262,7 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			draft.Notes = append(draft.Notes, fmt.Sprintf("строка «%s» пропущена (%s — не категория)", r.Title, r.RowKind))
 			return
 		}
+		r.Title = withoutPercent(strings.TrimSpace(r.Title), r.Percent, catalog)
 		k := key{kind: kind, norm: NormalizeTitle(r.Title)}
 		for {
 			existing, taken := rows[k]
@@ -254,7 +278,10 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			order = append(order, k)
 		}
 		dr.row.SourceImages = append(dr.row.SourceImages, imgIndex)
-		dr.row.Subtitle = firstNonEmptyStr(dr.row.Subtitle, r.Subtitle)
+		// The edge of a screen can cut a subtitle short: keep the longer one.
+		if len(r.Subtitle) > len(dr.row.Subtitle) {
+			dr.row.Subtitle = r.Subtitle
+		}
 		if r.CatalogMatch != "" && dr.row.CatalogTitle == nil {
 			m := r.CatalogMatch
 			dr.row.CatalogTitle = &m
