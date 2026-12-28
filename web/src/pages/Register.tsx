@@ -4,9 +4,21 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../api/client";
 import { purgeResponseCaches } from "../auth";
 import { Btn, Card, Field, Input, ErrMsg, validityProps } from "../components/ui";
-import { USERNAME_HINT, USERNAME_MAX, USERNAME_MIN, USERNAME_PATTERN, usernameFromName } from "../lib";
+import { USERNAME_MAX, USERNAME_MIN, USERNAME_PATTERN, usernameError, usernameFromName } from "../lib";
 import { BrandMark, LegalFooter, type AuthState } from "./Login";
 import DevChip from "../dev/DevChip";
+
+const PASSWORD_MIN = 8;
+
+// What is wrong with a field, in a line under it. The element stays when there
+// is nothing to say, so a screen reader announces the text once it appears.
+function Problem({ id, text }: { id: string; text: string }) {
+  return (
+    <p id={id} aria-live="polite" className="text-[12px] leading-snug font-medium text-warn">
+      {text && <span className="block pt-1.5">{text}</span>}
+    </p>
+  );
+}
 
 export default function Register() {
   const [form, setForm] = useState({ username: "", display_name: "", email: "", password: "" });
@@ -16,6 +28,13 @@ export default function Register() {
   const { from = "/", invite } = (location.state as AuthState | null) ?? {};
   // The логин follows the name until it is edited by hand.
   const [ownUsername, setOwnUsername] = useState(false);
+  // Set on leaving either field, since a short name also makes a short логин,
+  // and dropped again by the next edit.
+  const [usernameDone, setUsernameDone] = useState(false);
+  const usernameProblem = usernameError(form.username, usernameDone);
+  const [passwordDone, setPasswordDone] = useState(false);
+  const passwordProblem =
+    passwordDone && form.password && form.password.length < PASSWORD_MIN ? `Нужно хотя бы ${PASSWORD_MIN} символов` : "";
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   // The логин field lowercases as it is typed rather than rejecting capitals:
@@ -23,10 +42,12 @@ export default function Register() {
   // letter — a field stricter than the server would fail on its own default.
   const setUsername = (e: React.ChangeEvent<HTMLInputElement>) => {
     setOwnUsername(e.target.value !== "");
+    setUsernameDone(false);
     setForm((f) => ({ ...f, username: e.target.value.toLowerCase() }));
   };
   const setName = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value;
+    setUsernameDone(false);
     setForm((f) => ({ ...f, display_name: name, ...(ownUsername ? {} : { username: usernameFromName(name) }) }));
   };
 
@@ -60,34 +81,62 @@ export default function Register() {
         >
           <h1 className="text-xl font-extrabold tracking-tight">Создай аккаунт</h1>
           <Field label="Имя">
-            <Input required maxLength={64} value={form.display_name} onChange={setName} autoComplete="given-name" />
-          </Field>
-          <Field label="Логин">
             <Input
               required
-              value={form.username}
-              onChange={setUsername}
-              autoComplete="username"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              minLength={USERNAME_MIN}
-              maxLength={USERNAME_MAX}
-              pattern={USERNAME_PATTERN}
-              // validityProps turns a pattern miss into this title (the rule
-              // means nothing to the user without its explanation).
-              title={USERNAME_HINT}
+              maxLength={64}
+              value={form.display_name}
+              onChange={setName}
+              onBlur={() => setUsernameDone(true)}
+              autoComplete="given-name"
             />
           </Field>
+          <div>
+            <Field label="Логин">
+              <Input
+                required
+                value={form.username}
+                onChange={setUsername}
+                onBlur={() => setUsernameDone(true)}
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                minLength={USERNAME_MIN}
+                maxLength={USERNAME_MAX}
+                pattern={USERNAME_PATTERN}
+                // validityProps shows this title when the form is sent with a
+                // логин the pattern refuses.
+                title={usernameError(form.username, true)}
+                aria-invalid={usernameProblem !== ""}
+                aria-describedby="username-problem"
+                className={usernameProblem && "!border-warn"}
+              />
+            </Field>
+            <Problem id="username-problem" text={usernameProblem} />
+          </div>
           <Field label="Email">
             <Input type="email" required value={form.email} onChange={set("email")} autoComplete="email" />
           </Field>
-          <Field label="Пароль, от 8 символов">
-            <Input type="password" required minLength={8} value={form.password} onChange={set("password")} autoComplete="new-password" />
-          </Field>
-          <p className="text-[11px] leading-snug font-medium text-tx4">
-            Логин подставлен из имени, его можно изменить: по нему тебя найдут друзья. {USERNAME_HINT}.
-          </p>
+          <div>
+            <Field label="Пароль">
+              <Input
+                type="password"
+                required
+                minLength={PASSWORD_MIN}
+                value={form.password}
+                onChange={(e) => {
+                  setPasswordDone(false);
+                  set("password")(e);
+                }}
+                onBlur={() => setPasswordDone(true)}
+                autoComplete="new-password"
+                aria-invalid={passwordProblem !== ""}
+                aria-describedby="password-problem"
+                className={passwordProblem && "!border-warn"}
+              />
+            </Field>
+            <Problem id="password-problem" text={passwordProblem} />
+          </div>
           {/*
             The tick accepts the Соглашение only. Processing rests on that
             contract (п. 5 ч. 1 ст. 6 ФЗ-152), so no consent is asked for; one

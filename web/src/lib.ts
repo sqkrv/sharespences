@@ -175,8 +175,20 @@ export const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "май", "
 export const USERNAME_PATTERN = "^[a-z][a-z0-9]*([._][a-z0-9]+)*$";
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 32;
-export const USERNAME_HINT =
-  "3–32 символа: строчные латинские буквы и цифры, «.» и «_» внутри, начинается с буквы";
+
+// What is wrong with a логин, or "" when nothing is. While it is still being
+// typed (`done` false) only what more typing can't fix counts: «an» may yet
+// become «anna», «аня» may not.
+export function usernameError(s: string, done: boolean): string {
+  if (!s) return "";
+  if (/[^a-z0-9._]/.test(s)) return "Только латинские буквы, цифры, точка и «_»";
+  if (!/^[a-z]/.test(s)) return "Логин должен начинаться с буквы";
+  if (/[._]{2}/.test(s)) return "Точка и «_» не могут идти подряд";
+  if (!done) return "";
+  if (s.length < USERNAME_MIN) return `Нужно хотя бы ${USERNAME_MIN} символа`;
+  if (/[._]$/.test(s)) return "В конце нужна буква или цифра";
+  return "";
+}
 
 // normalizeUsername matches the backend normalizer: trim, drop one leading «@»
 // (every screen renders the login as «@anna», so that prefix travels with it
