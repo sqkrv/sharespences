@@ -306,6 +306,7 @@ const CODE_PLACE: Record<string, string> = {
   "МТС Деньги": "Карта, «История операций», строка «МСС»",
   МКБ: "Строка MCC",
   "Ozon Банк": "Кнопка «MCC» рядом с категорией",
+  "ОТП Банк": "«Детали операции», строка «МСС-код»",
 };
 // The banks known to show the code of a declined purchase as of December 2026.
 const DECLINED_PLACE: Record<string, string> = {
@@ -313,6 +314,8 @@ const DECLINED_PLACE: Record<string, string> = {
   "Альфа-Банк": CODE_PLACE["Альфа-Банк"],
   ВТБ: CODE_PLACE["ВТБ"],
   "Т-Банк": "Под названием магазина. Отказ виден около суток",
+  "Яндекс Пэй": "Карта Пэй, «Подробнее»",
+  "ОТП Банк": CODE_PLACE["ОТП Банк"],
 };
 
 function Steps({ of }: { of: string[] }) {
