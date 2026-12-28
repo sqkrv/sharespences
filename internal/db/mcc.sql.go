@@ -12,6 +12,39 @@ import (
 	"github.com/google/uuid"
 )
 
+const countOtherMarks = `-- name: CountOtherMarks :one
+select count(*)
+from mcc_mark
+where user_id = $1
+  and marked_on = $2
+  and (point_of_sale_id, chain_id, place, paid_with)
+    is distinct from ($3::uuid, $4::bigint, $5::text, $6::text)
+`
+
+type CountOtherMarksParams struct {
+	UserID        uuid.UUID
+	MarkedOn      time.Time
+	PointOfSaleID *uuid.UUID
+	ChainID       *int64
+	Place         *string
+	PaidWith      string
+}
+
+// The person's marks of the day, without the one this answer would correct.
+func (q *Queries) CountOtherMarks(ctx context.Context, arg CountOtherMarksParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherMarks,
+		arg.UserID,
+		arg.MarkedOn,
+		arg.PointOfSaleID,
+		arg.ChainID,
+		arg.Place,
+		arg.PaidWith,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createUserPointOfSale = `-- name: CreateUserPointOfSale :one
 insert into point_of_sale (name, merchant_title, mcc_code, type, address, payment_system, comment, status, author_user_id, origin)
 values ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, 'user_manual')
@@ -63,6 +96,24 @@ func (q *Queries) CreateUserPointOfSale(ctx context.Context, arg CreateUserPoint
 		&i.Comment,
 	)
 	return i, err
+}
+
+const deleteMark = `-- name: DeleteMark :execrows
+delete from mcc_mark where id = $1 and user_id = $2 and marked_on = $3
+`
+
+type DeleteMarkParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+	Today  time.Time
+}
+
+func (q *Queries) DeleteMark(ctx context.Context, arg DeleteMarkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMark, arg.ID, arg.UserID, arg.Today)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const findChainByHost = `-- name: FindChainByHost :one
@@ -161,6 +212,18 @@ func (q *Queries) GetChainLogo(ctx context.Context, chainID int64) ([]byte, erro
 	return image, err
 }
 
+const getLastPaidWith = `-- name: GetLastPaidWith :one
+select paid_with from mcc_mark where user_id = $1 order by marked_at desc, id desc limit 1
+`
+
+// What the person paid with the last time they marked anything.
+func (q *Queries) GetLastPaidWith(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getLastPaidWith, userID)
+	var paid_with string
+	err := row.Scan(&paid_with)
+	return paid_with, err
+}
+
 const getMCC = `-- name: GetMCC :one
 
 select code, name, description
@@ -193,6 +256,7 @@ select id,
        status,
        origin::text as origin,
        coalesce(payment_system::text, '')::text as payment_system,
+       created_at,
        comment,
        sp.chain_id
 from point_of_sale
@@ -224,6 +288,7 @@ type GetPointOfSaleRow struct {
 	Status            PointOfSaleStatus
 	Origin            string
 	PaymentSystem     string
+	CreatedAt         time.Time
 	Comment           *string
 	ChainID           *int64
 }
@@ -246,6 +311,7 @@ func (q *Queries) GetPointOfSale(ctx context.Context, arg GetPointOfSaleParams) 
 		&i.Status,
 		&i.Origin,
 		&i.PaymentSystem,
+		&i.CreatedAt,
 		&i.Comment,
 		&i.ChainID,
 	)
@@ -599,6 +665,64 @@ func (q *Queries) ListMCCChanges(ctx context.Context, limit int32) ([]ListMCCCha
 	return items, nil
 }
 
+const listMarks = `-- name: ListMarks :many
+select k.id, k.user_id, k.mcc_code, m.name as mcc_name, k.paid_with, coalesce(k.place, '')::text as place, k.marked_at, k.marked_on,
+       exists(select 1 from mcc_mark_mute u where u.user_id = k.user_id) as muted
+from mcc_mark k
+         join mcc m on m.code = k.mcc_code
+where k.hidden_at is null
+  and (k.point_of_sale_id = $1 or k.chain_id = $2)
+order by k.marked_at, k.id
+`
+
+type ListMarksParams struct {
+	PointOfSaleID *uuid.UUID
+	ChainID       *int64
+}
+
+type ListMarksRow struct {
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	MccCode  int16
+	MccName  string
+	PaidWith string
+	Place    string
+	MarkedAt time.Time
+	MarkedOn time.Time
+	Muted    bool
+}
+
+// The marks of one точка or one chain, oldest first: the replay needs the order.
+func (q *Queries) ListMarks(ctx context.Context, arg ListMarksParams) ([]ListMarksRow, error) {
+	rows, err := q.db.Query(ctx, listMarks, arg.PointOfSaleID, arg.ChainID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarksRow
+	for rows.Next() {
+		var i ListMarksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.MccCode,
+			&i.MccName,
+			&i.PaidWith,
+			&i.Place,
+			&i.MarkedAt,
+			&i.MarkedOn,
+			&i.Muted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMerchantsByCode = `-- name: ListMerchantsByCode :many
 select id,
        name,
@@ -726,6 +850,16 @@ func (q *Queries) ListPointsByID(ctx context.Context, ids []uuid.UUID) ([]ListPo
 	return items, nil
 }
 
+const lockMarks = `-- name: LockMarks :exec
+select pg_advisory_xact_lock(hashtextextended('mcc_mark:' || $1::uuid::text, 0))
+`
+
+// One answer of a person at a time, so that a burst cannot pass the daily limit.
+func (q *Queries) LockMarks(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockMarks, userID)
+	return err
+}
+
 const moderationApprovePOS = `-- name: ModerationApprovePOS :execrows
 update point_of_sale
 set status       = 'approved',
@@ -740,6 +874,85 @@ func (q *Queries) ModerationApprovePOS(ctx context.Context, id uuid.UUID) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const moderationHideMark = `-- name: ModerationHideMark :execrows
+update mcc_mark set hidden_at = now() where id = $1 and hidden_at is null
+`
+
+func (q *Queries) ModerationHideMark(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moderationHideMark, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moderationListMarks = `-- name: ModerationListMarks :many
+select k.id, k.mcc_code, m.name as mcc_name, k.paid_with, coalesce(k.place, '')::text as place, k.marked_on,
+       coalesce(p.name, c.name)::text as shop, p.address, p.mcc_code as point_code,
+       count(*) over ()::bigint as total,
+       count(*) over (partition by k.user_id)::bigint as by_author
+from mcc_mark k
+         join mcc m on m.code = k.mcc_code
+         left join point_of_sale p on p.id = k.point_of_sale_id
+         left join chain c on c.id = k.chain_id
+where k.hidden_at is null
+  and not exists(select 1 from mcc_mark_mute u where u.user_id = k.user_id)
+order by k.marked_at desc, k.id
+limit $2 offset $1
+`
+
+type ModerationListMarksParams struct {
+	Skip    int32
+	MaxRows int32
+}
+
+type ModerationListMarksRow struct {
+	ID        uuid.UUID
+	MccCode   int16
+	MccName   string
+	PaidWith  string
+	Place     string
+	MarkedOn  time.Time
+	Shop      string
+	Address   *string
+	PointCode *int16
+	Total     int64
+	ByAuthor  int64
+}
+
+// Newest first and without the author, like the точки above.
+func (q *Queries) ModerationListMarks(ctx context.Context, arg ModerationListMarksParams) ([]ModerationListMarksRow, error) {
+	rows, err := q.db.Query(ctx, moderationListMarks, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModerationListMarksRow
+	for rows.Next() {
+		var i ModerationListMarksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MccCode,
+			&i.MccName,
+			&i.PaidWith,
+			&i.Place,
+			&i.MarkedOn,
+			&i.Shop,
+			&i.Address,
+			&i.PointCode,
+			&i.Total,
+			&i.ByAuthor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moderationListPendingPOS = `-- name: ModerationListPendingPOS :many
@@ -902,6 +1115,21 @@ func (q *Queries) ModerationListPublishedPOS(ctx context.Context, arg Moderation
 	return items, nil
 }
 
+const moderationMuteAuthor = `-- name: ModerationMuteAuthor :execrows
+insert into mcc_mark_mute (user_id)
+select user_id from mcc_mark where id = $1
+on conflict (user_id) do update set muted_at = excluded.muted_at
+`
+
+// The author is found through the mark: a moderator never learns who it is.
+func (q *Queries) ModerationMuteAuthor(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moderationMuteAuthor, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const moderationRejectPOS = `-- name: ModerationRejectPOS :execrows
 update point_of_sale
 set status          = 'rejected',
@@ -922,6 +1150,18 @@ type ModerationRejectPOSParams struct {
 // reviewer's reason FOR THE OPERATOR — it never travels to the author.
 func (q *Queries) ModerationRejectPOS(ctx context.Context, arg ModerationRejectPOSParams) (int64, error) {
 	result, err := q.db.Exec(ctx, moderationRejectPOS, arg.ID, arg.Note)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moderationUnmuteAuthor = `-- name: ModerationUnmuteAuthor :execrows
+delete from mcc_mark_mute where user_id = (select user_id from mcc_mark where id = $1)
+`
+
+func (q *Queries) ModerationUnmuteAuthor(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moderationUnmuteAuthor, id)
 	if err != nil {
 		return 0, err
 	}
@@ -1002,6 +1242,39 @@ func (q *Queries) ResolveMCC(ctx context.Context, arg ResolveMCCParams) ([]Resol
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveMark = `-- name: SaveMark :one
+insert into mcc_mark (user_id, point_of_sale_id, chain_id, mcc_code, paid_with, place, marked_on)
+values ($1, $2, $3, $4, $5, $6, $7)
+on conflict (user_id, point_of_sale_id, chain_id, place, paid_with, marked_on)
+    do update set mcc_code = excluded.mcc_code, marked_at = excluded.marked_at
+returning id
+`
+
+type SaveMarkParams struct {
+	UserID        uuid.UUID
+	PointOfSaleID *uuid.UUID
+	ChainID       *int64
+	MccCode       int16
+	PaidWith      string
+	Place         *string
+	MarkedOn      time.Time
+}
+
+func (q *Queries) SaveMark(ctx context.Context, arg SaveMarkParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, saveMark,
+		arg.UserID,
+		arg.PointOfSaleID,
+		arg.ChainID,
+		arg.MccCode,
+		arg.PaidWith,
+		arg.Place,
+		arg.MarkedOn,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const searchMCC = `-- name: SearchMCC :many
@@ -1286,4 +1559,29 @@ func (q *Queries) SearchShops(ctx context.Context, arg SearchShopsParams) ([]Sea
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateMarkPaidWith = `-- name: UpdateMarkPaidWith :execrows
+update mcc_mark set paid_with = $1
+where id = $2 and user_id = $3 and marked_on = $4
+`
+
+type UpdateMarkPaidWithParams struct {
+	PaidWith string
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	Today    time.Time
+}
+
+func (q *Queries) UpdateMarkPaidWith(ctx context.Context, arg UpdateMarkPaidWithParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMarkPaidWith,
+		arg.PaidWith,
+		arg.ID,
+		arg.UserID,
+		arg.Today,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

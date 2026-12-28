@@ -1124,6 +1124,27 @@ type MccChange struct {
 	Note           *string
 }
 
+type MccMark struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	PointOfSaleID *uuid.UUID
+	ChainID       *int64
+	MccCode       int16
+	PaidWith      string
+	// where the purchase was made; asked for a chain only, a точка has its own type
+	Place    *string
+	MarkedAt time.Time
+	// the Moscow day of the mark; its author may take it back until the day ends
+	MarkedOn time.Time
+	// set by a moderator: the mark is spam and counts for nobody
+	HiddenAt *time.Time
+}
+
+type MccMarkMute struct {
+	UserID  uuid.UUID
+	MutedAt time.Time
+}
+
 type OfferPeriod struct {
 	ID          int64
 	PeriodStart time.Time

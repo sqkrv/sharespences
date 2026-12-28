@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useBanks, useCards, useCategories, useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
+import { PointCodes } from "../components/CodeMarks";
 import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
 import { PctRate, PointsRate } from "../components/Points";
 import {
@@ -167,13 +168,16 @@ function useOpenEntry() {
 
 // «О точке» (12a): everything the base knows — MCC row
 // linking to the code screen, memberships as category chips, the statement
-// string, the channel, the address as a link, the record's freshness.
+// string, the channel, the address as a link, the record's freshness. With
+// `codesShown` the «Код MCC» block above has already said what concerns the code.
 export function AboutPoint({
   mcc,
   point,
+  codesShown,
 }: {
   mcc: string | null;
   point?: Schemas["MerchantDTO"];
+  codesShown?: boolean;
 }) {
   const resolve = useQuery({
     queryKey: ["mcc-resolve", mcc],
@@ -188,7 +192,7 @@ export function AboutPoint({
   const href = addr ? addressHref(point?.type, addr) : undefined;
 
   const rows: [string, React.ReactNode][] = [];
-  if (mcc && resolve.data) {
+  if (mcc && resolve.data && !codesShown) {
     rows.push([
       "MCC",
       // Inline, not a button: a button's baseline is its last line, and the
@@ -213,7 +217,7 @@ export function AboutPoint({
     ]);
   }
   if (point?.merchant_title) rows.push(["в выписке", <span key="mt" className="font-mono tracking-wide">{point.merchant_title}</span>]);
-  if (point?.payment_system) rows.push(["платёжная система", <PaymentSystemLogo key="ps" system={point.payment_system} />]);
+  if (point?.payment_system && !codesShown) rows.push(["платёжная система", <PaymentSystemLogo key="ps" system={point.payment_system} />]);
   if (point?.type) rows.push(["канал", POS_TYPE_RU[point.type] ?? point.type]);
   if (addr) {
     rows.push([
@@ -244,12 +248,12 @@ export function AboutPoint({
       "данные",
       <span key="data" className="flex flex-wrap gap-1">
         <Chip>{source}</Chip>
-        <Chip>
+        {!codesShown && <Chip>
           {Number(point.confirmations) > 0
             ? `${plural(Number(point.confirmations), "подтвердил", "подтвердили", "подтвердили")} ${point.confirmations} ${plural(Number(point.confirmations), "человек", "человека", "человек")}`
             : "пока без подтверждений"}
-        </Chip>
-        {point.last_confirmed_at && <Chip>обновлено {dayWords(point.last_confirmed_at.slice(0, 10))}</Chip>}
+        </Chip>}
+        {!codesShown && point.last_confirmed_at && <Chip>обновлено {dayWords(point.last_confirmed_at.slice(0, 10))}</Chip>}
       </span>,
     ]);
   }
@@ -723,6 +727,11 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
     retry: false,
     queryFn: async () => unwrap(await api.GET("/api/v1/mcc/points-of-sale/{id}", { params: { path: { id: posID! } } })),
   });
+  const codes = useQuery({
+    queryKey: ["point-codes", posID],
+    enabled: point.data != null,
+    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/points-of-sale/{id}/codes", { params: { path: { id: posID! } } })),
+  });
   // The point's identity comes from the API, never from the address bar.
   // `?merchant=` used to be rendered as the title on its own, so any hand-made
   // link — including one to a row still in moderation or already rejected —
@@ -829,7 +838,15 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
 
       <OtherWays title="Только для части покупок" cards={board.data?.limited} sid="CB-11.k" />
 
-      <AboutPoint mcc={mcc} point={point.data} />
+      {point.data && codes.data && (
+        <PointCodes
+          id={point.data.id}
+          shop={[point.data.name, point.data.type === "offline" && point.data.address].filter(Boolean).join(", ")}
+          data={codes.data}
+        />
+      )}
+
+      <AboutPoint mcc={codes.data?.codes?.[0]?.mcc ?? mcc} point={point.data} codesShown={point.data != null && !codes.isError} />
     </>
   );
 }

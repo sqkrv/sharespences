@@ -5,9 +5,11 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sqkrv/sharespences/internal/auth"
 	"github.com/sqkrv/sharespences/internal/db"
@@ -17,11 +19,15 @@ import (
 // bank_category / canonical_category are the documented seam (queries/
 // mcc.sql header); no other module touches the MCC tables.
 type Service struct {
-	Q *db.Queries
+	Q    *db.Queries
+	Pool *pgxpool.Pool // transactions only
 	// RoleOf is injected at the composition root (the auth module owns the
 	// "user" table — same seam practice as friends→cashback): the caller's
 	// CURRENT role, read per request, gates moderation.
 	RoleOf func(ctx context.Context, userID uuid.UUID) (auth.Role, error)
+	// CreatedAt tells when the accounts were made, injected the same way: a new
+	// account's word about a code does not count for others yet.
+	CreatedAt func(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]time.Time, error)
 }
 
 var numericRe = regexp.MustCompile(`^[0-9]+$`)

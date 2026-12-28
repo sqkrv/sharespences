@@ -8,6 +8,11 @@ select *
 from "user"
 where email = $1;
 
+-- name: ListUsersCreatedAt :many
+select id, created_at
+from "user"
+where id = any (sqlc.arg(ids)::uuid[]);
+
 -- name: GetUserByID :one
 select *
 from "user"

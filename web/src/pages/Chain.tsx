@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
+import { Ask, ConfirmBtns, LinkBtn, MarkedCodeRow, People, ReportSheet, SavedLine, SoftBtn, SystemPick, WhereSheet, type PaidWith } from "../components/CodeMarks";
 import { BackButton, Card, ChainLogo, Chip, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
 import { CHAIN_CONFIDENCE, chainCodeCondition, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
 import { useKeptState } from "../hooks";
@@ -23,9 +24,10 @@ const PAGE = 10;
 
 // One code, in the shape of a card on the board above: the codes to expect
 // carry the stripe, the ones merely met do not.
-function CodeRow({ c }: { c: ChainCode }) {
+function CodeRow({ c, reported }: { c: ChainCode; reported: number }) {
   const navigate = useNavigate();
   const condition = chainCodeCondition(c);
+  const records = c.recent_count + reported;
   const main = c.shown_first;
   return (
     <button
@@ -49,9 +51,9 @@ function CodeRow({ c }: { c: ChainCode }) {
               <CodeCondition c={c} />
             </Chip>
           )}
-          {c.recent_count > 0 && (
+          {records > 0 && (
             <Chip>
-              {c.recent_count} {plural(c.recent_count, "запись", "записи", "записей")}
+              {records} {plural(records, "запись", "записи", "записей")}
             </Chip>
           )}
         </span>
@@ -81,15 +83,120 @@ function PlaceSwitch({ places, place, onPick }: { places: Place[]; place: Place;
   );
 }
 
-function ChainCodes({ codes }: { codes: ChainCode[] }) {
+type Report = Schemas["ChainReportDTO"];
+type MarkPlace = "offline" | "online"; // the two an answer can name
+
+function ChainCodes({ id, shop, codes }: { id: number; shop: string; codes: ChainCode[] }) {
   // The main ones first; within a group the server's order stands.
   const rows = [...codes.filter((c) => c.shown_first), ...codes.filter((c) => !c.shown_first)];
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [where, setWhere] = useState(false);
+  // «Код верный» needs one code to speak of, so a chain with several does not
+  // offer it.
+  const only = rows.length > 0 && rows.every((c) => c.mcc === rows[0].mcc && !c.payment_method) ? rows[0].mcc : undefined;
+  const [asking, setAsking] = useState<"place" | MarkPlace | null>(null); // a place: it is known, the payment system is asked
+  const [changing, setChanging] = useState(false);
+  const key = ["chain-reports", id];
+  const reports = useQuery({
+    queryKey: key,
+    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}/reports", { params: { path: { id } } })),
+  });
+  const send = useMutation({
+    mutationFn: async (body: { mcc: string; paid_with: PaidWith; place: MarkPlace }) =>
+      unwrap(await api.POST("/api/v1/mcc/chains/{id}/reports", { params: { path: { id } }, body })),
+    onSuccess: (data) => {
+      qc.setQueryData(key, data);
+      setOpen(false);
+      setAsking(null);
+    },
+  });
+  const change = useMutation({
+    mutationFn: async ({ mark, paidWith }: { mark: string; paidWith: PaidWith }) =>
+      unwrap(await api.PATCH("/api/v1/mcc/marks/{id}", { params: { path: { id: mark } }, body: { paid_with: paidWith } })),
+    onSuccess: async () => {
+      setChanging(false);
+      await qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  const undo = useMutation({
+    mutationFn: async (mark: string) => unwrap(await api.DELETE("/api/v1/mcc/marks/{id}", { params: { path: { id: mark } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  });
+  // A report of a code the chain has already is one more record of it; the
+  // rest are rows of their own.
+  const rowOf = (r: Report) => {
+    const same = rows.filter((c) => c.mcc === r.mcc && !c.payment_method);
+    return same.find((c) => c.place === r.place) ?? same.find((c) => !c.place) ?? same[0];
+  };
+  const cardReports = (reports.data?.reports ?? []).map((r) => ({ r, row: rowOf(r) }));
+  const busy = send.isPending || change.isPending || undo.isPending;
+  const mark = reports.data?.mark;
+  const paidWith = reports.data?.paid_with;
+  const confirm = (place: MarkPlace) => (paidWith ? send.mutate({ mcc: only!, paid_with: paidWith, place }) : setAsking(place));
+
+  let actions: ReactNode;
+  if (mark && changing) actions = <SystemPick busy={busy} onPick={(s) => change.mutate({ mark: mark.id, paidWith: s })} onBack={() => setChanging(false)} />;
+  else if (mark) actions = <SavedLine mark={mark} sent={mark.mcc !== only} busy={busy} onChange={() => setChanging(true)} onUndo={() => undo.mutate(mark.id)} />;
+  else if (asking === "place")
+    actions = (
+      <>
+        <Ask>Где была покупка</Ask>
+        <div className="flex gap-2">
+          <SoftBtn disabled={busy} onClick={() => confirm("offline")}>В магазине</SoftBtn>
+          <SoftBtn disabled={busy} onClick={() => confirm("online")}>Онлайн</SoftBtn>
+        </div>
+        <LinkBtn onClick={() => setAsking(null)}>Назад</LinkBtn>
+      </>
+    );
+  else if (asking) actions = <SystemPick busy={busy} onPick={(s) => send.mutate({ mcc: only!, paid_with: s, place: asking })} onBack={() => setAsking(null)} />;
+  else
+    actions = (
+      <>
+        {only ? (
+          <ConfirmBtns paidWith={paidWith} busy={busy} onConfirm={() => setAsking("place")} onOther={() => setOpen(true)} />
+        ) : (
+          <div className="flex">
+            <SoftBtn disabled={busy} onClick={() => setOpen(true)}>Сообщить код</SoftBtn>
+          </div>
+        )}
+        <LinkBtn onClick={() => setWhere(true)}>Где посмотреть код?</LinkBtn>
+      </>
+    );
   return (
     <div className="space-y-1.5" data-sid="CB-15.e">
       <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Коды MCC</p>
       {rows.map((c, i) => (
-        <CodeRow key={i} c={c} />
+        <CodeRow key={i} c={c} reported={cardReports.reduce((n, x) => n + (x.row === c ? x.r.people : 0), 0)} />
       ))}
+      {cardReports.filter((x) => !x.row).map(({ r }) => (
+        <MarkedCodeRow
+          key={`${r.mcc}-${r.place}`}
+          mcc={r.mcc}
+          name={r.name}
+          word={r.mine && r.people === 1 ? "твой код" : "возможно"}
+          main={false}
+          paidWith={r.paid_with}
+          facts={[chainPlaceRu(r.place), <People key="n" n={r.people} />]}
+        />
+      ))}
+      {reports.data && actions}
+      <ErrMsg error={(!open && send.error) || change.error || undo.error || reports.error} />
+      {open && (
+        <ReportSheet
+          chain
+          shop={shop}
+          known={rows.map((c) => c.mcc)}
+          paidWith={paidWith}
+          countsFrom={reports.data?.counts_from}
+          busy={busy}
+          error={send.error}
+          onSend={(mcc, paid_with, place) => send.mutate({ mcc, paid_with, place })}
+          onWhere={() => setWhere(true)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+      {where && <WhereSheet onClose={() => setWhere(false)} />}
     </div>
   );
 }
@@ -259,7 +366,7 @@ export default function Chain() {
               </div>
             )}
           </div>
-          {(chain.data.codes ?? []).length > 0 && <ChainCodes codes={chain.data.codes ?? []} />}
+          {(chain.data.codes ?? []).length > 0 && <ChainCodes key={id} id={id} shop={chain.data.name} codes={chain.data.codes ?? []} />}
           <AboutChain chain={chain.data} />
           {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} />}
         </>

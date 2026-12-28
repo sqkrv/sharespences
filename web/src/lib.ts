@@ -294,6 +294,7 @@ export const PAYMENT_SYSTEM_RU: Record<string, string> = {
   mastercard: "Mastercard",
   unionpay: "UnionPay",
   american_express: "American Express",
+  sbp: "СБП",
 };
 
 export const chainPlaceRu = (place: string) => CHAIN_PLACE_RU[place] ?? place;

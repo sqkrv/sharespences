@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -228,6 +229,16 @@ const (
 // CanModerate reports whether the role passes a moderator gate.
 func (r Role) CanModerate() bool {
 	return r == RoleModerator || r == RoleAdmin
+}
+
+// CreatedAt tells when the accounts were made; one that is gone is left out.
+func (s *Service) CreatedAt(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	rows, err := s.Q.ListUsersCreatedAt(ctx, ids)
+	out := make(map[uuid.UUID]time.Time, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.CreatedAt
+	}
+	return out, err
 }
 
 // RoleOf reads the user's CURRENT role — per request, never from the
