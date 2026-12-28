@@ -1,13 +1,11 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client";
-import { useMe, useLogout } from "../auth";
+import { useMe } from "../auth";
 import { useTheme, type ThemeSetting } from "../theme";
 import { useInstallPrompt } from "../pwa";
 import { useIncomingRequests, useVersion } from "../hooks";
-import { Btn, Card, ErrMsg, Field, Input } from "../components/ui";
-import { Sheet } from "../components/Sheet";
+import { Btn, Card } from "../components/ui";
 import { BUILD, isStale, useDevMode, useServerBuild } from "../dev/devmode";
 
 // «О приложении» reports two different things on one line. The CalVer version
@@ -20,90 +18,21 @@ const buildLabel = Number.isNaN(built.getTime())
   ? null
   : built.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 
-// SYS-03.h — name and sign-in email. The login is not here: friend search
-// matches it exactly (CB-07) and the sidecar addresses roles by it, so a
-// freed handle would be claimable by somebody else.
-function ProfileSheet({ me, onClose }: { me: { display_name: string; email: string }; onClose: () => void }) {
-  const qc = useQueryClient();
-  const [displayName, setDisplayName] = useState(me.display_name);
-  const [email, setEmail] = useState(me.email);
-  const save = useMutation({
-    mutationFn: async () =>
-      unwrap(await api.PATCH("/api/v1/auth/me", { body: { display_name: displayName.trim(), email: email.trim() } })),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["me"] });
-      onClose();
-    },
-  });
+// SYS-03.a — whose account this is; everything about it is on SYS-08.
+function AccountCard() {
+  const me = useMe();
+  if (!me.data) return null;
   return (
-    <Sheet onClose={onClose} title="Аккаунт" sid="SYS-03.h">
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field label="Имя">
-          <Input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={64} />
-        </Field>
-        <Field label="Почта">
-          <Input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <p className="text-[11px] leading-snug font-medium text-tx4">
-          Почта — это вход. Писем сервис не шлёт, подтвердить новый адрес нечем: с опечаткой войти не получится.
-        </p>
-        <ErrMsg error={save.error} />
-        <div className="flex gap-2">
-          <Btn type="submit" className="flex-1" disabled={save.isPending || !displayName.trim() || !email.trim()}>
-            Сохранить
-          </Btn>
-          <Btn type="button" variant="ghost" onClick={onClose}>
-            Отмена
-          </Btn>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
-// SYS-03.i — the current password proves the device, so other devices are
-// left signed in: a session carries a user id, not a credential.
-function PasswordSheet({ onClose }: { onClose: () => void }) {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const save = useMutation({
-    mutationFn: async () =>
-      unwrap(await api.POST("/api/v1/auth/me/password", { body: { current_password: current, new_password: next } })),
-    onSuccess: onClose,
-  });
-  return (
-    <Sheet onClose={onClose} title="Смена пароля" sid="SYS-03.i">
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field label="Текущий пароль">
-          <Input required type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </Field>
-        <Field label="Новый пароль">
-          <Input required type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
-        </Field>
-        <p className="text-[11px] leading-snug font-medium text-tx4">От 8 символов. Другие устройства останутся в аккаунте.</p>
-        <ErrMsg error={save.error} />
-        <div className="flex gap-2">
-          <Btn type="submit" className="flex-1" disabled={save.isPending || current === "" || next.length < 8}>
-            Сохранить
-          </Btn>
-          <Btn type="button" variant="ghost" onClick={onClose}>
-            Отмена
-          </Btn>
-        </div>
-      </form>
-    </Sheet>
+    <Link to="/account" className="flex items-center gap-3 rounded-2xl border border-brd bg-srf px-3.5 py-3" data-sid="SYS-03.a">
+      <span className="flex h-[38px] w-[38px] flex-none items-center justify-center rounded-[13px] bg-inset text-[15px] font-bold text-tx2">
+        {[...me.data.display_name][0].toUpperCase()}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-bold">{me.data.display_name}</span>
+        <span className="block truncate text-[12px] font-medium text-tx3">@{me.data.username}</span>
+      </span>
+      <span className="flex-none text-[13px] font-bold text-tx4">›</span>
+    </Link>
   );
 }
 
@@ -196,9 +125,6 @@ function ModuleRow({
 // identity card (author, legal documents, build).
 export default function Services() {
   const me = useMe();
-  const logout = useLogout();
-  const [loginCopied, setLoginCopied] = useState(false);
-  const [editing, setEditing] = useState<"profile" | "password" | null>(null);
   const [setting, setSetting] = useTheme();
   const { isStandalone, isIOS, canInstall, install } = useInstallPrompt();
   const [dev, setDev] = useDevMode();
@@ -216,52 +142,7 @@ export default function Services() {
     <>
       <h1 className="text-[25px] font-extrabold tracking-tight">Сервисы</h1>
 
-      <Card className="p-4" data-sid="SYS-03.a">
-        <p className="text-[10px] font-semibold uppercase tracking-[.1em] text-tx4">Аккаунт</p>
-        <p className="mt-2 text-base font-bold">{me.data?.display_name}</p>
-        <p className="text-sm font-medium text-tx3">{me.data?.email}</p>
-        {/* The login is how friends find you (CB-07 searches the exact
-            login and nothing else) — this is its one visible home. */}
-        {me.data?.username && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="rounded-lg bg-inset px-2 py-1 font-mono text-[12.5px] font-semibold text-tx2">
-              @{me.data.username}
-            </span>
-            <button
-              type="button"
-              className="text-[11px] font-semibold text-accl"
-              onClick={async () => {
-                await navigator.clipboard.writeText(me.data!.username);
-                setLoginCopied(true);
-              }}
-            >
-              {loginCopied ? "Скопировано ✓" : "Скопировать"}
-            </button>
-          </div>
-        )}
-        <p className="mt-1 text-[10px] font-medium text-tx4">По логину друзья находят тебя в кешбэке.</p>
-        <div className="mt-4 flex gap-2">
-          <Btn variant="soft" onClick={() => setEditing("profile")} disabled={!me.data}>
-            Изменить
-          </Btn>
-          <Btn variant="ghost" onClick={() => setEditing("password")}>
-            Сменить пароль
-          </Btn>
-        </div>
-        {/* Its own row rather than a third button that wraps into one:
-            signing out is the destructive one and reads better apart. */}
-        <Btn variant="danger" className="mt-2" disabled={logout.isPending} onClick={() => logout.mutate()}>
-          Выйти
-        </Btn>
-        {/* Signing out ends a server session and clears the cached responses —
-            neither happens without the network, and the tap used to look like
-            it had worked. The session cookie is HttpOnly, so there is no
-            local-only sign-out to fall back to: say it failed. */}
-        <ErrMsg error={logout.error} />
-      </Card>
-
-      {editing === "profile" && me.data && <ProfileSheet me={me.data} onClose={() => setEditing(null)} />}
-      {editing === "password" && <PasswordSheet onClose={() => setEditing(null)} />}
+      <AccountCard />
 
       <Card className="p-4" data-sid="SYS-03.b">
         <p className="text-[10px] font-semibold uppercase tracking-[.1em] text-tx4">Оформление</p>

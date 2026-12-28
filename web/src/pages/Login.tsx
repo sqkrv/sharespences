@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useMutation } from "@tanstack/react-query";
+import { Link, useLocation } from "react-router-dom";
 import { api, unwrap } from "../api/client";
-import { purgeResponseCaches } from "../auth";
+import { useSignedIn } from "../auth";
 import { Btn, Card, Field, Input, ErrMsg } from "../components/ui";
 import DevChip from "../dev/DevChip";
 
@@ -61,26 +61,15 @@ export function LegalFooter() {
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const qc = useQueryClient();
-  const navigate = useNavigate();
+  const signedIn = useSignedIn();
   // RequireAuth parked the interrupted location here (an invite link must
   // survive the login round-trip).
   const location = useLocation();
-  const { from = "/", invite } = (location.state as AuthState | null) ?? {};
+  const way = (location.state as AuthState | null) ?? {};
 
   const login = useMutation({
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/login", { body: { email, password } })),
-    onSuccess: async (user) => {
-      // A previous user may have closed the tab without signing out, leaving
-      // their responses in the offline cache (keyed by URL only) — drop them
-      // before this session can be served from them.
-      await purgeResponseCaches();
-      // Whatever the previous account left in the query cache would otherwise
-      // render for this one until each query refetched.
-      qc.clear();
-      qc.setQueryData(["me"], user);
-      navigate(from, { replace: true, state: { claim: invite } });
-    },
+    onSuccess: (user) => signedIn(user, way),
   });
 
   return (
@@ -111,6 +100,9 @@ export default function Login() {
           <Field label="Пароль">
             <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           </Field>
+          <Link className="-mt-1 inline-block py-1 text-sm font-semibold text-accl" to="/password" state={{ ...way, email }}>
+            Восстановить пароль
+          </Link>
           <Btn type="submit" className="w-full" disabled={login.isPending}>
             Войти
           </Btn>

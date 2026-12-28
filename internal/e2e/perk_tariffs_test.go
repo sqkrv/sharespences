@@ -51,14 +51,14 @@ func TestPerkTariffsE2E(t *testing.T) {
 		}
 		ids[name] = id
 	}
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srv.Close()
 
 	guest, anna := newClient(t, srv.URL), newClient(t, srv.URL)
 	guest.must("GET", fmt.Sprintf("/api/v1/perks/tariffs?bank_id=%d", ids["Ромашка"]), nil, nil, http.StatusUnauthorized)
-	anna.must("POST", "/api/v1/auth/register", map[string]any{
+	anna.register(map[string]any{
 		"username": "anna", "display_name": "anna", "email": "anna@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 
 	// «level/condition/name month/year» per row, in order.
 	list := func(bank string) string {

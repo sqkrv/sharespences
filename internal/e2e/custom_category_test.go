@@ -54,17 +54,17 @@ func TestCustomCategoryE2E(t *testing.T) {
 	if err := seed.Run(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srv.Close()
 
 	owner := newClient(t, srv.URL)
 	other := newClient(t, srv.URL)
-	owner.must("POST", "/api/v1/auth/register", map[string]any{
+	owner.register(map[string]any{
 		"username": "vladelec", "display_name": "Владелец", "email": "vladelec@example.com", "password": "secret-123",
-	}, nil, http.StatusCreated)
-	other.must("POST", "/api/v1/auth/register", map[string]any{
+	}, nil)
+	other.register(map[string]any{
 		"username": "sosed", "display_name": "Сосед", "email": "sosed@example.com", "password": "secret-123",
-	}, nil, http.StatusCreated)
+	}, nil)
 
 	var banks []struct {
 		ID   int32  `json:"id"`

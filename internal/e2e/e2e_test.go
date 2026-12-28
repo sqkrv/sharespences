@@ -374,7 +374,7 @@ func TestCashbackE2E(t *testing.T) {
 	// InsecureCookie: httptest serves plain http and Go's cookiejar refuses to
 	// send a Secure cookie over it — every authenticated request would 401.
 	// Production keeps the flag on; this is the same opt-out local dev uses.
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Vision: &fakeVision{}, InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, Vision: &fakeVision{}, InsecureCookie: true}))
 	defer srv.Close()
 
 	owner := newClient(t, srv.URL)
@@ -384,12 +384,12 @@ func TestCashbackE2E(t *testing.T) {
 	var me struct {
 		ID string `json:"id"`
 	}
-	owner.must("POST", "/api/v1/auth/register", map[string]any{
+	owner.register(map[string]any{
 		"username": "owner", "display_name": "Owner", "email": "owner@example.com", "password": "correct horse",
-	}, &me, http.StatusCreated)
-	other.must("POST", "/api/v1/auth/register", map[string]any{
+	}, &me)
+	other.register(map[string]any{
 		"username": "other", "display_name": "Other", "email": "other@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 
 	// --- E2E step 1: seeded programs/tiers (Альфа-Смарт M: 4 slots 7000₽ —
 	// the S level buys other привилегии and leaves cashback on base terms;
@@ -2080,12 +2080,12 @@ func TestCashbackE2E(t *testing.T) {
 
 	// Degradation: a server with no vision backend answers 503 with a
 	// message — and manual entry (everything above) still works.
-	srvOff := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srvOff := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srvOff.Close()
 	offline := newClient(t, srvOff.URL)
-	offline.must("POST", "/api/v1/auth/register", map[string]any{
+	offline.register(map[string]any{
 		"username": "novision", "display_name": "No Vision", "email": "novision@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 	var offClient clientJSON
 	offline.must("POST", "/api/v1/bank-clients", map[string]any{
 		"bank_id": alfa.BankID, "program_tier_id": alfaSmart.ID,

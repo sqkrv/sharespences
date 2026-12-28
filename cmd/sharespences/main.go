@@ -30,6 +30,15 @@
 //	VISION_MODEL       model name (default qwen3-vl:4b / claude-opus-5)
 //	OLLAMA_HOST        Ollama base URL (default http://localhost:11434)
 //	ANTHROPIC_API_KEY  required for the anthropic backend
+//
+// Codes by email (without SMTP_ADDR they go to the log):
+//
+//	SMTP_ADDR             host:port of a mail server with STARTTLS
+//	SMTP_USER, SMTP_PASSWORD   empty = no sign-in, for a local mail catcher
+//	MAIL_FROM             sender, «Name <address>» or a bare address
+//	MAIL_DAILY_LIMIT      letters a day for the whole service (default 30, 0 = no limit)
+//	CLIENT_IP_HEADER      header in which the reverse proxy passes the client's
+//	                      address; empty = no limit on requests per address
 package main
 
 import (
@@ -38,7 +47,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	netmail "net/mail"
 	"os"
 	"os/signal"
 	"strconv"
@@ -46,7 +57,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sqkrv/sharespences/internal/auth"
 	"github.com/sqkrv/sharespences/internal/db"
+	"github.com/sqkrv/sharespences/internal/mail"
 	"github.com/sqkrv/sharespences/internal/mcc"
 	"github.com/sqkrv/sharespences/internal/migrations"
 	"github.com/sqkrv/sharespences/internal/perks"
@@ -93,6 +106,23 @@ func visionBackend() (vision.Backend, error) {
 	default:
 		return nil, fmt.Errorf("unknown VISION_BACKEND %q (want ollama|anthropic or empty)", kind)
 	}
+}
+
+// mailSender builds the letter sender from env; nil means the log.
+func mailSender() (mail.Sender, error) {
+	addr := os.Getenv("SMTP_ADDR")
+	if addr == "" {
+		log.Println("WARNING: SMTP_ADDR is not set, codes for registration and passwords go to this log and not by email")
+		return nil, nil
+	}
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return nil, fmt.Errorf("SMTP_ADDR: %w", err)
+	}
+	from, err := netmail.ParseAddress(os.Getenv("MAIL_FROM"))
+	if err != nil {
+		return nil, fmt.Errorf("MAIL_FROM: %w", err)
+	}
+	return mail.SMTP{Addr: addr, User: os.Getenv("SMTP_USER"), Password: os.Getenv("SMTP_PASSWORD"), From: *from}, nil
 }
 
 func main() {
@@ -201,10 +231,26 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		sender, err := mailSender()
+		if err != nil {
+			return err
+		}
+		dailyLetters, err := strconv.Atoi(envOr("MAIL_DAILY_LIMIT", "30"))
+		if err != nil {
+			return fmt.Errorf("MAIL_DAILY_LIMIT: %w", err)
+		}
+		clientIPHeader := os.Getenv("CLIENT_IP_HEADER")
+		if clientIPHeader == "" {
+			log.Println("CLIENT_IP_HEADER is not set, requests for codes are not limited per address")
+		}
+		go auth.CleanUpCodes(ctx, db.New(pool))
 		handler := server.New(server.Config{
 			Pool:           pool,
 			AttachmentsDir: envOr("ATTACHMENTS_DIR", "attachments"),
 			Vision:         backend,
+			Mail:           sender,
+			DailyLetters:   dailyLetters,
+			ClientIPHeader: clientIPHeader,
 			Version:        version,
 			// Secure by default: production is HTTPS and the session cookie
 			// must never ride a plaintext request. Opt out only for local

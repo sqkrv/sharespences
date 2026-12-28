@@ -240,7 +240,7 @@ export function validityProps<E extends Constrained>(
 const inputCls =
   "w-full rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-sm font-medium text-tx placeholder:text-tx4 focus:border-acc focus:outline-none";
 
-export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+export function Input(props: React.ComponentProps<"input">) {
   return <input {...props} {...validityProps<HTMLInputElement>(props)} className={`${inputCls} ${props.className ?? ""}`} />;
 }
 
