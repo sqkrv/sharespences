@@ -50,8 +50,8 @@ type Config struct {
 	// injected at link time. Empty means an unstamped build.
 	Version string
 	// Docs serves huma's built-in API reference at /docs. Off by default: the
-	// page loads Stoplight Elements from unpkg.com, and the privacy policy
-	// (§2.4) states the service loads no third-party front-end resources.
+	// page loads Stoplight Elements from unpkg.com, which would hand visitors'
+	// IP addresses to a recipient the privacy policy does not name.
 	// Its CSP also runs that script same-origin with connect-src 'self', so a
 	// hijacked CDN response could call the API as whoever opened the page.
 	// The machine-readable /openapi.json stays available either way.

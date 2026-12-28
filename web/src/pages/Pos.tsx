@@ -111,8 +111,8 @@ function RowTap({ entry: e, onClick }: { entry: { bank_name: string; holder_labe
 }
 
 // Address behaviour (ТУР 11 rule): офлайн leads to the map, онлайн IS the
-// site link. Both are outbound links the user taps — never loaded resources
-// (policy §2.4 governs loading, not linking).
+// site link. Both are outbound links the user taps — never loaded resources,
+// so the page itself sends nothing to them.
 function addressHref(type: string | undefined | null, address: string): string | undefined {
   if (type === "online") return /^https?:\/\//.test(address) ? address : `https://${address}`;
   if (type === "offline") return `https://yandex.ru/maps/?text=${encodeURIComponent(address)}`;

@@ -1,8 +1,6 @@
 // Session-only «Недавнее» for the search screen (redesign 2i). Deliberately
-// NOT localStorage: privacy policy §3.2 enumerates every stored key as an
-// exhaustive published claim, and search history is not worth a policy
-// edition — the list dies with the page, which is honest enough for a
-// convenience section.
+// NOT localStorage: search history stays off the device's storage, and the
+// list dies with the page, which is enough for a convenience section.
 export type RecentEntry = { label: string; sub?: string; to: string };
 
 let RECENT: RecentEntry[] = [];

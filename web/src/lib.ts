@@ -175,8 +175,20 @@ export const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "май", "
 export const USERNAME_PATTERN = "^[a-z][a-z0-9]*([._][a-z0-9]+)*$";
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 32;
-export const USERNAME_HINT =
-  "3–32 символа: строчные латинские буквы и цифры, «.» и «_» внутри, начинается с буквы";
+
+// What is wrong with a логин, or "" when nothing is. While it is still being
+// typed (`done` false) only what more typing can't fix counts: «an» may yet
+// become «anna», «аня» may not.
+export function usernameError(s: string, done: boolean): string {
+  if (!s) return "";
+  if (/[^a-z0-9._]/.test(s)) return "Только латинские буквы, цифры, точка и «_»";
+  if (!/^[a-z]/.test(s)) return "Логин должен начинаться с буквы";
+  if (/[._]{2}/.test(s)) return "Точка и «_» не могут идти подряд";
+  if (!done) return "";
+  if (s.length < USERNAME_MIN) return `Нужно хотя бы ${USERNAME_MIN} символа`;
+  if (/[._]$/.test(s)) return "В конце нужна буква или цифра";
+  return "";
+}
 
 // normalizeUsername matches the backend normalizer: trim, drop one leading «@»
 // (every screen renders the login as «@anna», so that prefix travels with it
@@ -393,10 +405,10 @@ export function verdictNote(e: { verdict: string; kind?: string; activation?: st
   return parts.join(" · ");
 }
 
-// «Карты друзей» in rankings (friends-sharing FR-S4) — persisted under the
-// policy-listed lookup-friends key (privacy.html §3.2). Default on: the
-// shared card is the feature's whole point. The feed reads the same key —
-// with friends off a row falls back to the own winner, it never vanishes.
+// «Карты друзей» in rankings (friends-sharing FR-S4), persisted under the
+// lookup-friends key. Default on: the shared card is the feature's whole
+// point. The feed reads the same key — with friends off a row falls back to
+// the own winner, it never vanishes.
 export const FRIENDS_KEY = "lookup-friends";
 export function initWithFriends(): boolean {
   return localStorage.getItem(FRIENDS_KEY) !== "off";
@@ -405,9 +417,9 @@ export function initWithFriends(): boolean {
 // Public status page (Uptime Kuma, deliberately on separate infrastructure —
 // it has to answer when sharespences.com does not). Linked from the offline
 // chip and from network-failure messages; never fetched, embedded or
-// preconnected, because privacy policy §2.4 states the app loads no
-// third-party resources — an outbound link the user chooses to follow is not
-// one, a request the page makes on its own would be.
+// preconnected: a request the page makes on its own would hand the visitor's
+// IP address to another service, a recipient the privacy policy does not name.
+// An outbound link the user chooses to follow does not.
 export const STATUS_URL = "https://status.sharespences.com";
 
 export function currencyRank(kind?: string): number {

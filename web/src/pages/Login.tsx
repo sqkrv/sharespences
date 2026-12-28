@@ -46,9 +46,10 @@ export function LegalFooter() {
       </p>
       <p className="mt-1">
         <a className="font-semibold text-tx3" href="/privacy" target="_blank" rel="noreferrer">
-          Политика конфиденциальности
+          Политика обработки персональных данных
         </a>
-        <span className="px-1.5">·</span>
+      </p>
+      <p>
         <a className="font-semibold text-tx3" href="/terms" target="_blank" rel="noreferrer">
           Пользовательское соглашение
         </a>

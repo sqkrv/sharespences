@@ -1014,7 +1014,7 @@ func TestCashbackE2E(t *testing.T) {
 	if got := owner.do("GET", fmt.Sprintf("/api/v1/cashback/offer-periods/%d", scratch.ID), nil, nil); got != http.StatusNotFound {
 		t.Fatalf("deleted period still readable: %d, want 404", got)
 	}
-	// Policy §7.4: the screenshot goes with the record it hung off, rather than
+	// The screenshot goes with the record it hung off, rather than
 	// staying on disk with no link left that could ever reach it.
 	if got := owner.do("GET", "/api/v1/attachments/"+scratchShot+"/content", nil, nil); got != http.StatusNotFound {
 		t.Fatalf("attachment after period delete: %d, want 404", got)
@@ -1676,7 +1676,7 @@ func TestCashbackE2E(t *testing.T) {
 	owner.must("DELETE", fmt.Sprintf("/api/v1/cashback/partner-offers/%d/attachments/%s", partnerOffer.ID, shotID),
 		nil, nil, http.StatusNoContent)
 	// Detaching from a partner offer reclaims the attachment the same way
-	// detaching from a period does — policy §7.4 makes no distinction.
+	// detaching from a period does.
 	if got := owner.do("GET", "/api/v1/attachments/"+shotID+"/content", nil, nil); got != http.StatusNotFound {
 		t.Fatalf("attachment after partner detach: %d, want 404", got)
 	}

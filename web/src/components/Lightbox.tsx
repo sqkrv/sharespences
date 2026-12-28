@@ -13,9 +13,7 @@ import { attachmentURL } from "../api/client";
 // and a swipe filmstrip across the period's shots.
 //
 // Hand-rolled on pointer events rather than a lightbox dependency (~30 KB for
-// one screen's worth of behaviour), and it persists nothing — the privacy
-// policy enumerates every localStorage key (§3.2), so a viewer that
-// remembered its zoom would be a document edit.
+// one screen's worth of behaviour), and it persists nothing.
 
 const MAX_SCALE = 6;
 const DOUBLE_TAP_SCALE = 2.5;
