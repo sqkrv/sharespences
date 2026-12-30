@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -92,7 +93,7 @@ func TestModerationE2E(t *testing.T) {
 		Status string `json:"status"`
 	}
 	author.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{
-		"mcc": "5411", "name": "Лавка у Автора", "type": "offline",
+		"mcc": "5411", "name": "Лавка у Автора", "type": "offline", "payment_system": "mir",
 	}, &created, 201)
 	if created.Status != "pending" {
 		t.Fatalf("submission status = %q, want pending", created.Status)
@@ -173,11 +174,6 @@ func TestModerationE2E(t *testing.T) {
 		t.Fatalf("queue row: %+v", page.Items[0])
 	}
 
-	// Nothing was said about the card, and the queue does not make it up.
-	if _, ok := page.Items[0]["payment_system"]; ok {
-		t.Errorf("a submission without a payment system carries one: %+v", page.Items[0])
-	}
-
 	// --- approve → public; the row moves to the published stream ---
 	mod.must("POST", "/api/v1/moderation/pos/"+created.ID+"/approve", nil, nil, 204)
 	if n := merchantHits(t, mod, "Лавка у Автора"); n != 1 {
@@ -200,7 +196,7 @@ func TestModerationE2E(t *testing.T) {
 		ID string `json:"id"`
 	}
 	author.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{
-		"mcc": "5411", "name": "Сомнительный ларёк", "type": "offline",
+		"mcc": "5411", "name": "Сомнительный ларёк", "type": "offline", "payment_system": "mir",
 	}, &second, 201)
 	// The 1c note travels to the OPERATOR: stored on the row, shown by the
 	// sidecar, never present in any author- or moderator-facing DTO.
@@ -277,10 +273,14 @@ func TestModerationE2E(t *testing.T) {
 			t.Errorf("similar for payment system %q: %d hits, want %d", system, len(similar), want)
 		}
 	}
-	// A record that names no system is offered whatever the new one names.
+	// A record that names no system, as the imported ones do, is offered
+	// whatever the new one names.
 	author.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{
-		"mcc": "5262", "name": "Склад Ромашка", "type": "online", "comment": "   ",
+		"mcc": "5262", "name": "Склад Ромашка", "type": "online", "payment_system": "mir", "comment": "   ",
 	}, &mirPoint, 201)
+	if _, err := pool.Exec(ctx, `update point_of_sale set payment_system = null where id = $1`, mirPoint.ID); err != nil {
+		t.Fatal(err)
+	}
 	var plain []cardNote
 	author.must("GET", "/api/v1/mcc/points-of-sale/similar?mcc=5262&name=Ромашка&payment_system=visa", nil, &plain, 200)
 	if len(plain) != 1 || plain[0].PaymentSystem != "" {
@@ -291,11 +291,18 @@ func TestModerationE2E(t *testing.T) {
 	if card.Comment != nil {
 		t.Errorf("a blank comment was stored: %q", *card.Comment)
 	}
-	for field, bad := range map[string]string{"comment": strings.Repeat("я", 201), "payment_system": "jcb"} {
-		if got := author.do("POST", "/api/v1/mcc/points-of-sale", map[string]any{
-			"mcc": "5300", "name": "Склад", "type": "online", field: bad,
-		}, nil); got != 422 {
-			t.Errorf("a bad %s: %d, want 422", field, got)
+	// The payment system is required, and СБП is not one: its code says nothing
+	// about the cards.
+	for _, bad := range []map[string]any{
+		{"payment_system": "mir", "comment": strings.Repeat("я", 201)},
+		{"payment_system": "jcb"},
+		{"payment_system": "sbp"},
+		{},
+	} {
+		body := map[string]any{"mcc": "5300", "name": "Склад", "type": "online"}
+		maps.Copy(body, bad)
+		if got := author.do("POST", "/api/v1/mcc/points-of-sale", body, nil); got != 422 {
+			t.Errorf("a submission with %v: %d, want 422", bad, got)
 		}
 	}
 

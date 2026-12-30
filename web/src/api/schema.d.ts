@@ -3209,7 +3209,7 @@ export interface components {
              * @description платёжная система карты, с которой получен код
              * @enum {string}
              */
-            payment_system?: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
+            payment_system: "visa" | "mastercard" | "mir" | "unionpay" | "american_express";
             /** @enum {string} */
             type: "offline" | "online" | "app" | "other";
         };

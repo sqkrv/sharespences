@@ -163,7 +163,7 @@ func TestChainsE2E(t *testing.T) {
 	})
 
 	t.Run("a pending point is its author's own row", func(t *testing.T) {
-		w.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{"name": "Маркетоза", "mcc": "5812", "type": "offline"}, nil, http.StatusCreated)
+		w.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{"name": "Маркетоза", "mcc": "5812", "type": "offline", "payment_system": "mir"}, nil, http.StatusCreated)
 		p := want("маркетоза", "", "сеть Маркетоза", "Маркетоза")
 		if p.Items[1].Point.Status != "pending" || p.Items[0].Chain.Points != 0 {
 			t.Fatalf("author's view = %+v", p.Items)

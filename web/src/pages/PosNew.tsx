@@ -31,8 +31,10 @@ const TAIL: Record<PosType, { label: string; placeholder: string }> = {
   other: { label: "Описание", placeholder: "терминал у курьера, в транспорте…" },
 };
 
-// The systems a code has been seen to depend on.
-const SYSTEMS = ["mir", "visa", "mastercard"] as const;
+// What the code was seen with, always asked: without it two correct records of
+// one shop look like a contradiction. СБП is offered so that nobody names a
+// card instead, but such a code is not saved: it says nothing about the cards.
+const SYSTEMS = ["mir", "visa", "mastercard", "sbp"] as const;
 type PaySystem = (typeof SYSTEMS)[number];
 
 export default function PosNew() {
@@ -49,6 +51,8 @@ export default function PosNew() {
   const [system, setSystem] = useState<PaySystem | null>(null);
   const [comment, setComment] = useState("");
 
+  const card = system === "sbp" ? null : system;
+
   const codeReady = /^\d{3,4}$/.test(mcc);
   const resolve = useQuery({
     queryKey: ["mcc-resolve", mcc],
@@ -64,19 +68,19 @@ export default function PosNew() {
   // считать will the same one. A record for another payment system is not a
   // copy: the server leaves it out.
   const similar = useQuery({
-    queryKey: ["pos-similar", mcc, name.trim(), system],
+    queryKey: ["pos-similar", mcc, name.trim(), card],
     enabled: codeReady && name.trim().length >= 2,
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/mcc/points-of-sale/similar", {
-          params: { query: { mcc, name: name.trim(), ...(system ? { payment_system: system } : {}) } },
+          params: { query: { mcc, name: name.trim(), ...(card ? { payment_system: card } : {}) } },
         }),
       ) ?? [],
   });
   const dupe = (similar.data ?? [])[0];
 
   const save = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (payment_system: Exclude<PaySystem, "sbp">) =>
       unwrap(
         await api.POST("/api/v1/mcc/points-of-sale", {
           body: {
@@ -85,7 +89,7 @@ export default function PosNew() {
             ...(merchant.trim() ? { merchant_title: merchant.trim() } : {}),
             type,
             ...(tail.trim() ? { address: tail.trim() } : {}),
-            ...(system ? { payment_system: system } : {}),
+            payment_system,
             ...(comment.trim() ? { comment: comment.trim() } : {}),
           },
         }),
@@ -113,7 +117,7 @@ export default function PosNew() {
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            save.mutate();
+            if (card) save.mutate(card);
           }}
         >
           <Field label="MCC">
@@ -150,6 +154,31 @@ export default function PosNew() {
               nothing said — and the submit button below stays enabled. */}
           {resolve.isError && !unknownCode && <ErrMsg error={resolve.error} />}
 
+          <div className="space-y-1.5" data-sid="CB-13.d">
+            <Field label="Платёжная система" group>
+              <span className="flex gap-1.5">
+                {SYSTEMS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={system === s}
+                    onClick={() => setSystem(s)}
+                    className={`flex h-10 flex-1 items-center justify-center rounded-xl border ${system === s ? "border-acc bg-acc/15 text-accl" : "border-brd2 bg-srf2 text-tx3"}`}
+                  >
+                    <PaymentSystemLogo system={s} large />
+                  </button>
+                ))}
+              </span>
+            </Field>
+            {system === "sbp" ? (
+              <p className="rounded-xl bg-warn/10 px-3 py-2 text-[11.5px] font-medium text-warn">
+                По СБП код бывает другим, и подобрать по нему карту нельзя. Добавь точку, когда будет код с оплаты картой.
+              </p>
+            ) : (
+              <p className="text-[10px] font-medium text-tx4">Какой картой была оплата с этим кодом? Для разных карт он бывает разным.</p>
+            )}
+          </div>
+
           <Field label="Название точки">
             <Input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} placeholder="Пекарня Хлебник" />
           </Field>
@@ -174,8 +203,8 @@ export default function PosNew() {
                 </Btn>
               </div>
               <p className="text-[10px] font-medium text-tx4">
-                {system && !dupe.payment_system
-                  ? `В ней не указана платёжная система. Если код такой только у карт ${PAYMENT_SYSTEM_RU[system]}, сохрани свою запись.`
+                {card && !dupe.payment_system
+                  ? `В ней не указана платёжная система. Если код такой только у карт ${PAYMENT_SYSTEM_RU[card]}, сохрани свою запись.`
                   : "Если это она — не создавай копию: считать будет та же карточка."}
               </p>
             </div>
@@ -208,45 +237,26 @@ export default function PosNew() {
             className="flex w-full items-center gap-2 border-t border-brd pt-3 text-left"
           >
             <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-tx2">
-              Платёжная система и комментарий
+              Комментарий
               <span className="block text-[10px] font-medium text-tx4">не обязательно</span>
             </span>
             <Chevron open={more} />
           </button>
           {more && (
             <div className="space-y-3" data-sid="CB-13.c">
-              <Field label="Платёжная система" group>
-                <span className="flex gap-1.5">
-                  {SYSTEMS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={system === s}
-                      onClick={() => setSystem(system === s ? null : s)}
-                      className={`flex h-9 flex-1 items-center justify-center rounded-xl border ${system === s ? "border-acc bg-acc/15 text-accl" : "border-brd2 bg-srf2 text-tx3"}`}
-                    >
-                      <PaymentSystemLogo system={s} />
-                    </button>
-                  ))}
-                </span>
-              </Field>
-              <p className="text-[10px] font-medium text-tx4">
-                Какой картой ты платил. У одного магазина код бывает разным для Мир, Visa и Mastercard. Второе нажатие снимает выбор.
-              </p>
-              <Field label="Комментарий">
-                <textarea
-                  className="min-h-[60px] w-full rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-sm font-medium text-tx placeholder:text-tx4 focus:border-acc focus:outline-none"
-                  maxLength={200}
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="при оплате в приложении код другой"
-                />
-              </Field>
+              <textarea
+                aria-label="Комментарий"
+                className="min-h-[60px] w-full rounded-xl border border-brd2 bg-srf2 px-3 py-2.5 text-sm font-medium text-tx placeholder:text-tx4 focus:border-acc focus:outline-none"
+                maxLength={200}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="при оплате в приложении код другой"
+              />
               <p className="text-[10px] font-medium text-tx4">До 200 символов. После модерации его увидят все, поэтому без личных данных.</p>
             </div>
           )}
 
-          <Btn type="submit" className="w-full" disabled={save.isPending || !codeReady || unknownCode}>
+          <Btn type="submit" className="w-full" disabled={save.isPending || !codeReady || unknownCode || !card}>
             Сохранить точку
           </Btn>
           <p className="text-center text-[10px] font-medium text-tx4">
