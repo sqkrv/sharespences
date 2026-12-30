@@ -69,6 +69,8 @@ function useSetRemaining(id: number) {
   });
 }
 
+// The count can go below zero when more uses are recorded than the limit allows.
+// The first «+» then lands on 0, the lowest number a bank can show.
 function StepRow({ title, sub, q, onSet }: { title: string; sub: string; q: PerkHistoryQuota; onSet: (left: number) => void }) {
   const btn = "flex h-10 w-11 items-center justify-center text-[19px] font-bold text-accl active:bg-acc/15 disabled:opacity-30";
   return (
@@ -84,7 +86,7 @@ function StepRow({ title, sub, q, onSet }: { title: string; sub: string; q: Perk
         <button type="button" className={btn} aria-label={`${title}: меньше`} disabled={q.remaining <= 0} onClick={() => onSet(q.remaining - 1)}>
           −
         </button>
-        <button type="button" className={btn} aria-label={`${title}: больше`} disabled={q.remaining >= q.limit} onClick={() => onSet(q.remaining + 1)}>
+        <button type="button" className={btn} aria-label={`${title}: больше`} disabled={q.remaining >= q.limit} onClick={() => onSet(Math.max(0, q.remaining + 1))}>
           +
         </button>
       </span>
