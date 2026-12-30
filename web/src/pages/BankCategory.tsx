@@ -5,6 +5,7 @@ import { ApiError, api, unwrap, type Schemas } from "../api/client";
 import { useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, Chevron, Chip, ErrMsg, HolderChip, Input, Pct, Spinner } from "../components/ui";
 import { MONTHS_NOM, categoryCap, dayWords, groupDigits, monthIn, normalizeTitle, plural, todayISO } from "../lib";
+import { pushRecent } from "../recent";
 
 // CB-16 «Категория банка» — what one category of one bank pays for: the month's
 // percent, the codes, the shops and services it names and where the bank
@@ -279,6 +280,10 @@ export default function BankCategory() {
   const unknown = category.error instanceof ApiError && category.error.status < 500;
   const noCodes = page && (page.codes ?? []).length === 0 && (page.ecosystem_codes ?? []).length === 0;
   const reason = page && noCodesReason(page);
+
+  useEffect(() => {
+    if (page) pushRecent({ label: page.title, sub: page.bank_name, to: `/category/${id}`, bank: page.bank_name });
+  }, [page, id]);
 
   return (
     <>

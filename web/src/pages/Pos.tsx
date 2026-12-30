@@ -749,6 +749,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
   const unresolved = merchant != null && merchant !== "" && named == null && pointAnswered;
   const loadingPoint = posID != null && point.isPending;
   const title = named ?? `MCC ${mcc}`;
+  const chain = point.data?.chain;
   const partnerMatch = useQuery({
     queryKey: ["partner-match", named],
     enabled: named != null && named !== "",
@@ -771,15 +772,16 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
       label: named,
       sub: `MCC ${mcc}`,
       to: `/pos?mcc=${mcc}&merchant=${encodeURIComponent(named)}${posID ? `&pos=${posID}` : ""}`,
+      chain,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [named, mcc, posID]);
+  }, [named, mcc, posID, chain?.logo_url]);
 
   return (
     <>
       <div className="flex items-center gap-2.5">
         <BackButton fallback="/search" />
-        {point.data?.chain && <ChainLogo name={point.data.chain.name} url={point.data.chain.logo_url} size={36} />}
+        {chain && <ChainLogo name={chain.name} url={chain.logo_url} size={36} />}
         <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">
           {loadingPoint ? "…" : title}
         </h1>
@@ -884,7 +886,7 @@ function CategoryScreen({ slug }: { slug: string }) {
     if (!canon) return;
     pushRecent({
       label: canon.title_ru,
-      sub: `${canon.emoji || ""}`.trim(),
+      emoji: canon.emoji || FALLBACK_EMOJI,
       to: `/pos?cat=${slug}`,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
-import { BankBadge, Card, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
+import { BankBadge, Card, ChainLogo, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, categoryRows, initWithFriends, leadOf, normalizeTitle } from "../lib";
 import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
@@ -105,6 +105,13 @@ export default function Search() {
     const t = setTimeout(() => setDebouncedQ(q.trim()), 400);
     return () => clearTimeout(t);
   }, [q, setDebouncedQ]);
+
+  const field = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    setQ("");
+    setDebouncedQ("");
+    field.current?.focus();
+  };
 
   const isCode = /^\d{3,4}$/.test(debouncedQ);
   const active = debouncedQ.length >= 2;
@@ -264,6 +271,7 @@ export default function Search() {
             <path d="M16 16l5 5" />
           </svg>
           <input
+            ref={field}
             autoFocus={!returned}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -271,6 +279,20 @@ export default function Search() {
             inputMode="search"
             className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-tx4"
           />
+          {q !== "" && (
+            <button
+              type="button"
+              aria-label="Очистить"
+              // The field keeps the focus, so the keyboard does not close.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={clear}
+              className="-mr-3.5 flex w-11 flex-none items-center justify-center self-stretch text-tx3"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                <path d="M4 4l16 16M20 4L4 20" />
+              </svg>
+            </button>
+          )}
         </div>
         <button type="button" className="flex-none text-[13px] font-semibold text-accl" onClick={() => navigate("/")}>
           Отмена
@@ -306,6 +328,10 @@ export default function Search() {
                     onClick={() => navigate(r.to)}
                     className="flex w-full items-center gap-2.5 rounded-2xl border border-brd bg-srf px-3 py-2.5 text-left"
                   >
+                    {r.chain && <ChainLogo name={r.chain.name} url={r.chain.logo_url} size={36} />}
+                    {r.bank && <BankBadge name={r.bank} size={36} />}
+                    {/* As wide as a logo, so that the names line up. */}
+                    {r.emoji && <span className="flex h-9 w-9 flex-none items-center justify-center text-[22px] leading-none">{r.emoji}</span>}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-bold">{r.label}</span>
                       {r.sub && <span className="block truncate text-[11px] font-semibold text-tx4">{r.sub}</span>}
