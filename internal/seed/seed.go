@@ -146,11 +146,11 @@ var programs = []program{
 		tiers: []tier{
 			{name: "Стандартный", capValue: "3000", capScope: "both", capPerCategory: "1500", maxCategories: 4, notes: asOf},
 			{name: "Ozon Premium", paid: true, capValue: "3000", capScope: "both", capPerCategory: "1500", maxCategories: 5,
-				notes: "as of 2026-12; подписка добавляет пятую категорию, лимиты те же"},
-			// Ultra is a premium SERVICE, separate from the Ozon Premium subscription
-			// above; the two can coexist. Four levels, each raising the cap and lifting
-			// the slot count to 5. Per-category cap is deliberately unset — the
-			// published pages state only the total.
+				notes: "as of 2026-12; подписка добавляет пятую категорию, лимиты те же; выбранные категории можно поменять раз в месяц"},
+			// Ultra is a premium SERVICE, and the Ozon Premium subscription above
+			// comes with it: 5 slots, not 6. Four levels, each raising the cap.
+			// Per-category cap is deliberately unset — the published pages state
+			// only the total.
 			//
 			// ⚠️ `paid` is true for all four, but a level is EITHER bought (Бронзовый,
 			// 2 990 ₽/мес) OR earned by holding a balance (2 / 3 / 6 / 12 млн ₽).
@@ -170,15 +170,16 @@ var programs = []program{
 	{
 		bank: "Яндекс Пэй", name: "Кешбэк", periodType: "calendar_month", selectionMode: "incremental",
 		currencyKind: "points", pointsLabel: "Баллы Плюс",
-		// rules: base selection is one-shot; the incremental feel comes from
-		// GRANTED extra categories (мини-игра/Свои Плюсы), not from re-picking.
+		// The categories can be chosen in parts («Выберите ещё 2 категории», as
+		// of 2026-10). A saved one is not replaced, and one added later pays from
+		// that moment (п. 5.3.3).
 		// No opensDay: п. 5.3.4 dates the window to the offer itself — «с момента
 		// предложения ему Категорий … на следующий календарный месяц до истечения
 		// календарного месяца», once per month. «ему» is doing real work there:
 		// the set is rolled out per client rather than to everyone at once, which
 		// is why observation finds a 26th–1st band (28th–29th most often) instead
 		// of a date, and why users without it are told to look again tomorrow.
-		midPeriodAdd: "locked_after_first", activation: "immediate",
+		midPeriodAdd: "allowed", activation: "immediate",
 		notes: asOf + "; набор категорий на следующий месяц появляется в самом конце текущего — по наблюдениям 2023–2026 не раньше 26 числа, чаще 28–29-го — и раскатывается на клиентов не одновременно, так что у части он появляется позже остальных; баллы требуют активной подписки Яндекс Плюс; колесо фортуны — record-only",
 		tiers: []tier{
 			// 5 slots. The menu size varies (12–14) and is NOT the slot count.
@@ -528,7 +529,6 @@ var aliases = []struct{ bank, raw, slug string }{
 	{"Альфа-Банк", "Дом и ремонт", "home-repair"},
 	{"Альфа-Банк", "Животные", "pets"},
 	{"Альфа-Банк", "Книги", "books"},
-	{"Альфа-Банк", "Коммунальные услуги", "utilities"},
 	{"Альфа-Банк", "Красота", "beauty"},
 	{"Альфа-Банк", "Образование", "education"},
 	{"Альфа-Банк", "Одежда и обувь", "clothes"},
@@ -562,7 +562,6 @@ var aliases = []struct{ bank, raw, slug string }{
 	{"Альфа-Банк", "Культура и искусство", "culture"},
 	{"Альфа-Банк", "Здоровье", "health"},
 	{"Альфа-Банк", "Товары для здоровья", "health-goods"},
-	{"Альфа-Банк", "Штрафы ГАИ", "fines"},
 	{"Ozon Банк", "Супермаркеты", "supermarkets"},
 	{"Ozon Банк", "Рестораны", "restaurants"},
 	{"Ozon Банк", "Топливо и АЗС", "gas-stations"},
@@ -771,6 +770,10 @@ var retiredAliases = []struct{ bank, raw string }{
 	{"Т-Банк", "Топливо в городе"},
 	{"Т-Банк", "Супермаркеты в Городе"},
 	{"Т-Банк", "Автосервисы в Городе"},
+	// Paid in the bank's app only: a typed title must not promise the rate
+	// anywhere else.
+	{"Альфа-Банк", "Коммунальные услуги"},
+	{"Альфа-Банк", "Штрафы ГАИ"},
 }
 
 // Brand colors for UI bank tinting.
@@ -828,7 +831,6 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Дом и ремонт", slug: "home-repair"},
 	{bank: "Альфа-Банк", title: "Животные", slug: "pets"},
 	{bank: "Альфа-Банк", title: "Книги", slug: "books"},
-	{bank: "Альфа-Банк", title: "Коммунальные услуги", slug: "utilities"},
 	{bank: "Альфа-Банк", title: "Красота", slug: "beauty"},
 	{bank: "Альфа-Банк", title: "Образование", slug: "education"},
 	{bank: "Альфа-Банк", title: "Одежда и обувь", slug: "clothes"},
@@ -851,6 +853,9 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Альфа-Заправки", emoji: "⛽"},
 	{bank: "Альфа-Банк", title: "Альфа-Маркет", emoji: "🛍️"},
 	{bank: "Альфа-Банк", title: "Альфа-Афиша", emoji: "🎟️"},
+	// Paid in the bank's app or on its site only; a СБП payment does not count.
+	{bank: "Альфа-Банк", title: "Коммунальные услуги", emoji: "💡"},
+	{bank: "Альфа-Банк", title: "Штрафы ГАИ", emoji: "🚨"},
 	{bank: "Альфа-Банк", title: "Интернет", emoji: "🌐"},
 	{bank: "Альфа-Банк", title: "Налоги", emoji: "🏛️"},
 	{bank: "Альфа-Банк", title: "Транспортные карты", emoji: "🚇"},
@@ -861,7 +866,6 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Деливери", emoji: "🛵"},
 	{bank: "Альфа-Банк", title: "KASSIR.RU", emoji: "🎫"},
 	{bank: "Альфа-Банк", title: "Подели", emoji: "💳"},
-	{bank: "Альфа-Банк", title: "Штрафы ГАИ", slug: "fines"},
 	// Own services, and shops the menu offers as categories that take a slot.
 	// No canonical: the rate holds in that shop or service only.
 	{bank: "Альфа-Банк", title: "Рестораны в городе", emoji: "🍽️"},
@@ -891,6 +895,11 @@ var bankCategories = []bankCategory{
 	{bank: "Альфа-Банк", title: "Азбука Вкуса", emoji: "🥬"},
 	{bank: "Альфа-Банк", title: "Альфа-Мания", emoji: "🎁"},
 	{bank: "Альфа-Банк", title: "Лемана про", emoji: "🔨"},
+	{bank: "Альфа-Банк", title: "Чижик", emoji: "🛒"},
+	{bank: "Альфа-Банк", title: "РИВ ГОШ", emoji: "💄"},
+	{bank: "Альфа-Банк", title: "Еаптека", emoji: "💊"},
+	{bank: "Альфа-Банк", title: "KARI", emoji: "👟"},
+	{bank: "Альфа-Банк", title: "Суперигра", emoji: "🎮"},
 	// Rows carried by the bank's MCC appendix:
 	{bank: "Альфа-Банк", title: "Спорт и красота у партнёра", emoji: "💪"}, // WellPass partner category
 	// The umbrella duplicate of Фастфуд + Кафе и рестораны: seeded hidden so
@@ -907,6 +916,7 @@ var bankCategories = []bankCategory{
 	{bank: "Ozon Банк", title: "Транспорт", slug: "transport"},
 	{bank: "Ozon Банк", title: "Авиабилеты", slug: "avia-tickets"},
 	{bank: "Ozon Банк", title: "ЖД билеты", slug: "rail-tickets"},
+	{bank: "Ozon Банк", title: "Железнодорожные билеты", slug: "rail-tickets"}, // the row above, as titled since 2027-01
 	{bank: "Ozon Банк", title: "Отели", slug: "hotels"},
 	{bank: "Ozon Банк", title: "Каршеринг", slug: "car-rental"},
 	{bank: "Ozon Банк", title: "Автоуслуги", slug: "auto-services"},
@@ -948,6 +958,11 @@ var bankCategories = []bankCategory{
 	{bank: "Ozon Банк", title: "Hoff", emoji: "🛋️"},
 	{bank: "Ozon Банк", title: "МЕДСИ", emoji: "🩺"},
 	{bank: "Ozon Банк", title: `Аптека "Максавит"`, emoji: "💊"},
+	{bank: "Ozon Банк", title: "ВинЛаб", emoji: "🍷"},
+	{bank: "Ozon Банк", title: "ГЛОБУС", emoji: "🛒"},
+	{bank: "Ozon Банк", title: "ГЛОБУС Доставка", emoji: "🛒"},
+	{bank: "Ozon Банк", title: "FMART by flowwow", emoji: "💐"},
+	{bank: "Ozon Банк", title: "Все покупки по QR", emoji: "🔳"}, // a way of paying, not «Все покупки»
 	{bank: "Ozon Банк", title: "Онлайн-консультации в СберЗдоровье", emoji: "🩺"},
 	{bank: "Ozon Банк", title: "Авиабилеты на Туту", emoji: "✈️"},
 	// ВТБ
@@ -1017,6 +1032,9 @@ var bankCategories = []bankCategory{
 	{bank: "ВТБ", title: "Tasty Coffee", emoji: "☕"},
 	{bank: "ВТБ", title: "РИВ ГОШ", emoji: "💄"},
 	{bank: "ВТБ", title: "Азбука вкуса", emoji: "🥬"},
+	{bank: "ВТБ", title: "Подружка", emoji: "💄"},
+	{bank: "ВТБ", title: "МЕДСИ", emoji: "🩺"},
+	{bank: "ВТБ", title: "Грузовичкоф", emoji: "🚚"},
 	{bank: "ВТБ", title: "Игровые сервисы", emoji: "🎮"},
 	// Т-Банк
 	{bank: "Т-Банк", title: "Супермаркеты", slug: "supermarkets"},
@@ -1082,11 +1100,21 @@ var bankCategories = []bankCategory{
 	{bank: "Т-Банк", title: "Отели в Т-Банк Путешествиях", emoji: "🏨"},
 	{bank: "Т-Банк", title: "Т-Банк Шоп", emoji: "🛍️"},
 	{bank: "Т-Банк", title: "Красота и бытовая химия в Шопинге", emoji: "🧴"},
+	{bank: "Т-Банк", title: "Красота в Шопинге", emoji: "💄"},
 	{bank: "Т-Банк", title: "Курсы Т—Ж", emoji: "🎓"},
 	// Merchant + subscription-reward rows inside the Т-Банк picker.
 	{bank: "Т-Банк", title: "MODI", emoji: "🛍️"},
 	{bank: "Т-Банк", title: "Подписка Магнит в Т-Банке", emoji: "🧲"},
 	{bank: "Т-Банк", title: "PREMIER в Т-Банке", emoji: "🎬"},
+	{bank: "Т-Банк", title: "Подписка MyBook в Т-Банке", emoji: "📚"},
+	{bank: "Т-Банк", title: "Анализы от СберЗдоровья", emoji: "🧪"},
+	{bank: "Т-Банк", title: "Пятёрочка", emoji: "🛒"},
+	{bank: "Т-Банк", title: "Купер", emoji: "🛵"},
+	{bank: "Т-Банк", title: "Перекрёсток доставка", emoji: "🛒"},
+	{bank: "Т-Банк", title: "Дикси доставка", emoji: "🛒"},
+	{bank: "Т-Банк", title: "Лемана ПРО Доставка", emoji: "🔨"},
+	{bank: "Т-Банк", title: "Подружка", emoji: "💄"},
+	{bank: "Т-Банк", title: "Улыбка радуги Онлайн", emoji: "🌈"},
 	// Яндекс Пэй
 	{bank: "Яндекс Пэй", title: "Супермаркеты", slug: "supermarkets"},
 	{bank: "Яндекс Пэй", title: "Кафе, бары и рестораны", slug: "restaurants"},
@@ -1116,6 +1144,9 @@ var bankCategories = []bankCategory{
 	// In the rules' Приложение № 2.
 	{bank: "Яндекс Пэй", title: "Развлечения", slug: "entertainment"},
 	{bank: "Яндекс Пэй", title: "Все покупки", slug: "all-purchases"},
+	// The base row for everything but Яндекс's own services, beside «Все покупки
+	// на кассе» in one menu since 2027-01.
+	{bank: "Яндекс Пэй", title: "Покупки вне Яндекса", slug: "all-purchases"},
 	// Own-service rows, titled as the app renders them («Яндекс Маркет», not
 	// «Сервис «Яндекс Маркет»» as the rules PDF has it).
 	{bank: "Яндекс Пэй", title: "Яндекс Маркет", emoji: "🛍️"},
@@ -1135,6 +1166,7 @@ var bankCategories = []bankCategory{
 	{bank: "Яндекс Пэй", title: "ОСАГО", emoji: "🛡️"},
 	{bank: "Яндекс Пэй", title: "КАСКО", emoji: "🛡️"},
 	{bank: "Яндекс Пэй", title: "Яндекс Доставка", emoji: "📦"},
+	{bank: "Яндекс Пэй", title: "Яндекс Путешествия", emoji: "🧳"},
 	// Channel rows (from the rules PDF).
 	{bank: "Яндекс Пэй", title: "Сервис «Яндекс Go»", emoji: "🚖"},
 	{bank: "Яндекс Пэй", title: "1% в Сервисах Яндекса", emoji: "🟡"},
@@ -1167,6 +1199,9 @@ var bankCategories = []bankCategory{
 	{bank: "Яндекс Пэй", title: "Музторг", emoji: "🎸"},
 	{bank: "Яндекс Пэй", title: "Adamas", emoji: "💍"},
 	{bank: "Яндекс Пэй", title: "PEGAS Touristik", emoji: "🏖️"},
+	{bank: "Яндекс Пэй", title: "Улыбка радуги", emoji: "🌈"},
+	{bank: "Яндекс Пэй", title: "ВинЛаб", emoji: "🍷"},
+	{bank: "Яндекс Пэй", title: "ВкусВилл", emoji: "🥬"},
 	// ⚠️ Provisional titles: the Russian wording of these rows is unconfirmed,
 	// so retire them on the first sighting that disagrees. Seeded anyway on the
 	// «more rows over fewer» rule.
@@ -1188,6 +1223,7 @@ var bankCategories = []bankCategory{
 	{bank: "МКБ", title: "Домашние питомцы", slug: "pets"},
 	{bank: "МКБ", title: "Салоны красоты и барбершопы", slug: "beauty"},
 	{bank: "МКБ", title: "Дьюти-фри", slug: "duty-free"},
+	{bank: "МКБ", title: "Парфюмерия и косметика", slug: "cosmetics"}, // offered in 2026-Q4, not in 2027-Q1
 	{bank: "МКБ", title: "Развлечения", slug: "entertainment"},
 	{bank: "МКБ", title: "Кино и театры", slug: "cinema"},
 	{bank: "МКБ", title: "Видеоигры", slug: "digital-goods"},
@@ -1211,6 +1247,10 @@ var bankCategories = []bankCategory{
 	{bank: "МКБ", title: "ЦУМ", emoji: "🏬"},
 	{bank: "МКБ", title: "Дом и ремонт", slug: "home-repair"},
 	{bank: "МКБ", title: "АЗС в рамках подписки «Просто»", slug: "gas-stations"},
+	// Offered to some clients in «МКБ Онлайн» and absent from the quarterly
+	// document (п. 3.2 of the rules). The second one comes with a pension card.
+	{bank: "МКБ", title: "Супермаркеты и маркетплейсы", slug: "supermarkets"},
+	{bank: "МКБ", title: "Супермаркеты", slug: "supermarkets"},
 
 	// ─── Tier A banks ──────────────────────────────────────────────────────
 	// Titles come from each bank's own published documents. Seeded on «prefer
