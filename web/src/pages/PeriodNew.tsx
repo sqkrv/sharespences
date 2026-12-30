@@ -210,7 +210,7 @@ function PeriodForm() {
           <Field label="Банк">
             <span className="relative block">
               {client && (
-                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                <span className="pointer-events-none absolute inset-y-0 left-3 z-10 flex items-center">
                   <BankBadge name={client.bank_name ?? ""} size={26} />
                 </span>
               )}
