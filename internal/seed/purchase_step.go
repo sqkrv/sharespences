@@ -50,6 +50,8 @@ var purchaseSteps = []purchaseStep{
 	{bank: "МКБ", rounding: "down"},
 	// Условия программы лояльности, п. 3.7.
 	{bank: "МТС Деньги", rounding: "nearest"},
+	// Правила программы лояльности, п. 2.7.
+	{bank: "WB Банк", rounding: "nearest"},
 }
 
 // seedPurchaseSteps rewrites the rounding of every seeded program, tariff and

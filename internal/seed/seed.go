@@ -46,6 +46,8 @@ const sinaraAsOf = "as of 2026-12-01, официальные условия «Б
 
 // Карта Яндекс Про, from Yandex's own partner knowledge base (2025-12-17) and
 // the ПЛ at yandex.ru/legal/card_and_pay_points.
+const wbAsOf = "as of 2026-12-25, официальные правила программы лояльности ВБ Банка"
+
 const yandexProAsOf = "as of 2025-12-17, first-party pro.yandex.ru (база знаний Яндекс Про)"
 
 const mkbAsOf = "as of 2026-12, официальные Правила «МКБ Бонус» (с 08.11.2026) и Тарифы (с 22.06.2026)"
@@ -445,6 +447,22 @@ var programs = []program{
 				notes: sinaraAsOf + "; 599 ₽/мес; ⚠️ покупает лимит, но не слоты — 4 категории на обеих ступенях"},
 		},
 	},
+	{
+		// The client picks points or rubles for every month, with lower percents
+		// in rubles. A program has one currency, so it is seeded in points, the
+		// currency the bank pays its gift categories in as well.
+		bank: "WB Банк", name: "Кешбэк", periodType: "calendar_month", selectionMode: "atomic",
+		currencyKind: "points", pointsLabel: "баллы ВБ",
+		// opensDay stays unset: the rules only promise that the choice opens by
+		// 23:59 on the last day of the month before.
+		midPeriodAdd: "allowed", activation: "immediate",
+		notes: wbAsOf + "; 4 категории на месяц; оставшиеся можно добрать в течение месяца, они действуют с момента подтверждения, подтверждённые не меняются; на каждый месяц выбирается вид вознаграждения — баллы ВБ или рубли, в рублях процент обычно ниже; ⚠️ за покупки на Wildberries кешбэка нет; оплата по QR-коду через СБП кешбэк даёт; «На всё» занимает место и не складывается с выбранной категорией; выплата в течение 10 рабочих дней следующего месяца",
+		tiers: []tier{
+			// The bank has no levels; «Стандартный» is this project's own label.
+			{name: "Стандартный", capValue: "3000", capScope: "total", maxCategories: 4,
+				notes: wbAsOf + "; лимит общий для баллов и рублей, подарочные категории входят в него; у отдельных категорий банк может поставить свой лимит"},
+		},
+	},
 }
 
 // Reference-only banks: no programs seeded.
@@ -800,6 +818,7 @@ var bankColors = map[string]string{
 	// states anywhere.
 	"МТС Деньги": "#F21630",
 	"Яндекс Про": "#FFC806",
+	"WB Банк":    "#FF22CC",
 }
 
 type bankCategory struct {
@@ -1734,6 +1753,45 @@ var bankCategories = []bankCategory{
 	{bank: "Банк Синара", title: "На все", slug: "all-purchases"},
 	// Department and variety stores (5310/5311/5331) map cleanly to nothing.
 	{bank: "Банк Синара", title: "Универмаги и универсамы", emoji: "🏬"},
+
+	// WB Банк — Приложение 1 of the loyalty program's rules (2026-12-25): the
+	// whole list, from which the app offers each client about ten a month.
+	{bank: "WB Банк", title: "Автоуслуги и автозапчасти", slug: "auto-services"},
+	{bank: "WB Банк", title: "Заправки", slug: "gas-stations"},
+	{bank: "WB Банк", title: "Платные дороги и парковки", slug: "toll-roads"},
+	{bank: "WB Банк", title: "Дом и ремонт", slug: "home-repair"},
+	{bank: "WB Банк", title: "Бытовые услуги", slug: "household-services"},
+	{bank: "WB Банк", title: "Питомцы", slug: "pets"},
+	{bank: "WB Банк", title: "Продукты", slug: "supermarkets"},
+	{bank: "WB Банк", title: "Кафе и рестораны", slug: "restaurants"},
+	{bank: "WB Банк", title: "Фастфуд", slug: "fastfood"},
+	{bank: "WB Банк", title: "Впечатления", slug: "entertainment"},
+	{bank: "WB Банк", title: "Хобби и творчество", slug: "hobby"},
+	{bank: "WB Банк", title: "Цифровые подписки", slug: "subscriptions"},
+	{bank: "WB Банк", title: "Театры и кино", slug: "cinema"},
+	{bank: "WB Банк", title: "Искусство", slug: "culture"},
+	{bank: "WB Банк", title: "Книги и канцтовары", slug: "books"},
+	{bank: "WB Банк", title: "Образование", slug: "education"},
+	{bank: "WB Банк", title: "Спортивные товары", slug: "sport-goods"},
+	{bank: "WB Банк", title: "Фитнес", slug: "active-leisure"},
+	{bank: "WB Банк", title: "Аптеки", slug: "pharmacies"},
+	{bank: "WB Банк", title: "Красота", slug: "beauty"},
+	{bank: "WB Банк", title: "Медицинские услуги", slug: "medicine"},
+	{bank: "WB Банк", title: "Авиабилеты", slug: "avia-tickets"},
+	{bank: "WB Банк", title: "Ж/д билеты", slug: "rail-tickets"},
+	{bank: "WB Банк", title: "Отели и турагентства", slug: "hotels"},
+	{bank: "WB Банк", title: "Duty free", slug: "duty-free"},
+	{bank: "WB Банк", title: "Такси и аренда авто", slug: "taxi"},
+	{bank: "WB Банк", title: "Городской транспорт", slug: "transport"},
+	{bank: "WB Банк", title: "Одежда и обувь", slug: "clothes"},
+	{bank: "WB Банк", title: "Детские товары", slug: "kids"},
+	{bank: "WB Банк", title: "Электроника и техника", slug: "electronics"},
+	{bank: "WB Банк", title: "Ювелирные украшения", slug: "jewelry"},
+	{bank: "WB Банк", title: "Цветы", slug: "flowers"},
+	{bank: "WB Банк", title: "Маркетплейсы", slug: "marketplaces"},
+	{bank: "WB Банк", title: "На всё", slug: "all-purchases"},
+	// A shop the menu offers as a category that takes a slot.
+	{bank: "WB Банк", title: "Рив Гош", emoji: "💄"},
 }
 
 // Run loads all seed data.

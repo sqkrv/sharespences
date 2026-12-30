@@ -403,9 +403,9 @@ func TestCashbackE2E(t *testing.T) {
 	// Примсоцбанк, Банк Синара).
 	// …and Яндекс Про, which is its own bank row rather than a second programme
 	// under Яндекс Пэй — a different card, in a different app, with a separate
-	// cashback pool.
-	if len(programs) != 15 {
-		t.Fatalf("seeded programs = %d, want 15", len(programs))
+	// cashback pool. WB Банк makes sixteen (2026-12-28).
+	if len(programs) != 16 {
+		t.Fatalf("seeded programs = %d, want 16", len(programs))
 	}
 	findProgram := func(bank string) programJSON {
 		for _, p := range programs {

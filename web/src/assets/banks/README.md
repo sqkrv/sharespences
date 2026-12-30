@@ -21,6 +21,7 @@ renders instead, so a partial set is fine.
 | `pskb` | Примсоцбанк | `#BEA980` |
 | `sinara` | Банк Синара | `#E40134` |
 | `yandexpro` | Яндекс Про | `#FFC806` |
+| `wb` | WB Банк | `#FF22CC` |
 
 **Where the brand color comes from.** Read it off the logo's own background —
 most files carry it on a `class="bg-logo"` element, the rest on a shape covering

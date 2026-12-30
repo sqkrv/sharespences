@@ -334,6 +334,7 @@ const BANK_SLUG: Record<string, string> = {
   Примсоцбанк: "pskb",
   "Банк Синара": "sinara",
   "Яндекс Про": "yandexpro",
+  "WB Банк": "wb",
 };
 
 export function bankLogo(name: string): string | undefined {
@@ -426,6 +427,7 @@ const BANK_ABBREV: Record<string, string> = {
   // «ЯП» is already Яндекс Пэй's; the distinguishing word is what the chip
   // has to carry, or the two banks are indistinguishable in the list.
   "Яндекс Про": "ПР",
+  "WB Банк": "WB",
 };
 
 export function bankAbbrev(name: string): string {
