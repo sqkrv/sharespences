@@ -9,10 +9,12 @@ import (
 // results. Bump on ANY change here, and re-run the evaluation before
 // shipping: recorded scores belong to one exact wording and stop being
 // true of another.
-const PromptVersion = "2026-12-24"
+const PromptVersion = "2026-12-30"
 
-// rowPromptBase is bench.py ROW_PROMPT, except that an absent cap is an
-// empty string (see RowSchema).
+// rowPromptBase is bench.py ROW_PROMPT with three differences: an absent
+// cap is an empty string, title_visible lets a row cut off by the screen
+// edge go without a title (see RowSchema), and "До 100%" is spelled out,
+// since the model otherwise repeats a neighbouring tile's percentage.
 const rowPromptBase = `You are reading a screenshot from a Russian bank's mobile app — the screen where a user picks cashback categories for a period.
 
 Extract, as JSON:
@@ -25,9 +27,10 @@ Extract, as JSON:
 - bank — the bank's name as shown
 - period_text — the month or end date in the header, verbatim ("на август", "май", "до 31.12"). Omit if absent.
 - rows — EVERY category row visible, top to bottom. Per row:
-  - percent — the number ("7", "1.5")
-  - title — the category name EXACTLY as printed, without the leading percentage
-  - cap — the number from a "Кешбэк до N ₽" chip. Empty string if absent.
+  - percent — the number printed on this very row or tile ("7", "1.5"); for "До 100%" it is "100"
+  - title_visible — false if the title is cut off by the edge of the screen or covered by the footer, so that only the percentage can be read (a section heading above it is not its title); otherwise true
+  - title — the category name EXACTLY as printed, without the leading percentage. Empty string if title_visible is false
+  - cap — the number alone, from a "Кешбэк до N ₽" chip or a "До N баллов" line under the title. Empty string if absent.
   - state — "checked" if its checkbox/circle is ticked or filled, else "unchecked", else "unknown"
 
 Rules:
@@ -50,7 +53,7 @@ Also report, top-level:
 - has_footer_button — true if a footer confirm button («Выбрать», «Продолжить») is visible
 
 Also report, per row:
-- subtitle — the grey line printed under the title, verbatim ("За хранение остатков", "Оплата топлива и сопутствующих товаров"). Empty string if absent.
+- subtitle — the grey line printed under the title, verbatim. Empty string if absent.
 - section — the heading of the section this row belongs to, verbatim ("Уже действующая выгода", "Основные категории кешбэка"). Omit when the screen has no headings or none is visible. The heading itself is still NOT a row.
 
 The same title may legitimately appear TWICE under different headings — a bank lists a category both among the ones you may pick and among the benefits you already have, at different percentages. Report both rows; never merge or drop one.
@@ -84,17 +87,21 @@ func RowPrompt(catalog []string) string {
 	return b.String()
 }
 
-// SlotPrompt is bench.py SLOT_PROMPT, verbatim.
-const SlotPrompt = `Look ONLY at the header, subtitle and footer button of this cashback category picker.
-How many categories may the user select in total this period?
-The wording varies — read it literally:
-  "Выберите 4 категории"        -> 4
-  "Выберите ещё 5 категорий"    -> 5 (how many REMAIN; add any already-ticked rows)
-  "Выбрано 0 из 5"              -> 5
-  "Выбрано 0 из 3 категорий"    -> 3
-  "Select 4 more out of 14"     -> 4  (14 is the menu size, NOT the answer)
-If the screen states no such number at all, answer 0.
-Answer with the quoted source text and the number.`
+// SlotPrompt describes the wordings instead of quoting them. A small model
+// asked about a screen that states no number answers with a quoted example.
+// The subtitle line in rowPromptExtra quotes none for the same reason.
+const SlotPrompt = `Look ONLY at the heading above the list and at the footer of this cashback category picker.
+The heading may be a request or a question. How many categories does it let the user choose this period?
+
+- source_text — copy, word for word, the text on this screenshot that states this number. Empty string if there is none.
+- slot_count — the number:
+  - a request to choose N categories: N
+  - a request to choose N more: N (how many REMAIN; do not add the already-ticked rows)
+  - a counter of chosen categories, "X of N": N
+  - "N out of M", where M is the size of the menu: N, never M
+
+On many screenshots the header is scrolled away and the footer is only a button. Then nothing states the number: source_text is an empty string and slot_count is 0.
+Percentages and amounts in rubles are never this number.`
 
 // noReason is the rung-3 suffix (bench.py NO_REASON): grammar off, prose
 // forbidden.
@@ -108,6 +115,12 @@ const noReason = "\n\nRespond with ONLY the JSON object. No reasoning, no explan
 // required, empty when absent; catalog_match too, or it is dropped in turn.
 // additionalProperties:false is required by the hosted backend's structured
 // outputs and harmless for Ollama's grammar.
+//
+// title_visible comes before title: without it the model makes up a title
+// for a tile whose percentage is visible and title is not, whatever the
+// prompt says. maxItems is about twice the longest screen and stops a run of
+// empty rows, which otherwise fills the whole context; the hosted backend
+// removes it (see anthropic.go).
 var RowSchema = json.RawMessage(`{
   "type": "object",
   "additionalProperties": false,
@@ -117,11 +130,12 @@ var RowSchema = json.RawMessage(`{
     "period_text": {"type": "string"},
     "has_header": {"type": "boolean"},
     "has_footer_button": {"type": "boolean"},
-    "rows": {"type": "array", "items": {
+    "rows": {"type": "array", "maxItems": 25, "items": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "percent": {"type": "string"},
+        "title_visible": {"type": "boolean"},
         "title": {"type": "string"},
         "subtitle": {"type": "string"},
         "cap": {"type": "string"},
@@ -130,7 +144,7 @@ var RowSchema = json.RawMessage(`{
         "catalog_match": {"type": "string"},
         "row_kind": {"type": "string", "enum": ["category", "slot_modifier", "mechanic", "section_header"]}
       },
-      "required": ["percent", "title", "subtitle", "cap", "state", "catalog_match"]}}
+      "required": ["percent", "title_visible", "title", "subtitle", "cap", "state", "catalog_match"]}}
   },
   "required": ["screen_type", "bank", "rows"]
 }`)

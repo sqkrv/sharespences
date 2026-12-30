@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -141,6 +142,29 @@ func TestAnthropicComplete(t *testing.T) {
 	blocks := got["messages"].([]any)[0].(map[string]any)["content"].([]any)
 	if blocks[0].(map[string]any)["type"] != "image" || blocks[1].(map[string]any)["type"] != "text" {
 		t.Fatalf("content order = %v, want image before text", blocks)
+	}
+}
+
+// The hosted backend rejects a schema with maxItems.
+func TestAnthropicDropsMaxItems(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = string(body)
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"{}"}],"stop_reason":"end_turn"}`))
+	}))
+	defer srv.Close()
+
+	a := NewAnthropic("test-key", "")
+	a.BaseURL = srv.URL
+	if _, err := a.Complete(context.Background(), Request{Prompt: "read", Schema: RowSchema}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "maxItems") || !strings.Contains(got, `"title_visible"`) {
+		t.Fatalf("schema sent = %s", got)
+	}
+	if !strings.Contains(string(RowSchema), "maxItems") {
+		t.Fatal("RowSchema lost its row limit")
 	}
 }
 

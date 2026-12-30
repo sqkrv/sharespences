@@ -200,6 +200,9 @@ func slotIsRemaining(sourceText string) bool {
 // titlePercentRe finds a percent printed in front of a title.
 var titlePercentRe = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)[\s\x{a0}\x{202f}]*%[\s\x{a0}\x{202f}]*`)
 
+// barePercentRe matches a title that is only the percent again: «До 100%».
+var barePercentRe = regexp.MustCompile(`(?i)^(?:до[\s\x{a0}\x{202f}]+)?\d+(?:[.,]\d+)?[\s\x{a0}\x{202f}]*%$`)
+
 // withoutPercent drops the row's own percent from the front of its title,
 // where the model sometimes leaves it: «5% Такси» at 5% is «Такси». A title
 // that the catalog has with its percent stays whole («1% на все покупки»).
@@ -355,6 +358,9 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			return
 		}
 		r.Title = withoutPercent(strings.TrimSpace(r.Title), r.Percent, catalog)
+		if r.Title == "" || barePercentRe.MatchString(r.Title) {
+			return // cut off by the screen edge, only its percent was visible
+		}
 		k := key{kind: kind, norm: NormalizeTitle(r.Title)}
 		for {
 			existing, taken := rows[k]

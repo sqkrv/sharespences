@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 )
 
 // Anthropic is the hosted fallback backend and the accuracy ceiling the
@@ -73,6 +74,9 @@ type anthropicResponse struct {
 	} `json:"error"`
 }
 
+// maxItemsRe finds the array limit, which structured outputs reject with a 400.
+var maxItemsRe = regexp.MustCompile(`"maxItems":\s*\d+,\s*`)
+
 // Complete maps Request onto POST /v1/messages. Request.Think is ignored:
 // the model thinks adaptively by default and the ladder's think toggle is
 // an Ollama-ism. Request.Schema becomes a structured-output constraint.
@@ -96,7 +100,7 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 	if req.Schema != nil {
 		oc := &anthropicOutputConfig{}
 		oc.Format.Type = "json_schema"
-		oc.Format.Schema = req.Schema
+		oc.Format.Schema = maxItemsRe.ReplaceAll(req.Schema, nil)
 		body.OutputConfig = oc
 	}
 	payload, err := json.Marshal(body)

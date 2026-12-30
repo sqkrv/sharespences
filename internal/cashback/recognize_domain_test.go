@@ -202,6 +202,16 @@ func TestBuildDraftDropsNonCategoryRows(t *testing.T) {
 	}
 }
 
+// A tile cut off by the screen edge shows its percent and no title. The next
+// screenshot has it whole, so the cut reading adds nothing.
+func TestBuildDraftDropsRowsWithoutTitle(t *testing.T) {
+	img := menuImage(row("7", "Книги"), row("7", ""), row("7", " "), row("До 100%", "До 100%"), row("10%", "10%"), row("5", "36,6"))
+	draft := BuildDraft([]RecognizedImage{img}, nil, nil, "", nil)
+	if len(draft.Rows) != 2 || draft.Rows[0].RawTitle != "Книги" || draft.Rows[1].RawTitle != "36,6" {
+		t.Fatalf("rows = %+v, want only the two with a title", draft.Rows)
+	}
+}
+
 func TestBuildDraftSlotGrammar(t *testing.T) {
 	total := RecognizedImage{AttachmentID: uuid.New(), Reading: reading(
 		vision.Screen{ScreenType: "menu", Rows: []vision.Row{row("5", "Такси")}},
