@@ -44,6 +44,9 @@ var ErrBankCategoryWrongBank = errors.New("категория из катало�
 // one category twice, as a choice and as a benefit already granted.
 var ErrOfferRepeated = errors.New("категория с таким же типом и процентом уже есть в этом месяце")
 
+// ErrNoCurrencyChoice — the bank pays in one currency, so a month can't have its own.
+var ErrNoCurrencyChoice = errors.New("этот банк не даёт выбрать между баллами и рублями")
+
 // ErrPercentRequired: a row without a percent cannot be ranked against another
 // card. Rows stored without one stay readable and ask for it when edited.
 var ErrPercentRequired = errors.New("впиши процент больше нуля")
@@ -144,9 +147,9 @@ func holderOf(h *string) string {
 
 // capNote renders the static cap reference the helper and warnings display,
 // e.g. «лимит 1500₽/кат, всего 3000₽» (Озон), «лимит 7000₽» (Альфа-Смарт).
-func capNote(offerCap, capValue, capPerCategory *decimal.Decimal, scope db.NullCashbackCapScope, currency db.NullCashbackCurrencyKind, pointsLabel *string) string {
+func capNote(offerCap, capValue, capPerCategory *decimal.Decimal, scope db.NullCashbackCapScope, currency CurrencyKind, pointsLabel *string) string {
 	unit := "₽"
-	if currency.Valid && currency.CashbackCurrencyKind == db.CashbackCurrencyKindPoints {
+	if currency == CurrencyPoints {
 		unit = " баллов"
 		if pointsLabel != nil {
 			unit = " " + *pointsLabel
@@ -178,11 +181,17 @@ func capNote(offerCap, capValue, capPerCategory *decimal.Decimal, scope db.NullC
 	}
 }
 
+// currencyOf is what the row pays in: the month's own currency where the client
+// chose one, the program's otherwise. A granted row is outside that choice and
+// always pays in the program's.
 func currencyOf(row db.ListUserOffersRow) CurrencyKind {
-	if !row.ProgramCurrencyKind.Valid {
-		return CurrencyUnknown
+	switch {
+	case row.PeriodCurrencyKind.Valid && row.Kind == db.CashbackOfferKindRegular:
+		return CurrencyKind(row.PeriodCurrencyKind.CashbackCurrencyKind)
+	case row.ProgramCurrencyKind.Valid:
+		return CurrencyKind(row.ProgramCurrencyKind.CashbackCurrencyKind)
 	}
-	return CurrencyKind(row.ProgramCurrencyKind.CashbackCurrencyKind)
+	return CurrencyUnknown
 }
 
 func rowRange(start, end time.Time) DateRange {
@@ -239,7 +248,7 @@ func entryOf(o db.ListUserOffersRow) LookupEntry {
 // termsNote says what a selected row's percent depends on: the smallest
 // purchase it pays for, then its limit.
 func termsNote(row db.ListUserOffersRow) string {
-	limit := capNote(row.OfferCapValue, row.CapValue, row.CapPerCategory, row.TierCapScope, row.ProgramCurrencyKind, row.PointsLabel)
+	limit := capNote(row.OfferCapValue, row.CapValue, row.CapPerCategory, row.TierCapScope, currencyOf(row), row.PointsLabel)
 	if row.OfferMinAmount == nil {
 		return limit
 	}
@@ -855,6 +864,23 @@ func (s *Service) SetPeriodMaxOverride(ctx context.Context, userID uuid.UUID, pe
 		return db.OfferPeriod{}, notFound(err)
 	}
 	return p, nil
+}
+
+// SetPeriodCurrency records whether the month pays in points or in rubles, for
+// a bank that lets the client choose; nil goes back to the program's currency.
+func (s *Service) SetPeriodCurrency(ctx context.Context, userID uuid.UUID, periodID int64, value *CurrencyKind) (db.OfferPeriod, error) {
+	if _, err := s.Q.GetOfferPeriodForUser(ctx, db.GetOfferPeriodForUserParams{ID: periodID, UserID: userID}); err != nil {
+		return db.OfferPeriod{}, notFound(err)
+	}
+	params := db.SetOfferPeriodCurrencyParams{ID: periodID, UserID: userID}
+	if value != nil {
+		params.CurrencyKind = db.NullCashbackCurrencyKind{CashbackCurrencyKind: db.CashbackCurrencyKind(*value), Valid: true}
+	}
+	p, err := s.Q.SetOfferPeriodCurrency(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.OfferPeriod{}, ErrNoCurrencyChoice
+	}
+	return p, err
 }
 
 // DeleteOfferPeriod removes a period with everything under it — menu rows,
@@ -1726,6 +1752,9 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			oc.PeriodID, oc.PeriodStart, oc.PeriodEnd = &id, &start, &end
 			if p.MaxCategoriesOverride != nil {
 				oc.MaxCategories = p.MaxCategoriesOverride
+			}
+			if p.CurrencyKind.Valid {
+				oc.CurrencyKind = CurrencyKind(p.CurrencyKind.CashbackCurrencyKind)
 			}
 			break
 		}

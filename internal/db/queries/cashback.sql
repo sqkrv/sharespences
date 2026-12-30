@@ -363,6 +363,18 @@ where op.id = $1
   and cl.user_id = $2
 returning op.*;
 
+-- Only a program with the choice has months of their own currency.
+-- name: SetOfferPeriodCurrency :one
+update offer_period op
+set currency_kind = sqlc.narg('currency_kind')
+from bank_client cl
+         join cashback_program cp on cp.bank_id = cl.bank_id
+where op.id = @id
+  and cl.id = op.bank_client_id
+  and cl.user_id = @user_id
+  and cp.currency_choice
+returning op.*;
+
 -- name: ListOfferIDsForPeriod :many
 select id
 from category_offer
@@ -441,6 +453,7 @@ select co.id                     as category_offer_id,
        op.period_start,
        op.period_end,
        op.max_categories_override,
+       op.currency_kind          as period_currency_kind,
        cl.label                  as holder_label,
        b.id                      as bank_id,
        b.name                    as bank_name,
@@ -510,6 +523,7 @@ select co.id                     as category_offer_id,
        op.period_start,
        op.period_end,
        op.max_categories_override,
+       op.currency_kind          as period_currency_kind,
        cl.label                  as holder_label,
        b.id                      as bank_id,
        b.name                    as bank_name,

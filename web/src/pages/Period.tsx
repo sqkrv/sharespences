@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, isNetworkError, isServerError, unwrap, uploadAttachment, type BankCategory, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
 import { useBankCategories, useBanks, useCards, useCategories, useClients, useKeptState, usePeriods, useTierMap } from "../hooks";
-import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText, Field, Hint, HolderChip, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
+import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText, Field, Hint, HolderChip, Input, Pct, SegTabs, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { PartnerChips, PartnerSheet } from "../components/Partners";
@@ -627,6 +627,51 @@ function ScreenshotsChip({ periodID, attachmentIDs }: { periodID: number; attach
 
 // Editable slot count (2026-07-04: the offered number of
 // categories is not constant — override per period, null = tier default).
+// Points or rubles, at a bank that asks for every month. The choice is made in
+// the bank's app before the categories, and it changes their percents.
+function CurrencyPicker({ periodID, value, recorded }: { periodID: number; value: "rub" | "points"; recorded: boolean }) {
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationFn: async (v: "rub" | "points") =>
+      unwrap(
+        await api.PUT("/api/v1/cashback/offer-periods/{id}/currency", {
+          params: { path: { id: periodID } },
+          body: { value: v },
+        }),
+      ),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["period", periodID] }),
+        qc.invalidateQueries({ queryKey: ["helper", periodID] }),
+        qc.invalidateQueries({ queryKey: ["lookup"] }),
+        qc.invalidateQueries({ queryKey: ["overview"] }),
+      ]),
+  });
+  return (
+    <div className="mt-3 space-y-1.5 border-t border-brd/70 pt-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] font-semibold text-tx2">Чем банк платит в этом месяце</span>
+        <div className="w-[160px] flex-none">
+          <SegTabs
+            sid="CB-03.i"
+            value={value}
+            disabled={save.isPending}
+            onChange={(v) => v !== value && save.mutate(v)}
+            options={[
+              { value: "points", label: "Баллы" },
+              { value: "rub", label: "Рубли" },
+            ]}
+          />
+        </div>
+      </div>
+      {save.isSuccess && recorded && (
+        <p className="text-[11px] leading-snug font-medium text-tx3">За баллы и за рубли банк даёт разный процент. Проверь, что в списке ниже стоит нужный.</p>
+      )}
+      <ErrMsg error={save.error} />
+    </div>
+  );
+}
+
 function SlotsEditor({
   periodID,
   used,
@@ -831,7 +876,9 @@ export default function Period() {
   // The currency and the re-pick rule are the bank's: a client without a
   // tariff has them too.
   const program = tierInfo?.program ?? [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === p.bank_id)?.program;
-  const currency = program?.currency_kind;
+  // A granted row is outside the monthly choice and pays in the program's own.
+  const currency = p.currency_kind ?? program?.currency_kind;
+  const bonusCurrency = program?.currency_kind;
   // 2j: a one-shot bank fixes the selection at the first confirm — later
   // edits are real only if the bank's app already shows them, so a toggle
   // asks first. Re-pick banks never see the sheet.
@@ -969,7 +1016,10 @@ export default function Period() {
             )}
           </div>
         )}
-        <PointsLine bank={p.bank_name} className="mt-3 border-t border-brd/70 pt-2.5" />
+        {program?.currency_choice && (
+          <CurrencyPicker periodID={id} value={currency === "rub" ? "rub" : "points"} recorded={!empty} />
+        )}
+        {currency !== "rub" && <PointsLine bank={p.bank_name} className="mt-3 border-t border-brd/70 pt-2.5" />}
         {editingBank && client && (
           <ClientEditForm
             client={{
@@ -1053,7 +1103,7 @@ export default function Period() {
                       {offer.notes && <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">{offer.notes}</p>}
                       <p className="text-[9.5px] font-medium text-tx4">
                         выдано банком сверх выбранных
-                        {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${currency === "points" ? "баллов" : "₽"}`}
+                        {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${bonusCurrency === "points" ? "баллов" : "₽"}`}
                       </p>
                       {offer.min_amount && <p className="text-[9.5px] font-medium text-tx4">покупка {leastPurchase(offer)}</p>}
                       {unmapped && (
@@ -1063,7 +1113,7 @@ export default function Period() {
                         </p>
                       )}
                     </div>
-                    <Pct percent={offer.percent} currency={currency} className="text-[14px]" />
+                    <Pct percent={offer.percent} currency={bonusCurrency} className="text-[14px]" />
                     <Chevron open={expanded} />
                   </button>
                   <button type="button" className="px-1 text-tx4" onClick={() => setEditingID(editingID === offer.id ? null : offer.id)} title="Редактировать">
