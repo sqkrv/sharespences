@@ -637,7 +637,7 @@ export default function Overview() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] font-extrabold tracking-tight">
-                      Ещё {unfilled.length} {plural(unfilled.length, "банк", "банка", "банков")}
+                      Нет категорий на&nbsp;{monthName}
                     </span>
                     <span className="block text-[11px] leading-snug font-medium text-tx3">
                       {unfilled.map((c) => [c.bank_name, c.label].filter(Boolean).join(" · ")).join(", ")}
