@@ -153,6 +153,17 @@ var pointsPrograms = []pointsTerms{
 				minimum: "1 000 баллов"},
 		},
 	},
+	{
+		bank:    "WB Банк",
+		summary: "1 балл = 1 ₽ на Wildberries",
+		expiry:  "Через 12 месяцев.",
+		rules:   "https://legal.wildberries.ru/loyalty-program/country/ru/lang/ru/",
+		uses: []pointsUse{
+			{kind: "discount", title: "Покупки на Wildberries", rate: "1",
+				condition: "оплата с WB Кошелька, хотя бы 1 ₽ за каждый товар надо доплатить деньгами",
+				note:      "Не действует на товары из-за рубежа, товары от частных лиц и покупки в кредит или рассрочку. Наибольшую скидку Wildberries ставит сам."},
+		},
+	},
 }
 
 var sberRubleRates = []pointsRate{
