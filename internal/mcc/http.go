@@ -507,7 +507,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			MerchantTitle *string `json:"merchant_title,omitempty" maxLength:"120" doc:"как в выписке или SMS, латиницей"`
 			Type          string  `json:"type" enum:"offline,online,app,other"`
 			Address       *string `json:"address,omitempty" maxLength:"250" doc:"офлайн — адрес, онлайн — сайт, приложение — название, другое — описание"`
-			PaymentSystem *string `json:"payment_system,omitempty" enum:"visa,mastercard,mir,unionpay,american_express" doc:"платёжная система карты, с которой получен код"`
+			PaymentSystem string  `json:"payment_system" enum:"visa,mastercard,mir,unionpay,american_express" doc:"платёжная система карты, с которой получен код"`
 			Comment       *string `json:"comment,omitempty" maxLength:"200" doc:"после модерации виден всем"`
 		}
 	}) (*struct{ Body MerchantDTO }, error) {
@@ -515,17 +515,13 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpErr(err)
 		}
-		var system db.NullPaymentSystem
-		if in.Body.PaymentSystem != nil {
-			system = db.NullPaymentSystem{PaymentSystem: db.PaymentSystem(*in.Body.PaymentSystem), Valid: true}
-		}
 		p, err := s.CreatePoint(ctx, auth.UserID(ctx), db.CreateUserPointOfSaleParams{
 			Name:          in.Body.Name,
 			MerchantTitle: in.Body.MerchantTitle,
 			MccCode:       &code,
 			Type:          db.NullPointOfSaleType{PointOfSaleType: db.PointOfSaleType(in.Body.Type), Valid: true},
 			Address:       in.Body.Address,
-			PaymentSystem: system,
+			PaymentSystem: db.NullPaymentSystem{PaymentSystem: db.PaymentSystem(in.Body.PaymentSystem), Valid: true},
 			Comment:       in.Body.Comment,
 		})
 		if err != nil {

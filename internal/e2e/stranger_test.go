@@ -243,7 +243,7 @@ func TestStrangerE2E(t *testing.T) {
 
 	// A shop that waits for moderation is visible to its author only.
 	var pos struct{ ID string }
-	a.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{"mcc": "5411", "name": "Лавка Анны", "type": "offline"}, &pos, http.StatusCreated)
+	a.must("POST", "/api/v1/mcc/points-of-sale", map[string]any{"mcc": "5411", "name": "Лавка Анны", "type": "offline", "payment_system": "mir"}, &pos, http.StatusCreated)
 	shops := func(c *client, path string) int {
 		var rows []map[string]any
 		c.must("GET", path, nil, &rows, http.StatusOK)
