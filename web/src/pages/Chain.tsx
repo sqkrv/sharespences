@@ -9,7 +9,7 @@ import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
 import { PointRow } from "../components/Shops";
 import { pushRecent } from "../recent";
-import { Leaderboard, OtherWays, PayHeading } from "./Pos";
+import { Leaderboard, PartialCards, PayHeading, type CodeRecords } from "./Pos";
 
 // CB-15 «Сеть» — where a chain's search row leads. Same order as CB-11: what
 // to pay with first, then the codes, then what is known about the shop. A
@@ -22,12 +22,39 @@ type ChainCode = Schemas["ChainCodeDTO"];
 
 const PAGE = 10;
 
+type Report = Schemas["ChainReportDTO"];
+
+const reportsQuery = (id: number) => ({
+  queryKey: ["chain-reports", id],
+  queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}/reports", { params: { path: { id } } })),
+});
+
+// A report of a code the chain has already is one more record of it; the rest
+// are rows of their own.
+function reportedRow(codes: ChainCode[], r: Report): ChainCode | undefined {
+  const same = codes.filter((c) => c.mcc === r.mcc && !c.payment_method);
+  return same.find((c) => c.place === r.place) ?? same.find((c) => !c.place) ?? same[0];
+}
+
+const recordsOf = (c: ChainCode, codes: ChainCode[], reports: Report[]) =>
+  c.recent_count + reports.reduce((n, r) => n + (reportedRow(codes, r) === c ? r.people : 0), 0);
+
+// What the cards say of a code is the number its row below shows. A code listed
+// once per payment system counts as the fuller of its rows.
+function codeRecords(codes: ChainCode[], reports: Report[], place?: Place): CodeRecords {
+  const out: CodeRecords = new Map();
+  for (const c of codes) {
+    if (!c.shown_first || c.payment_method || (place && c.place && c.place !== place)) continue;
+    out.set(c.mcc, Math.max(out.get(c.mcc) ?? 0, recordsOf(c, codes, reports)));
+  }
+  return out;
+}
+
 // One code, in the shape of a card on the board above: the codes to expect
 // carry the stripe, the ones merely met do not.
-function CodeRow({ c, reported }: { c: ChainCode; reported: number }) {
+function CodeRow({ c, records }: { c: ChainCode; records: number }) {
   const navigate = useNavigate();
   const condition = chainCodeCondition(c);
-  const records = c.recent_count + reported;
   const main = c.shown_first;
   return (
     <button
@@ -83,25 +110,19 @@ function PlaceSwitch({ places, place, onPick }: { places: Place[]; place: Place;
   );
 }
 
-type Report = Schemas["ChainReportDTO"];
 type MarkPlace = "offline" | "online"; // the two an answer can name
 
 function ChainCodes({ id, shop, codes }: { id: number; shop: string; codes: ChainCode[] }) {
-  // The main ones first; within a group the server's order stands.
-  const rows = [...codes.filter((c) => c.shown_first), ...codes.filter((c) => !c.shown_first)];
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [where, setWhere] = useState(false);
   // «Код верный» needs one code to speak of, so a chain with several does not
   // offer it.
-  const only = rows.length > 0 && rows.every((c) => c.mcc === rows[0].mcc && !c.payment_method) ? rows[0].mcc : undefined;
+  const only = codes.length > 0 && codes.every((c) => c.mcc === codes[0].mcc && !c.payment_method) ? codes[0].mcc : undefined;
   const [asking, setAsking] = useState<"place" | MarkPlace | null>(null); // a place: it is known, the payment system is asked
   const [changing, setChanging] = useState(false);
-  const key = ["chain-reports", id];
-  const reports = useQuery({
-    queryKey: key,
-    queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}/reports", { params: { path: { id } } })),
-  });
+  const key = reportsQuery(id).queryKey;
+  const reports = useQuery(reportsQuery(id));
   const send = useMutation({
     mutationFn: async (body: { mcc: string; paid_with: PaidWith; place: MarkPlace }) =>
       unwrap(await api.POST("/api/v1/mcc/chains/{id}/reports", { params: { path: { id } }, body })),
@@ -123,13 +144,7 @@ function ChainCodes({ id, shop, codes }: { id: number; shop: string; codes: Chai
     mutationFn: async (mark: string) => unwrap(await api.DELETE("/api/v1/mcc/marks/{id}", { params: { path: { id: mark } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
-  // A report of a code the chain has already is one more record of it; the
-  // rest are rows of their own.
-  const rowOf = (r: Report) => {
-    const same = rows.filter((c) => c.mcc === r.mcc && !c.payment_method);
-    return same.find((c) => c.place === r.place) ?? same.find((c) => !c.place) ?? same[0];
-  };
-  const cardReports = (reports.data?.reports ?? []).map((r) => ({ r, row: rowOf(r) }));
+  const cardReports = reports.data?.reports ?? [];
   const busy = send.isPending || change.isPending || undo.isPending;
   const mark = reports.data?.mark;
   const paidWith = reports.data?.paid_with;
@@ -166,10 +181,10 @@ function ChainCodes({ id, shop, codes }: { id: number; shop: string; codes: Chai
   return (
     <div className="space-y-1.5" data-sid="CB-15.e">
       <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Коды MCC</p>
-      {rows.map((c, i) => (
-        <CodeRow key={i} c={c} reported={cardReports.reduce((n, x) => n + (x.row === c ? x.r.people : 0), 0)} />
+      {codes.map((c, i) => (
+        <CodeRow key={i} c={c} records={recordsOf(c, codes, cardReports)} />
       ))}
-      {cardReports.filter((x) => !x.row).map(({ r }) => (
+      {cardReports.filter((r) => !reportedRow(codes, r)).map((r) => (
         <MarkedCodeRow
           key={`${r.mcc}-${r.place}`}
           mcc={r.mcc}
@@ -186,7 +201,7 @@ function ChainCodes({ id, shop, codes }: { id: number; shop: string; codes: Chai
         <ReportSheet
           chain
           shop={shop}
-          known={rows.map((c) => c.mcc)}
+          known={codes.map((c) => c.mcc)}
           paidWith={paidWith}
           countsFrom={reports.data?.counts_from}
           busy={busy}
@@ -327,6 +342,10 @@ export default function Chain() {
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, ...(place ? { place } : {}) } } })),
   });
+  // The main ones first; within a group the server's order stands.
+  const all = chain.data?.codes ?? [];
+  const codes = [...all.filter((c) => c.shown_first), ...all.filter((c) => !c.shown_first)];
+  const reports = useQuery({ ...reportsQuery(id), enabled: codes.length > 0 });
   const name = chain.data?.name;
   const logoURL = chain.data?.logo_url;
   const confidence = chain.data?.confidence && CHAIN_CONFIDENCE[chain.data.confidence];
@@ -347,7 +366,7 @@ export default function Chain() {
         <BackButton fallback="/search" />
         {chain.data && <ChainLogo name={chain.data.name} url={chain.data.logo_url} size={36} />}
         <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">{name ?? "…"}</h1>
-        {confidence && <span className="relative top-px flex-none rounded-md bg-warn/10 px-1.5 py-[1px] text-[10px] font-bold text-warn">{confidence.label}</span>}
+        {confidence && <span className="relative top-px flex-none rounded-md bg-inset px-1.5 py-[1px] text-[10px] font-bold text-tx3">{confidence.label}</span>}
       </div>
       {chain.isPending && <Spinner />}
       {chain.isError && <ErrMsg error={chain.error} />}
@@ -359,15 +378,15 @@ export default function Chain() {
             {board.isError && <ErrMsg error={board.error} />}
             {board.data && (
               <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
-                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
-                <OtherWays title="Только для части покупок" cards={board.data.limited} sid="CB-15.g" />
+                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} shop={chain.data?.name} records={codeRecords(codes, reports.data?.reports ?? [], place)} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
+                <PartialCards cards={board.data.limited} sid="CB-15.g" />
                 <p className="mx-0.5 text-[11.5px] leading-snug font-medium text-tx3" data-sid="CB-15.f">
                   Данные могут быть неточными: магазин может сменить код, а банк — посчитать кешбэк по-своему.
                 </p>
               </div>
             )}
           </div>
-          {(chain.data.codes ?? []).length > 0 && <ChainCodes key={id} id={id} shop={chain.data.name} codes={chain.data.codes ?? []} />}
+          {codes.length > 0 && <ChainCodes key={id} id={id} shop={chain.data.name} codes={codes} />}
           <AboutChain chain={chain.data} />
           {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} />}
         </>

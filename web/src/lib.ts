@@ -141,8 +141,12 @@ export function capNote(e: {
 // what the percent is worth. The bank's overall limit says nothing about what
 // is left of it, so it stays on the bank's own screens (capNote).
 export function categoryCap(e: Parameters<typeof capNote>[0]): string {
-  const cap = e.offer_cap_value || (e.cap_scope === "per_category" || e.cap_scope === "both" ? e.cap_per_category : undefined);
+  const cap = categoryCapValue(e);
   return cap ? `до ${groupDigits(cap)} ${e.currency_kind === "points" ? "баллов" : "₽"}` : "";
+}
+
+export function categoryCapValue(e: Parameters<typeof capNote>[0]): string | undefined {
+  return e.offer_cap_value || (e.cap_scope === "per_category" || e.cap_scope === "both" ? e.cap_per_category : undefined);
 }
 
 // The smallest purchase a row pays for: below it the percent is nothing.
@@ -421,6 +425,15 @@ export function verdictNote(e: { verdict: string; kind?: string; activation?: st
   // row has none, so the note would only muddle its reason.
   if (e.activation === "next_day" && e.verdict !== "slots_full" && e.verdict !== "locked") parts.push("активация завтра");
   return parts.join(" · ");
+}
+
+// The same verdicts on a card of «Чем платить»: one phrase instead of notes.
+export function pickPhrase(e: { verdict?: string; kind?: string; activation?: string }): string {
+  let phrase = "можно выбрать";
+  if (e.verdict === "paid") phrase += " платно";
+  else if (e.verdict === "unknown") phrase = "не знаем, можно ли выбрать";
+  else if (e.kind === "super") phrase += " сверх остальных";
+  return e.activation === "next_day" ? `${phrase}, заработает завтра` : phrase;
 }
 
 // «Карты друзей» in rankings (friends-sharing FR-S4), persisted under the

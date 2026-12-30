@@ -19,6 +19,7 @@ type ChainCode struct {
 	Place         string
 	PaymentSystem string
 	PaymentMethod string
+	Records       int32 // how many recent payments got it here
 }
 
 // Chain is what the ranking needs to know of a chain. Places is where its
@@ -208,39 +209,80 @@ func CodesAtPlace(codes []ChainCode, place string) []ChainCode {
 }
 
 // CodesForSystems answers which codes the cards of these payment systems get.
-// A code naming the system beats one that names none («5300, а по Visa 5262»);
-// a system nothing is known about could get any of them, and so could a client
-// whose cards are not recorded.
 func CodesForSystems(codes []ChainCode, systems []string) []int16 {
-	pick := func(system string) []int16 {
-		var out []int16
+	var out []int16
+	for _, of := range codesBySystem(codes, systems) {
+		out = append(out, mccsOf(of)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// codesBySystem lists the codes each payment system's card gets. A code naming
+// the system beats one that names none («5300, а по Visa 5262»); a system
+// nothing is known about could get any of them. A client whose cards are not
+// recorded is taken to hold a Мир card, which is what most cards are.
+func codesBySystem(codes []ChainCode, systems []string) [][]ChainCode {
+	pick := func(system string) (out []ChainCode) {
 		for _, c := range codes {
 			if c.PaymentSystem == system {
-				out = append(out, c.MCC)
+				out = append(out, c)
 			}
 		}
 		return out
 	}
-	var all []int16
-	for _, c := range codes {
-		all = append(all, c.MCC)
+	if len(systems) == 0 {
+		systems = []string{"mir"}
 	}
-	var out []int16
+	var out [][]ChainCode
 	for _, system := range systems {
 		got := pick(system)
 		if got == nil {
 			got = pick("")
 		}
 		if got == nil {
-			got = all
+			got = codes
 		}
-		out = append(out, got...)
+		out = append(out, got)
 	}
-	if len(systems) == 0 {
-		out = all
+	return out
+}
+
+// mccsOf lists the codes themselves, each once.
+func mccsOf(codes []ChainCode) []int16 {
+	var out []int16
+	for _, c := range codes {
+		out = append(out, c.MCC)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// codeShare is how often a payment gets one of the codes held, by the records:
+// 1 = always. With cards of several systems the best of them counts, since the
+// client picks the card. Every code counts as met once more than it was, so
+// that a few records do not rule the others out.
+func codeShare(codes []ChainCode, systems []string, held []int16) float64 {
+	best := 0.0
+	for _, of := range codesBySystem(codes, systems) {
+		var met, all float64
+		for _, mcc := range mccsOf(of) {
+			records := 1.0
+			for _, c := range of {
+				if c.MCC == mcc {
+					records += float64(c.Records)
+				}
+			}
+			all += records
+			if slices.Contains(held, mcc) {
+				met += records
+			}
+		}
+		if all > 0 {
+			best = max(best, met/all)
+		}
+	}
+	return best
 }
 
 // ChainEntry is a board row of a chain. Codes lists the codes the row holds
@@ -248,6 +290,21 @@ func CodesForSystems(codes []ChainCode, systems []string) []int16 {
 type ChainEntry struct {
 	AvailableEntry
 	Codes []int16
+	// Also lists the bank's other categories that pay the same on the same
+	// terms, each under its own codes.
+	Also []ChainCategory
+	// Share is how often the row's codes come (codeShare); 0 = not weighed, the
+	// row holds regardless.
+	Share float64
+	// AssumedMir: the codes are those of a Мир card, because the payment system
+	// of this one is not recorded and other systems get other codes.
+	AssumedMir bool
+}
+
+// ChainCategory is one more category of a ChainEntry.
+type ChainCategory struct {
+	RawTitle, Emoji string
+	Codes           []int16
 }
 
 // limitedCards are the user's own rows that pay for some purchases only: the
@@ -330,15 +387,15 @@ func (s *Service) paymentSystems(ctx context.Context, userID uuid.UUID) (map[int
 func chainBoard(codes []ChainCode, systems map[int64][]string, lookup func(code int16) (MCCBoard, error)) (ChainBoard, error) {
 	var out ChainBoard
 
-	// A friend's cards are not shared, so any of the codes may be theirs.
-	expected := func(e LookupEntry) []int16 {
+	// A friend's cards are not shared, so their system is not known either.
+	systemsOf := func(e LookupEntry) []string {
 		if e.FriendName != "" {
-			return CodesForSystems(codes, nil)
+			return nil
 		}
-		return CodesForSystems(codes, systems[e.ClientID])
+		return systems[e.ClientID]
 	}
 	add := func(list *[]ChainEntry, a AvailableEntry, code int16) {
-		if !slices.Contains(expected(a.Entry), code) {
+		if !slices.Contains(CodesForSystems(codes, systemsOf(a.Entry)), code) {
 			return
 		}
 		key := chainRowKey(a)
@@ -353,7 +410,8 @@ func chainBoard(codes []ChainCode, systems map[int64][]string, lookup func(code 
 		}
 		*list = append(*list, ChainEntry{AvailableEntry: a, Codes: []int16{code}})
 	}
-	for _, code := range CodesForSystems(codes, nil) {
+	every := mccsOf(codes)
+	for _, code := range every {
 		board, err := lookup(code)
 		if err != nil {
 			return out, err
@@ -376,23 +434,95 @@ func chainBoard(codes []ChainCode, systems map[int64][]string, lookup func(code 
 	}
 	for _, list := range []*[]ChainEntry{&out.Ranked, &out.Available, &out.Blocked, &out.FriendAvailable, &out.Base} {
 		for i, e := range *list {
-			if len(e.Codes) == len(expected(e.Entry)) {
+			of := systemsOf(e.Entry)
+			expected := CodesForSystems(codes, of)
+			(*list)[i].AssumedMir = len(of) == 0 && len(expected) < len(every)
+			if len(e.Codes) == len(expected) {
 				(*list)[i].Codes = nil
 			}
 		}
-		// Each code's rows came ranked; merging the codes needs it again. A
-		// row that holds for certain goes before an equal one that may not.
+		*list = joinCategories(*list)
+		for i, e := range *list {
+			if len(e.Codes) == 0 {
+				continue
+			}
+			held := slices.Clone(e.Codes)
+			for _, a := range e.Also {
+				held = append(held, a.Codes...)
+			}
+			(*list)[i].Share = codeShare(codes, systemsOf(e.Entry), held)
+		}
+		// Each code's rows came ranked; merging the codes needs it again.
 		slices.SortStableFunc(*list, func(a, b ChainEntry) int {
 			return cmp.Or(
+				chainRowOrder(a, b),
 				cmp.Compare(verdictOrder(a.Verdict), verdictOrder(b.Verdict)),
-				cmpPercentDesc(a.Entry.Percent, b.Entry.Percent),
-				cmp.Compare(min(len(a.Codes), 1), min(len(b.Codes), 1)),
 				cmp.Compare(currencyOrder(a.Entry.CurrencyKind), currencyOrder(b.Entry.CurrencyKind)),
 				cmp.Compare(cardOwnerOrder(a.Entry), cardOwnerOrder(b.Entry)),
 			)
 		})
 	}
 	return out, nil
+}
+
+// joinCategories makes one row of a bank's categories that pay the same on the
+// same terms under different codes: whichever code comes, the answer is the
+// same card and the same percent.
+func joinCategories(rows []ChainEntry) []ChainEntry {
+	terms := func(r ChainEntry) string {
+		e := r.Entry
+		return fmt.Sprint(e.ClientID, "|", e.BankName, "|", e.HolderLabel, "|", e.FriendUsername, "|", e.Kind, "|", e.CurrencyKind, "|", e.Percent, "|", e.StackedSuper, "|",
+			e.OfferCapValue, "|", e.MinAmount, "|", e.Condition, "|", e.Step, "|", r.Verdict, "|", r.Activation)
+	}
+	var out []ChainEntry
+	for _, r := range rows {
+		i := slices.IndexFunc(out, func(o ChainEntry) bool {
+			return len(r.Codes) > 0 && len(o.Codes) > 0 && r.Entry.Percent != nil && terms(o) == terms(r)
+		})
+		if i < 0 {
+			out = append(out, r)
+			continue
+		}
+		out[i].Also = append(out[i].Also, ChainCategory{RawTitle: r.Entry.RawTitle, Emoji: r.Entry.Emoji, Codes: r.Codes})
+	}
+	return out
+}
+
+// chainRowOrder is the order of «чем платить»: a pick that pays only from
+// tomorrow goes last, the rest by the percent times how often its codes come.
+// On a tie the row that holds for certain goes first, then the one that
+// already pays.
+func chainRowOrder(a, b ChainEntry) int {
+	return cmp.Or(
+		compareBool(a.Activation == ActivationNextDay, b.Activation == ActivationNextDay),
+		cmp.Compare(b.weighedPercent(), a.weighedPercent()),
+		compareBool(a.Share != 0 && a.Share < 1, b.Share != 0 && b.Share < 1),
+		compareBool(a.Verdict != "" || a.Entry.NeedsActivation, b.Verdict != "" || b.Entry.NeedsActivation),
+	)
+}
+
+// weighedPercent is what the row returns on average; unknown percents go last.
+func (e ChainEntry) weighedPercent() float64 {
+	if e.Entry.Percent == nil {
+		return -1
+	}
+	percent := e.Entry.Percent.InexactFloat64()
+	if e.Share != 0 {
+		percent *= e.Share
+	}
+	return percent
+}
+
+// compareBool puts false first.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // chainRowKey tells whether two codes gave the same row. The percent is part
@@ -421,9 +551,9 @@ type ShopCard struct {
 	ChainEntry
 }
 
-// BestCard is the top line of the board: the highest percent among the picked
-// rows, the партнёрки and the rows that can still be picked, in that order on
-// a tie. The base rate answers only when nothing else does.
+// BestCard is the top line of the board: the first by chainRowOrder among the
+// picked rows, the партнёрки and the rows that can still be picked, in that
+// order on a tie. The base rate answers only when nothing else does.
 func BestCard(b ChainBoard, partners []LookupEntry, friends bool) (ShopCard, bool) {
 	var best ShopCard
 	found := false
@@ -431,7 +561,7 @@ func BestCard(b ChainBoard, partners []LookupEntry, friends bool) (ShopCard, boo
 		if e.Entry.FriendName != "" && !friends {
 			return
 		}
-		if !found || cmpPercentDesc(e.Entry.Percent, best.Entry.Percent) < 0 {
+		if !found || chainRowOrder(e, best.ChainEntry) < 0 {
 			best, found = ShopCard{State: state, ChainEntry: e}, true
 		}
 	}

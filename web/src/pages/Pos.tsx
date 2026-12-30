@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useBanks, useCards, useCategories, useKeptState } from "../hooks";
+import { useCards, useCategories, useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
 import { PartnerSheet } from "../components/Partners";
 import { PointCodes } from "../components/CodeMarks";
@@ -14,6 +14,7 @@ import {
   POS_TYPE_RU,
   categoryCap,
   categoryRows,
+  categoryCapValue,
   leastPurchase,
   dayWords,
   groupDigits,
@@ -22,15 +23,17 @@ import {
   leadOf,
   monthIn,
   monthKey,
+  pickPhrase,
   plural,
   todayISO,
   verdictNote,
+  normalizeTitle,
 } from "../lib";
 import { baseJoins, byPayout, payoutOf, type Payout } from "../payout";
 import { pushRecent } from "../recent";
 
-// CB-11 «Точка продаж» (redesign 12a): one ranked leaderboard «Чем платить —
-// по убыванию», no hero, then «О точке» — the answer comes before the MCC it
+// CB-11 «Точка продаж» (redesign 12a): one ranked list «Чем платить» with a
+// larger first card, then «О точке» — the answer comes before the MCC it
 // was found by. Every row got here through EXACT per-bank matching
 // (10b variant 3): the bank's own category holds the point's MCC. Banks
 // without ingested MCC memberships fall to the «Кешбэк на всё» fold —
@@ -40,14 +43,15 @@ import { pushRecent } from "../recent";
 // (2026-08-27): ordering is not conversion, so invariant 5 stands — the
 // percent's colour carries the currency. With the purchase amount typed in,
 // it ranks by what that purchase returns, rubles before points (payout.ts).
+// A shop with several codes weighs a row by how often its codes come.
 //
 // The category context (?cat=, from the feed's base row and search) keeps
 // the canonical lookup and the 2b verdict-row layout.
 
-// `codes` comes only from a chain's board (CB-15): the row holds for these
-// codes, and the card could get another one.
-type BoardEntry = LookupEntry & { codes?: string[] | null };
-type BoardAvailable = Schemas["AvailableEntryDTO"] & { codes?: string[] | null };
+// The codes a row holds for come only where the shop has several (CB-15).
+type RowCodes = Partial<Pick<Schemas["ChainEntryDTO"], "codes" | "also" | "code_share" | "assumed_mir">>;
+type BoardEntry = LookupEntry & RowCodes;
+type BoardAvailable = Schemas["AvailableEntryDTO"] & RowCodes;
 type ShopCard = Schemas["ShopCardDTO"];
 type MccBoard = {
   ranked?: BoardEntry[] | null;
@@ -57,13 +61,23 @@ type MccBoard = {
   base?: BoardEntry[] | null;
 };
 
-function CodesChip({ codes }: { codes?: string[] | null }) {
-  if (!codes?.length) return null;
-  return (
-    <span className="rounded-md border border-warn/30 bg-warn/10 px-1.5 py-[1px] font-bold text-warn">
-      если код {codes.join(" или ")}
+// How many records of a shop came with each code.
+export type CodeRecords = Map<string, number>;
+
+// The codes a card's percent holds for, when the card could get another one.
+// The records stand beside the code because the order of the cards weighs them.
+function CodeTags({ codes, records }: { codes: string[]; records?: CodeRecords }) {
+  const met = (c: string) => records?.get(c) ?? 0;
+  return [...codes].sort((a, b) => met(b) - met(a)).map((c) => (
+    <span key={c} className="inline-flex flex-none overflow-hidden rounded-md border border-accl/35 text-[10.5px] leading-[15px] font-bold whitespace-nowrap">
+      <span className="bg-accl/15 px-[5px] font-mono text-accl">{c}</span>
+      {met(c) > 0 && (
+        <span className="px-1.5 text-tx2">
+          {met(c)} {plural(met(c), "запись", "записи", "записей")}
+        </span>
+      )}
     </span>
-  );
+  ));
 }
 
 // «7+7 барабан» — the stacked pair in a row's sub-line.
@@ -272,11 +286,6 @@ export function AboutPoint({
   );
 }
 
-// One board row's percent as a number, unknown last.
-function pctOf(p?: string | null): number {
-  return p != null ? parseFloat(p) : -1;
-}
-
 // «Есть у банка, но не выбрано»: rows the bank does hold for this answer, in a
 // period that can no longer take them — slots full, or a one-shot menu
 // already confirmed. Dead ends, so they stay out of the percent leaderboard
@@ -305,7 +314,6 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-tx4" />
                 <span className="font-semibold text-tx3">{verdictNote(e)}</span>
-                <CodesChip codes={e.codes} />
                 <span className="text-tx4">
                   {e.emoji && `${e.emoji} `}{e.raw_title}
                 </span>
@@ -332,7 +340,6 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                 <span className="h-1.5 w-1.5 flex-none rounded-full bg-accl" />
                 <span className="font-semibold text-accl">можно попросить выбрать</span>
-                <CodesChip codes={e.codes} />
                 <span className="text-tx4">
                   {e.emoji && `${e.emoji} `}{e.raw_title}
                 </span>
@@ -347,12 +354,28 @@ function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friend
 }
 
 // `pay` is set only while the purchase amount is known.
-type BoardRow = { key: string; percent?: string | null; pay?: Payout } & (
-  | { kind: "entry" | "base"; e: BoardEntry }
-  | { kind: "avail"; a: BoardAvailable }
-);
+type RowState = "pays" | "pick" | "base" | "blocked" | "ask";
+type BoardRow = { key: string; e: BoardEntry; state: RowState; pay?: Payout };
 
-const entryOfRow = (row: BoardRow): LookupEntry => (row.kind === "avail" ? row.a : row.e);
+// A row that pays nothing until something is done: the category picked, the
+// offer activated.
+const isOff = ({ e, state }: BoardRow) => (state !== "pays" && state !== "base") || e.needs_activation === true;
+const paysTomorrow = (e: LookupEntry & { activation?: string }) => e.activation === "next_day";
+
+// The order of «Чем платить», as the server ranks the search (chainRowOrder):
+// what pays only from tomorrow goes last, the rest by the percent, or by what
+// the purchase returns, times how often the row's codes come. On a tie the row
+// that holds for certain goes first, then the one that already pays.
+function byRank(x: BoardRow, y: BoardRow): number {
+  const share = (r: BoardRow) => r.e.code_share ?? 1;
+  const percent = (r: BoardRow) => (r.e.percent != null ? Number(r.e.percent) * share(r) : -1);
+  return (
+    Number(paysTomorrow(x.e)) - Number(paysTomorrow(y.e)) ||
+    (x.pay && y.pay ? byPayout({ e: x.e, pay: x.pay, share: share(x) }, { e: y.e, pay: y.pay, share: share(y) }) : percent(y) - percent(x)) ||
+    Number(share(x) < 1) - Number(share(y) < 1) ||
+    Number(isOff(x)) - Number(isOff(y))
+  );
+}
 
 // An amount in the entry's own unit; kopecks only where they are most of it.
 function money(value: number, currency: string): string {
@@ -380,20 +403,173 @@ function Rate({ e, pay, unpicked, className }: { e: LookupEntry; pay?: Payout; u
   );
 }
 
-// The limit of a row: its category's one, or, for a known amount, whatever
-// decided the result.
-function LimitChip({ e, pay }: { e: LookupEntry; pay?: Payout }) {
-  if (!pay) {
-    return (
-      <>
-        {leastPurchase(e) && <Chip>{leastPurchase(e)}</Chip>}
-        {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
-      </>
-    );
-  }
-  if (pay.below != null) return <Chip>только от {money(pay.below, "rub")}</Chip>;
-  if (pay.cappedBy != null) return <Chip>лимит {money(pay.cappedBy, e.currency_kind)}</Chip>;
-  return pay.capUnknown && pay.value ? <Chip>лимит не указан</Chip> : null;
+// «от 1 000 ₽», «до 3 000 баллов»: the smallest purchase in grey, the limit in
+// the colour of what it is paid in.
+function Bound({ word, sum, currency }: { word: "от" | "до"; sum: string; currency?: string }) {
+  const [line, tint] =
+    currency === "rub"
+      ? ["border-mint/40", "bg-mint/20 text-mint"]
+      : currency === "points"
+        ? ["border-pts/40", "bg-pts/20 text-pts"]
+        : ["border-tx3/40", "bg-tx3/20 text-tx3"];
+  return (
+    <span className={`inline-flex flex-none overflow-hidden rounded-md border text-[10.5px] leading-[15px] font-bold whitespace-nowrap ${line}`}>
+      <span className={`px-[5px] ${tint}`}>{word}</span>
+      <span className="px-1.5 text-tx2">{sum}</span>
+    </span>
+  );
+}
+
+const GOLD_CHIP = "flex-none rounded-md bg-gold/15 px-1.5 text-[10.5px] leading-[17px] font-bold text-gold";
+
+// What the percent hangs on, along the bottom of a card, the codes first. Typing
+// an amount takes nothing away; a bank-wide limit is named only when it cuts the
+// result. A card that can no longer be picked keeps its codes only.
+function Conditions({ row: { e, state, pay }, codes, records }: { row: BoardRow; codes: string[]; records?: CodeRecords }) {
+  const least = e.min_amount;
+  const cap = pay?.cappedBy ?? categoryCapValue(e);
+  const terms = state !== "blocked" && [
+    stackShort(e) && <span key="drum" className={GOLD_CHIP}>{stackShort(e)}</span>,
+    e.needs_activation && <span key="on" className={GOLD_CHIP}>требует активации</span>,
+    e.condition && <Chip key="what">{e.condition}</Chip>,
+    least != null && <Bound key="least" word="от" sum={money(Number(least), "rub")} />,
+    cap != null && <Bound key="cap" word="до" sum={money(Number(cap), e.currency_kind)} currency={e.currency_kind} />,
+    pay?.capUnknown && pay.value ? <Chip key="unknown">лимит не указан</Chip> : null,
+  ].filter(Boolean);
+  if (codes.length === 0 && !(terms && terms.length > 0)) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-[5px] border-t border-brd2 pt-2">
+      <CodeTags codes={codes} records={records} />
+      {terms}
+    </div>
+  );
+}
+
+// The outline of a card that does not pay yet. Safari leaves an uneven gap
+// where a rounded `border-dashed` closes; here the dashes divide the outline
+// evenly. It lies on the card's own 1px border.
+function DashedOutline({ lead }: { lead?: boolean }) {
+  return (
+    <svg aria-hidden="true" className="pointer-events-none absolute -top-[.5px] -left-[.5px] h-[calc(100%+1px)] w-[calc(100%+1px)] overflow-visible">
+      <rect
+        width="100%"
+        height="100%"
+        rx={lead ? 19.5 : 15.5}
+        pathLength="200"
+        strokeDasharray="1 1"
+        fill="none"
+        className={lead ? "stroke-accl/45" : "stroke-dash"}
+        strokeWidth={lead ? 1.5 : 1}
+      />
+    </svg>
+  );
+}
+
+// One card of «Чем платить». Dashed, with a grey percent, it does not pay yet.
+// `quiet` leaves «можно выбрать» and «Кешбэк на всё» out, `sameCodes` the
+// codes: the list says it once above. `shop` is the name in the screen's title,
+// which a партнёрка for that shop does not repeat.
+function PayCard({
+  row,
+  shop,
+  lead,
+  quiet,
+  sameCodes,
+  records,
+  onOpen,
+}: {
+  row: BoardRow;
+  shop?: string;
+  lead?: boolean;
+  quiet?: boolean;
+  sameCodes?: boolean;
+  records?: CodeRecords;
+  onOpen?: () => void;
+}) {
+  const { e, state, pay } = row;
+  const codes = sameCodes ? [] : [...new Set([e, ...(e.also ?? [])].flatMap((c) => c.codes ?? []))];
+  const off = isOff(row);
+  const category = (c: { emoji?: string; raw_title: string }) => (
+    <span key={c.raw_title} className="text-tx3">
+      {c.emoji && `${c.emoji} `}
+      {c.raw_title}
+    </span>
+  );
+  // Grey is for what does not pay yet, so a percent in a currency nobody named
+  // takes the ink of the text.
+  const unnamed = !off && e.currency_kind !== "rub" && e.currency_kind !== "points" ? "!text-tx2" : "";
+  const phrase = pickPhrase(e as BoardAvailable);
+  const dashed = off && state !== "blocked";
+  const border = dashed
+    ? "border border-transparent"
+    : `border ${lead || e.friend_name ? "border-acc/40" : "border-brd2"}`;
+  const size = lead ? (pay?.value != null ? "text-[22px] leading-[27px]" : "text-[30px] leading-[36px]") : "text-[15.5px] leading-5";
+  return (
+    <div className={`relative isolate bg-srf text-left ${border} ${lead ? "rounded-[20px] p-3.5" : "rounded-2xl px-3 py-2"}`}>
+      {dashed && <DashedOutline lead={lead} />}
+      {onOpen && <RowTap entry={e} onClick={onOpen} />}
+      <div className={`flex items-center ${lead ? "min-h-11 gap-3" : "min-h-[38px] gap-2.5"}`}>
+        <BankBadge name={e.bank_name} size={lead ? 40 : 26} />
+        <div className="min-w-0 flex-1">
+          <p className={`flex flex-wrap items-center gap-x-1.5 ${lead ? "text-[16.5px] leading-[22px] font-extrabold" : "text-[13.5px] leading-[19px] font-bold"}`}>
+            {e.bank_name}
+            {e.friend_name && <Chip tone="friend">{e.friend_name}</Chip>}
+            <HolderChip label={e.holder_label} />
+          </p>
+          <p className={`mt-px flex flex-wrap items-center gap-x-[7px] gap-y-0.5 font-medium ${lead ? "text-[12px] leading-[18px]" : "text-[11px] leading-[17px]"}`}>
+            {e.kind === "partner" ? (
+              <>
+                <span className="inline-flex items-center gap-[5px] font-bold text-gold">
+                  <span aria-hidden="true" className={`flex flex-none items-center justify-center rounded-[5px] bg-gold/15 leading-none font-extrabold ${lead ? "size-4 text-[10px]" : "size-[15px] text-[9.5px]"}`}>
+                    ★
+                  </span>
+                  Партнёрка
+                </span>
+                {normalizeTitle(e.raw_title) !== normalizeTitle(shop ?? "") && <span className="text-tx3">«{e.raw_title}»</span>}
+              </>
+            ) : (
+              !(state === "base" && quiet) && category(state === "base" ? { raw_title: "Кешбэк на всё" } : e)
+            )}
+            {e.also?.map(category)}
+            {(e.kind === "super" || e.kind === "special") && state === "pays" && <span className="text-tx3">выдано банком</span>}
+            {state === "pick" && !(quiet && phrase === "можно выбрать") && <span className="font-bold text-accl">{phrase}</span>}
+            {state === "blocked" && <span className="font-bold text-tx3">{verdictNote(e as BoardAvailable)}</span>}
+          </p>
+          <PurchaseNote e={e} pay={pay} />
+        </div>
+        {e.percent == null ? (
+          <span className="flex-none text-right text-[11px] leading-[15px] font-semibold text-tx3">
+            процент
+            <br />
+            не указан
+          </span>
+        ) : (
+          <Rate e={e} pay={pay} unpicked={off} className={`tracking-[-.03em] ${size} ${unnamed}`} />
+        )}
+        {onOpen && CHEVRON}
+      </div>
+      <Conditions row={row} codes={codes} records={records} />
+    </div>
+  );
+}
+
+const GROUP_TITLE = "mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase";
+const LIST_NOTE = "mx-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 pb-0.5 text-[12.5px] leading-[17px] font-semibold text-tx2";
+
+// The user's rows that pay for a part of the shop's purchases only: below the
+// answer and out of its order.
+export function PartialCards({ cards, sid }: { cards?: ShopCard[] | null; sid: string }) {
+  const { openClient, sheet } = useOpenEntry();
+  if (!cards?.length) return null;
+  return (
+    <div className="space-y-1.5" data-sid={sid}>
+      {sheet}
+      <p className={GROUP_TITLE}>Только для части покупок</p>
+      {cards.map(({ state, entry: e }, i) => (
+        <PayCard key={i} row={{ key: `${i}`, e, state: state === "selected" ? "pays" : "pick" }} onOpen={() => openClient(e.bank_client_id)} />
+      ))}
+    </div>
+  );
 }
 
 // Why a purchase returns less than its percent: it is under the bank's step, or
@@ -433,19 +609,18 @@ function useAmount() {
 }
 
 // The list's heading and, on its right, the switches that change this list.
-export function PayHeading({ ranked, children }: { ranked?: boolean; children?: React.ReactNode }) {
+export function PayHeading({ children }: { children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить{ranked && " — по убыванию"}</p>
+      <p className="mx-0.5 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Чем платить</p>
       <div className="ml-auto flex items-center gap-2">{children}</div>
     </div>
   );
 }
 
-// Rows that are no answer to «чем платить» as such: they pay for a part of the
-// purchases, or through a service of the bank, and the row says which. Below
-// the answer and out of its order.
-export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | null; sid: string }) {
+// Rows that are no answer to «чем платить» as such: they pay through a service
+// of the bank, and the row says which. Below the answer and out of its order.
+function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | null; sid: string }) {
   const { openClient, sheet } = useOpenEntry();
   if (!cards?.length) return null;
   return (
@@ -469,7 +644,8 @@ export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCa
                   <span className={picked ? "font-bold text-mint" : "font-semibold text-tx3"}>{picked ? "выбрана" : "можно выбрать"}</span>
                   <HolderChip label={e.holder_label} />
                   {e.condition && <Chip>{e.condition}</Chip>}
-                  <LimitChip e={e} />
+                  {leastPurchase(e) && <Chip>{leastPurchase(e)}</Chip>}
+                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
                 </span>
               </span>
               <PctRate entry={e} unpicked={!picked} className="text-[15px]" />
@@ -482,31 +658,34 @@ export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCa
   );
 }
 
-// The «Чем платить — по убыванию» leaderboard (12a): selected rows, the
-// name-matched партнёрки and the still-pickable «свободный слот» rows in one
-// list, nominal percent descending. The winner is the top row — bank-color
-// stripe and a bigger rate, no hero plaque.
+// The «Чем платить» list: the picked rows, the name-matched партнёрки and the
+// rows that can still be picked, in one order (byRank). The first card is the
+// answer and is drawn larger. When none of them has the code, the base rates
+// answer instead, under a heading of their own.
 // `control` is what else narrows the list (CB-15's places); it sits in the
-// heading, next to the friends' switch.
+// heading, next to the friends' switch. `records` counts the shop's codes, for
+// the chips that name them.
 export function Leaderboard({
   board,
   matches,
+  shop,
+  records,
   sid,
   control,
   onFriends,
 }: {
   board: MccBoard;
   matches: LookupEntry[];
+  shop?: string;
+  records?: CodeRecords;
   sid?: string;
   control?: React.ReactNode;
   onFriends?: (on: boolean) => void;
 }) {
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
-  const banks = useBanks();
   const { openClient, openEntry, sheet } = useOpenEntry();
   const { text, setText, amount } = useAmount();
-  const colorOf = (bank: string) => (banks.data ?? []).find((b) => b.name === bank)?.color_hex ?? undefined;
 
   const ranked = (board.ranked ?? []).filter((e) => withFriends || !e.friend_name);
   // The toggle has to know about every friend surface, not just the ranked
@@ -514,25 +693,35 @@ export function Leaderboard({
   // where their name would otherwise be unhideable.
   const hasFriends = (board.ranked ?? []).some((e) => e.friend_name) || (board.friend_available ?? []).length > 0;
   let rows: BoardRow[] = [
-    ...ranked.map((e, i): BoardRow => ({ key: `e${i}`, kind: "entry", percent: e.percent, e })),
-    ...matches.map((m, i): BoardRow => ({ key: `p${i}`, kind: "entry", percent: m.percent, e: m })),
-    ...(board.available ?? []).map((a): BoardRow => ({ key: `a${a.offer_id}`, kind: "avail", percent: a.percent, a })),
-  ].sort((x, y) => pctOf(y.percent) - pctOf(x.percent));
+    ...ranked.map((e, i): BoardRow => ({ key: `e${i}`, state: "pays", e })),
+    ...matches.map((e, i): BoardRow => ({ key: `p${i}`, state: "pays", e })),
+    ...(board.available ?? []).map((e): BoardRow => ({ key: `a${e.offer_id}`, state: "pick", e })),
+  ];
   let base = board.base ?? [];
-  const payOf = (e: LookupEntry) => (amount > 0 ? payoutOf(e, amount) : undefined);
-  if (amount > 0) {
-    const listed = rows.map(entryOfRow);
-    const joins = (e: LookupEntry) => baseJoins(e, listed, amount);
-    rows = [
-      ...rows,
-      ...base.filter(joins).map((e, i): BoardRow => ({ key: `b${i}`, kind: "base", percent: e.percent, e })),
-    ]
-      .map((row) => ({ ...row, pay: payoutOf(entryOfRow(row), amount) }))
-      .sort((x, y) => byPayout({ e: entryOfRow(x), pay: x.pay }, { e: entryOfRow(y), pay: y.pay }));
-    base = base.filter((e) => !joins(e));
-  }
+  const baseRow = (e: BoardEntry, i: number): BoardRow => ({ key: `b${i}`, state: "base", e });
   const blocked = board.blocked ?? [];
   const friendAvailable = withFriends ? (board.friend_available ?? []) : [];
+  // No category anywhere, not even one out of reach or a friend's.
+  const onlyBase = rows.length === 0 && blocked.length === 0 && friendAvailable.length === 0;
+  const baseAnswers = rows.length === 0 && base.length > 0;
+  if (baseAnswers) {
+    rows = base.map(baseRow);
+    base = [];
+  }
+  const payOf = (e: LookupEntry) => (amount > 0 ? payoutOf(e, amount) : undefined);
+  if (amount > 0) {
+    const listed = rows.map((row) => row.e);
+    const joins = (e: LookupEntry) => baseJoins(e, listed, amount);
+    rows = [...rows, ...base.filter(joins).map(baseRow)].map((row) => ({ ...row, pay: payoutOf(row.e, amount) }));
+    base = base.filter((e) => !joins(e));
+  }
+  rows.sort(byRank);
+
+  // Said once over the list when it is true of every card in it.
+  const codesOf = (e: BoardEntry) => (e.also?.length ? "" : (e.codes ?? []).join(" "));
+  const sameCodes = rows.length > 1 && codesOf(rows[0].e) !== "" && rows.every((row) => codesOf(row.e) === codesOf(rows[0].e));
+  const nonePicked = rows.length > 1 && rows.every((row) => row.state === "pick");
+  const assumedMir = !onlyBase && [...rows.map((row) => row.e), ...base, ...blocked, ...friendAvailable].some((e) => e.assumed_mir);
 
   const friends = hasFriends && (
     <button
@@ -554,7 +743,7 @@ export function Leaderboard({
       </span>
     </button>
   );
-  const heading = <PayHeading ranked={rows.length > 0 && !control}>{friends}{control}</PayHeading>;
+  const heading = <PayHeading>{friends}{control}</PayHeading>;
 
   // friendAvailable belongs in this guard: it is served independently of the
   // viewer's own rows, so «your banks say nothing, a friend could pick it» is
@@ -602,85 +791,59 @@ export function Leaderboard({
             )}
           </div>
         )}
-        {rows.map((row, i) => {
-          const lead = i === 0;
-          const pctCls = lead ? "text-[19px]" : "text-[15px]";
-          const stripe = lead
-            ? { borderLeft: `3px solid ${colorOf(entryOfRow(row).bank_name) || "var(--t-acc)"}` }
-            : undefined;
-          if (row.kind === "avail") {
-            const a = row.a;
-            return (
-              <div
-                key={row.key}
-                style={stripe}
-                className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
-              >
-                <RowTap entry={a} onClick={() => openClient(a.bank_client_id)} />
-                <BankBadge name={a.bank_name} size={26} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-bold">
-                    {a.bank_name} {a.holder_label && <Chip>{a.holder_label}</Chip>}
-                  </p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
-                    <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">можно выбрать</span>
-                    {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
-                    <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
-                    {a.condition && <Chip>{a.condition}</Chip>}
-                    {row.pay ? <LimitChip e={a} pay={row.pay} /> : leastPurchase(a) && <Chip>{leastPurchase(a)}</Chip>}
-                    <CodesChip codes={a.codes} />
-                  </p>
-                  <PurchaseNote e={a} pay={row.pay} />
-                </div>
-                <Rate e={a} pay={row.pay} unpicked className={pctCls} />
-                {CHEVRON}
-              </div>
-            );
-          }
-          const e = row.e;
-          const st = row.kind === "base" ? { dot: "bg-tx4", word: "на всё", tone: "text-tx3" } : stateOf(e);
-          const mechanic = stackShort(e) || (e.kind === "super" ? "барабан" : e.kind === "special" ? "спец" : "");
-          return (
-            <div
-              key={row.key}
-              style={stripe}
-              className={`relative isolate flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : e.kind === "partner" ? "border-gold/30 bg-gold/5" : "border-brd2 bg-srf"}`}
-            >
-              <RowTap entry={e} onClick={() => openEntry(e)} />
-              <BankBadge name={e.bank_name} size={26} />
-              <div className="min-w-0 flex-1">
-                <p className="text-[13.5px] font-bold">
-                  {e.bank_name} {e.friend_name && <Chip tone="friend">{e.friend_name}</Chip>} {e.holder_label && <Chip>{e.holder_label}</Chip>}
-                </p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
-                  <span className={`h-1.5 w-1.5 flex-none rounded-full ${st.dot}`} />
-                  <span className={`font-bold ${st.tone}`}>{st.word}</span>
-                  <span className="text-tx4">
-                    {e.emoji && `${e.emoji} `}{e.raw_title}
-                  </span>
-                  {mechanic && <Chip tone="gold">{mechanic}</Chip>}
-                  {e.needs_activation && <Chip tone="gold">требует активации</Chip>}
-                  {e.condition && <Chip>{e.condition}</Chip>}
-                  <LimitChip e={e} pay={row.pay} />
-                  <CodesChip codes={e.codes} />
-                </p>
-                <PurchaseNote e={e} pay={row.pay} />
-              </div>
-              <Rate e={e} pay={row.pay} className={pctCls} />
-              {CHEVRON}
-            </div>
-          );
-        })}
+        {baseAnswers && blocked.length > 0 && <p className={LIST_NOTE}>Нужная категория не выбрана.</p>}
+        {sameCodes && (
+          <p className={LIST_NOTE}>
+            Кешбэк только с {rows[0].e.codes!.length > 1 ? "кодами" : "кодом"} <CodeTags codes={rows[0].e.codes!} records={records} />
+          </p>
+        )}
+        {nonePicked && <p className={LIST_NOTE}>Категории ещё не выбраны, это можно сделать в приложении банка.</p>}
+        {baseAnswers && <p className={GROUP_TITLE}>Кешбэк на всё</p>}
+        {rows.map((row, i) => (
+          <PayCard
+            key={row.key}
+            row={row}
+            shop={shop}
+            lead={i === 0}
+            quiet={nonePicked || baseAnswers}
+            sameCodes={sameCodes}
+            records={records}
+            onOpen={() => (row.state === "pick" ? openClient(row.e.bank_client_id) : openEntry(row.e))}
+          />
+        ))}
       </div>
 
-      <BlockedRows rows={blocked} friendRows={friendAvailable} />
+      {/* The bank has the category, but this period can no longer take it: no
+          answer for today, and the reason why it is not one. */}
+      {blocked.length > 0 && (
+        <div className="space-y-1.5" data-sid="CB-11.h">
+          <p className={GROUP_TITLE}>Сейчас уже не выбрать</p>
+          {blocked.map((e) => (
+            <PayCard key={e.offer_id} row={{ key: `${e.offer_id}`, state: "blocked", e }} records={records} onOpen={() => openClient(e.bank_client_id)} />
+          ))}
+        </div>
+      )}
+
+      {/* No tap: the pick is the friend's to make. */}
+      {friendAvailable.length > 0 && (
+        <div className="space-y-1.5" data-sid="CB-11.p">
+          <p className={GROUP_TITLE}>Можно попросить друга выбрать</p>
+          {friendAvailable.map((e, i) => (
+            <PayCard key={i} row={{ key: `${i}`, state: "ask", e }} records={records} />
+          ))}
+        </div>
+      )}
 
       {/* Everything without an exact answer — incl. every bank whose MCC
           memberships are not ingested yet — answers with its base row. */}
       {base.length > 0 && (
-        <div className="rounded-xl border border-brd bg-srf/60 px-3 py-2.5" data-sid="CB-11.f">
-          <button type="button" onClick={() => setShowBase(!showBase)} className="flex w-full items-center gap-2 text-left">
+        <div className="space-y-1.5" data-sid="CB-11.f">
+          <button
+            type="button"
+            aria-expanded={showBase}
+            onClick={() => setShowBase(!showBase)}
+            className="flex w-full items-center gap-2 rounded-xl border border-brd bg-srf/60 px-3 py-2.5 text-left"
+          >
             {/* One line used to carry three meanings of «·»: a count, a
                 банк·держатель pair, and a comma-separated neighbour list.
                 Count becomes a pill, each bank its own chip, and «·» is left
@@ -696,26 +859,12 @@ export function Leaderboard({
             </span>
             <span className="text-[9px] text-tx4">{showBase ? "▲" : "▼"}</span>
           </button>
-          {showBase && (
-            <div className="mt-2 space-y-2 border-t border-brd/60 pt-2">
-              {base.map((e, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <BankBadge name={e.bank_name} size={18} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-tx2">
-                      {e.bank_name} {e.holder_label && <Chip>{e.holder_label}</Chip>}{" "}
-                      <span className="font-medium text-tx4">{e.raw_title}</span>
-                    </p>
-                    <PurchaseNote e={e} pay={payOf(e)} />
-                  </div>
-                  <span className="flex-none text-[10px]"><CodesChip codes={e.codes} /></span>
-                  <Rate e={e} pay={payOf(e)} className="text-[13px]" />
-                </div>
-              ))}
-            </div>
-          )}
+          {showBase &&
+            base.map(baseRow).map((row) => <PayCard key={row.key} row={{ ...row, pay: payOf(row.e) }} quiet records={records} onOpen={() => openEntry(row.e)} />)}
         </div>
       )}
+
+      {assumedMir && <p className="mx-0.5 text-[11.5px] leading-snug font-medium text-tx3">Где система карты не указана, считаем, что это Мир.</p>}
     </>
   );
 }
@@ -825,7 +974,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
         </Card>
       )}
       {board.data && !(by?.unknown && matches.length === 0) && (
-        <Leaderboard board={by?.unknown ? {} : board.data} matches={matches} sid="CB-11.c" />
+        <Leaderboard board={by?.unknown ? {} : board.data} matches={matches} shop={named} sid="CB-11.c" />
       )}
       {by && !by.unknown && (
         <p className="mx-0.5 text-[12px] leading-snug font-medium text-tx3" data-sid="CB-11.j">
@@ -846,7 +995,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
         </p>
       )}
 
-      <OtherWays title="Только для части покупок" cards={board.data?.limited} sid="CB-11.k" />
+      <PartialCards cards={board.data?.limited} sid="CB-11.k" />
 
       {point.data && codes.data && (
         <PointCodes

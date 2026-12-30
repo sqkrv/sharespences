@@ -503,12 +503,37 @@ type AvailableEntryDTO struct {
 // which may charge under several codes.
 type ChainEntryDTO struct {
 	LookupEntryDTO
-	Codes []string `json:"codes,omitempty" doc:"the row holds only for these codes and the card could get another one; absent — it holds whichever code comes"`
+	ChainCodesDTO
 }
 
 type ChainAvailableDTO struct {
 	AvailableEntryDTO
-	Codes []string `json:"codes,omitempty" doc:"the row holds only for these codes and the card could get another one; absent — it holds whichever code comes"`
+	ChainCodesDTO
+}
+
+// ChainCodesDTO says under which of the shop's codes a row pays.
+type ChainCodesDTO struct {
+	Codes      []string           `json:"codes,omitempty" doc:"the category holds only for these codes and the card could get another one; absent — it holds whichever code comes"`
+	Also       []ChainCategoryDTO `json:"also,omitempty" doc:"the bank's other categories that pay the same on the same terms, each under its own codes"`
+	CodeShare  *float64           `json:"code_share,omitempty" minimum:"0" maximum:"1" doc:"how often a payment gets one of the row's codes, by the records; the order of the rows is the percent times this. Absent — always"`
+	AssumedMir bool               `json:"assumed_mir,omitempty" doc:"the card's payment system is not recorded, and the codes are those of a Мир card"`
+}
+
+type ChainCategoryDTO struct {
+	RawTitle string   `json:"raw_title"`
+	Emoji    string   `json:"emoji,omitempty"`
+	Codes    []string `json:"codes"`
+}
+
+func chainCodesDTO(e ChainEntry) ChainCodesDTO {
+	out := ChainCodesDTO{Codes: chainCodes(e.Codes), AssumedMir: e.AssumedMir}
+	for _, a := range e.Also {
+		out.Also = append(out.Also, ChainCategoryDTO{RawTitle: a.RawTitle, Emoji: a.Emoji, Codes: chainCodes(a.Codes)})
+	}
+	if e.Share != 0 {
+		out.CodeShare = &e.Share
+	}
+	return out
 }
 
 type ChainBoardDTO struct {
@@ -558,7 +583,7 @@ func shopCardDTOs(cards []ShopCard) (out []ShopCardDTO) {
 }
 
 func shopCardDTO(c ShopCard) ShopCardDTO {
-	return ShopCardDTO{Place: c.Place, State: c.State, Entry: ChainEntryDTO{lookupEntryDTO(c.Entry), chainCodes(c.Codes)}}
+	return ShopCardDTO{Place: c.Place, State: c.State, Entry: ChainEntryDTO{lookupEntryDTO(c.Entry), chainCodesDTO(c.ChainEntry)}}
 }
 
 func chainCodes(codes []int16) []string {
@@ -572,13 +597,13 @@ func chainCodes(codes []int16) []string {
 func chainBoardDTO(b ChainBoard) ChainBoardDTO {
 	entries := func(rows []ChainEntry) (out []ChainEntryDTO) {
 		for _, r := range rows {
-			out = append(out, ChainEntryDTO{lookupEntryDTO(r.Entry), chainCodes(r.Codes)})
+			out = append(out, ChainEntryDTO{lookupEntryDTO(r.Entry), chainCodesDTO(r)})
 		}
 		return out
 	}
 	available := func(rows []ChainEntry) (out []ChainAvailableDTO) {
 		for _, r := range rows {
-			out = append(out, ChainAvailableDTO{availableEntryDTO(r.AvailableEntry), chainCodes(r.Codes)})
+			out = append(out, ChainAvailableDTO{availableEntryDTO(r.AvailableEntry), chainCodesDTO(r)})
 		}
 		return out
 	}

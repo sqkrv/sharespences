@@ -200,6 +200,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 			for _, code := range chain.Codes {
 				chainCode := cashback.ChainCode{
 					MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
+					Records: code.RecentCount,
 				}
 				c.Met = append(c.Met, chainCode)
 				// Only the codes a payment is expected to get answer «чем
