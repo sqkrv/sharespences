@@ -255,6 +255,28 @@ export default function Search() {
     (!showCats || (matchedCats.length === 0 && foundCats.length === 0 && !bankCats.isError)) &&
     (!showMcc || (codes.data ?? []).length === 0);
 
+  const addPoint = (
+    <button
+      type="button"
+      onClick={() => navigate(`/pos/new?query=${encodeURIComponent(q.trim())}`)}
+      className="w-full rounded-2xl border border-dashed border-dash py-2.5 text-sm font-semibold text-tx3"
+    >
+      + Добавить точку вручную
+    </button>
+  );
+  // A list of other places does not mean the right one is in it. A type
+  // filter hides rows, so with one on the missing точка may just be filtered.
+  const offerAddPoint =
+    active &&
+    showShops &&
+    !isCode &&
+    posType === "" &&
+    merchants.isSuccess &&
+    !codes.isLoading &&
+    !bankCats.isLoading &&
+    (merchantRows.length > 0 ||
+      (tab === "all" && (matchedCats.length > 0 || foundCats.length > 0 || (codes.data ?? []).length > 0)));
+
   return (
     <>
       <div className="flex items-center gap-2.5">
@@ -484,6 +506,8 @@ export default function Search() {
             </div>
           )}
 
+          {offerAddPoint && <div className="pt-2.5">{addPoint}</div>}
+
           {busy && <Spinner />}
           {stalled && (
             <Card className="p-4 text-center" data-sid="CB-04.k">
@@ -525,13 +549,7 @@ export default function Search() {
                   Искать везде
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/pos/new?query=${encodeURIComponent(q.trim())}`)}
-                  className="w-full rounded-2xl border border-dashed border-dash py-2.5 text-sm font-semibold text-tx3"
-                >
-                  + Добавить точку вручную
-                </button>
+                addPoint
               )}
             </Card>
           )}
