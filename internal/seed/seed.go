@@ -84,8 +84,11 @@ type program struct {
 	// unknown). МКБ activates next day — «выбери перед покупкой» advice
 	// would be wrong there.
 	activation string
-	notes      string
-	tiers      []tier
+	// ecosystemOwnCode: under 3990–3999 the bank counts the code of the
+	// purchase itself (migration 00054).
+	ecosystemOwnCode bool
+	notes            string
+	tiers            []tier
 }
 
 var programs = []program{
@@ -116,7 +119,8 @@ var programs = []program{
 		bank: "ВТБ", name: "Кешбэк", periodType: "calendar_month", selectionMode: "atomic",
 		currencyKind: "rub", opensDay: 26,
 		midPeriodAdd: "locked_after_first", activation: "immediate", // one-shot (п. 3.5); +5 мин ≈ immediate
-		notes: vtbAsOf + "; Отчетный период = календарный месяц (п. 1.7); бонусные рубли зачисляются на счёт 1:1, баланс обнуляется в начале периода (пп. 2.13–2.14); дополнительные категории за хранение остатков — record-only",
+		ecosystemOwnCode: true, // п. 1.43
+		notes:            vtbAsOf + "; Отчетный период = календарный месяц (п. 1.7); бонусные рубли зачисляются на счёт 1:1, баланс обнуляется в начале периода (пп. 2.13–2.14); дополнительные категории за хранение остатков — record-only",
 		tiers: []tier{
 			// Names are the packages the rules themselves use (Таблица 2);
 			// 00032 renames the project's earlier «Стандартный»/«Привилегия».
@@ -253,15 +257,16 @@ var programs = []program{
 		tiers: []tier{
 			{name: "Детская СберКарта", capValue: "3000", capScope: "total", maxCategories: 2,
 				notes: sberAsOf + "; категории назначаются банком, самостоятельная активация не требуется; приоритет 1 независимо от других критериев"},
-			{name: "Карты Standart, Gold, Classic", capValue: "2000", capScope: "total", maxCategories: 3, notes: sberAsOf},
+			{name: "Карты Standart, Gold, Classic", capValue: "2000", capScope: "total", maxCategories: 3,
+				notes: sberAsOf + "; по картам Momentum, МИР Моментальная, ПРО100, «Подари жизнь», Maestro и Visa Electron бонусы не начисляются (п. 3.9)"},
 			{name: "СберКарта", capValue: "2000", capScope: "total", maxCategories: 3,
-				notes: sberAsOf + "; либо владелец Платежного счета"},
+				notes: sberAsOf + "; либо владелец Платежного счета или Счёта кредитной карты: обычная Кредитная СберКарта — эта ступень"},
 			{name: "Тарифный план «СберПрайм Зарплатный»", paid: true, capValue: "2000", capScope: "total", maxCategories: 4,
 				notes: sberAsOf + "; 5 000 бонусов, если зарплатные зачисления за предыдущий месяц ≥ 70 000 ₽; та же ступень — ТП «Релиз» и ТП «Патриот»"},
 			{name: "Тарифный план «СберПрайм Старт»", paid: true, capValue: "5000", capScope: "total", maxCategories: 4,
 				notes: sberAsOf + "; либо пакет услуг «СберПрайм Старт Зарплатный»"},
 			{name: "Карты с «большими бонусами»", capValue: "5000", capScope: "total", maxCategories: 5,
-				notes: sberAsOf + "; премиальные пластики (Visa Infinite/Platinum, World MasterCard Elite/Black Edition, МИР Премиальная) и Кредитная СберКарта"},
+				notes: sberAsOf + "; премиальные пластики (Visa Infinite/Platinum, World MasterCard Elite/Black Edition, МИР Премиальная); Кредитная СберКарта — только полученная при перевыпуске Visa Signature или World MasterCard Black Edition"},
 			{name: "Подписка СберПрайм", paid: true, capValue: "10000", capScope: "total", maxCategories: 5,
 				notes: sberAsOf + "; та же ступень — ТП «Формула выгоды»"},
 			{name: "Подписка СберПрайм+", paid: true, capValue: "15000", capScope: "total", maxCategories: 5, notes: sberAsOf},
@@ -1734,13 +1739,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 			    selection_opens_day = nullif($7, 0),
 			    mid_period_add      = $8::cashback_mid_period_add,
 			    activation          = $9::cashback_activation,
-			    notes               = nullif($10, '')
+			    notes               = nullif($10, ''),
+			    ecosystem_own_code  = $11
 			from bank b
 			where b.id = cp.bank_id
 			  and b.name = $1
 			  and cp.name = $2`,
 			p.bank, p.name, p.periodType, p.selectionMode, p.currencyKind,
-			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes); err != nil {
+			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes, p.ecosystemOwnCode); err != nil {
 			return fmt.Errorf("seed program refresh %s: %w", p.bank, err)
 		}
 		for _, t := range p.tiers {

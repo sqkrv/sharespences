@@ -26,6 +26,8 @@ type Chain struct {
 	db.ListChainsByIDRow
 	Codes    []db.ListChainCodesRow
 	BankRows []db.ListChainBankRowsRow
+	// ExcludedBanks are the banks that pay nothing in this shop.
+	ExcludedBanks []string
 }
 
 // Places lists where the codes differ by place, for the switch a client
@@ -162,6 +164,15 @@ func (s *Service) Chains(ctx context.Context, ids []int64) (map[int64]*Chain, er
 	for _, r := range bankRows {
 		if chain := out[r.ChainID]; chain != nil {
 			chain.BankRows = append(chain.BankRows, r)
+		}
+	}
+	excluded, err := s.Q.ListChainExcludedBanks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range excluded {
+		if chain := out[r.ChainID]; chain != nil {
+			chain.ExcludedBanks = append(chain.ExcludedBanks, r.BankName)
 		}
 	}
 	return out, nil

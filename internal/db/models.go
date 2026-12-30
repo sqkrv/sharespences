@@ -1001,6 +1001,8 @@ type CashbackProgram struct {
 	PurchaseStep *int32
 	// how the cashback of one purchase becomes a whole number; null = the terms do not say, or it stays exact
 	RewardRounding *string
+	// codes 3990–3999 do not count, the purchase's own code does; false = the bank's categories list 3990–3999, or the terms do not say
+	EcosystemOwnCode bool
 }
 
 type Category struct {

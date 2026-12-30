@@ -372,6 +372,75 @@ func TestChainsE2E(t *testing.T) {
 		}
 	})
 
+	link := func(t *testing.T, w *wallet, bank, title string, code int) {
+		t.Helper()
+		if tag, err := pool.Exec(ctx, `
+			insert into bank_category_mcc (bank_category_id, mcc_code)
+			select id, $3 from bank_category where bank_id = $1 and title = $2 and created_by is null
+			on conflict do nothing`, w.banks[bank], title, code); err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("link %s %s: %v %v", bank, title, tag, err)
+		}
+	}
+	titles := func(t *testing.T, w *wallet, path string) string {
+		t.Helper()
+		var b struct {
+			Ranked, Base []struct {
+				BankName string `json:"bank_name"`
+				RawTitle string `json:"raw_title"`
+			}
+		}
+		w.must("GET", "/api/v1/cashback/"+path+"&date=2026-07-15", nil, &b, http.StatusOK)
+		return fmt.Sprintf("%v base %v", b.Ranked, b.Base)
+	}
+
+	t.Run("a bank that goes by the purchase's own code", func(t *testing.T) {
+		w := newWallet(t, base, "owncode")
+		// Neither lists the ecosystem's code; only ВТБ's rules say it looks at
+		// the code behind it.
+		for _, bank := range []string{"ВТБ", "Альфа-Банк"} {
+			link(t, w, bank, "Дом и ремонт", 5200)
+			w.offer(w.month(bank), bank, "Дом и ремонт", "5", "regular", true)
+		}
+		for path, want := range map[string]string{
+			"mcc-board?code=3992&point=9e0e3ba5-0000-4000-8000-000000000007": "[{ВТБ Дом и ремонт}] base []",
+			"mcc-board?code=3992&point=9e0e3ba5-0000-4000-8000-000000000008": "[] base []", // sells under 5411
+		} {
+			if got := titles(t, w, path); got != want {
+				t.Errorf("%s: %s, want %s", path, got, want)
+			}
+		}
+	})
+
+	t.Run("a bank that pays nothing in the shop", func(t *testing.T) {
+		w := newWallet(t, base, "excluded")
+		for bank, others := range map[string][]string{"ВТБ": {"Все покупки", "Почта России"}, "Альфа-Банк": nil} {
+			link(t, w, bank, "Дом и ремонт", 5411)
+			period := w.month(bank)
+			w.offer(period, bank, "Дом и ремонт", "5", "regular", true)
+			for _, title := range others {
+				w.offer(period, bank, title, "1", "regular", true)
+			}
+		}
+		if _, err := pool.Exec(ctx, `
+			insert into bank_exclusion (bank_id, kind, value, source_id)
+			values ($1, 'descriptor', 'ЗВЕЗДНЫЙ ', 'test')`, w.banks["ВТБ"]); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _, _ = pool.Exec(ctx, `delete from bank_exclusion where source_id = 'test'`) }()
+		// Its row for the shop by name is an offer of its own and stays.
+		excluded := "[{Альфа-Банк Дом и ремонт} {ВТБ Почта России}] base []"
+		for path, want := range map[string]string{
+			fmt.Sprintf("chain-board?chain=%d", search(w.client, "звездный", "").Items[0].Chain.ID): excluded,
+			"mcc-board?code=5411&point=9e0e3ba5-0000-4000-8000-000000000001":                        excluded,
+			"mcc-board?code=5411": "[{Альфа-Банк Дом и ремонт} {ВТБ Дом и ремонт}] base []",
+			"mcc-board?code=5812": "[] base [{ВТБ Все покупки}]",
+		} {
+			if got := titles(t, w, path); got != want {
+				t.Errorf("%s: %s, want %s", path, got, want)
+			}
+		}
+	})
+
 	t.Run("a bank's own row for the shop", func(t *testing.T) {
 		w := newWallet(t, base, "ownrow")
 		period := w.month("ВТБ")

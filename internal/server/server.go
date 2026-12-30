@@ -180,7 +180,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		}
 		out := make(map[int64]cashback.Chain, len(chains))
 		for id, chain := range chains {
-			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places()}
+			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places(), ExcludedBanks: chain.ExcludedBanks}
 			for _, code := range chain.Codes {
 				chainCode := cashback.ChainCode{
 					MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
