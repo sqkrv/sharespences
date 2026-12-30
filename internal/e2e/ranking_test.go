@@ -300,6 +300,31 @@ func TestRankingE2E(t *testing.T) {
 		}
 	})
 
+	t.Run("the feed keeps the picked card in front and lists the pickable ones", func(t *testing.T) {
+		w := newWallet(t, base, "pickable")
+		w.offer(w.month("Альфа-Банк"), "Альфа-Банк", "Такси", "3", "regular", true)
+		w.offer(w.month("ВТБ"), "ВТБ", "Такси", "10", "regular", false)
+		var ov struct {
+			Categories []struct {
+				Slug      string       `json:"slug"`
+				Best      *rankedJSON  `json:"best"`
+				Available *rankedJSON  `json:"available"`
+				Pickable  []rankedJSON `json:"pickable"`
+			} `json:"categories"`
+		}
+		w.must("GET", "/api/v1/cashback/overview?date=2026-07-15", nil, &ov, http.StatusOK)
+		if len(ov.Categories) != 1 {
+			t.Fatalf("categories = %+v, want taxi alone", ov.Categories)
+		}
+		g := ov.Categories[0]
+		if g.Best == nil || g.Best.BankName != "Альфа-Банк" || g.Available != nil {
+			t.Fatalf("feed row = %v / %v, want the picked 3%% and no dashed row", g.Best, g.Available)
+		}
+		if len(g.Pickable) != 1 || g.Pickable[0].BankName != "ВТБ" {
+			t.Fatalf("pickable = %v, want ВТБ 10%%", g.Pickable)
+		}
+	})
+
 	t.Run("a granted спец leaves the base rate standing", func(t *testing.T) {
 		w := newWallet(t, base, "specbase")
 		vtb := w.month("ВТБ")

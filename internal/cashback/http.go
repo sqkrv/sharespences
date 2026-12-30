@@ -822,24 +822,26 @@ type BankCategoryDTO struct {
 // own one or fills such a hole — the row falls back to best when friends
 // are hidden, it never vanishes (redesign 2026-08-06).
 type OverviewCategoryDTO struct {
-	CategoryID      int64              `json:"category_id"`
-	Slug            string             `json:"slug"`
-	TitleRu         string             `json:"title_ru"`
-	Emoji           string             `json:"emoji,omitempty" doc:"canonical category icon for the list"`
-	Best            *LookupEntryDTO    `json:"best,omitempty" doc:"the viewer's own best card; absent when only a friend covers the category"`
-	FriendBest      *LookupEntryDTO    `json:"friend_best,omitempty" doc:"a friend's card that wins the ranking or fills a hole"`
-	Available       *AvailableEntryDTO `json:"available,omitempty" doc:"best «можно выбрать» row while nothing is selected for the category — the feed's dashed state"`
-	FriendAvailable *AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only: offer_id is 0, picking is the owner's action"`
-	OthersCount     int                `json:"others_count" doc:"other own cards beyond best; friends are not counted"`
-	BankStack       []BankStackDTO     `json:"bank_stack,omitempty" doc:"every bank where the category exists this month, rank order — the row's overlap logos"`
+	CategoryID      int64               `json:"category_id"`
+	Slug            string              `json:"slug"`
+	TitleRu         string              `json:"title_ru"`
+	Emoji           string              `json:"emoji,omitempty" doc:"canonical category icon for the list"`
+	Best            *LookupEntryDTO     `json:"best,omitempty" doc:"the viewer's own best card; absent when only a friend covers the category"`
+	FriendBest      *LookupEntryDTO     `json:"friend_best,omitempty" doc:"a friend's card that wins the ranking or fills a hole"`
+	Available       *AvailableEntryDTO  `json:"available,omitempty" doc:"best «можно выбрать» row while nothing is selected for the category — the feed's dashed state"`
+	Pickable        []AvailableEntryDTO `json:"pickable,omitempty" doc:"every own row still pickable here, whatever is already selected; search ranks them with the selected cards"`
+	FriendAvailable *AvailableEntryDTO  `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only: offer_id is 0, picking is the owner's action"`
+	OthersCount     int                 `json:"others_count" doc:"other own cards beyond best; friends are not counted"`
+	BankStack       []BankStackDTO      `json:"bank_stack,omitempty" doc:"every bank where the category exists this month, rank order — the row's overlap logos"`
 }
 
 // PartnerFeedDTO is one партнёрка feed row (v2): its rankable entry plus
 // the lifecycle facts the row states («по 31.08», требует активации).
 type PartnerFeedDTO struct {
 	LookupEntryDTO
-	ValidTo *string `json:"valid_to,omitempty"`
-	Status  string  `json:"status" enum:"active,scheduled,expired,ended"`
+	ValidTo      *string `json:"valid_to,omitempty"`
+	Status       string  `json:"status" enum:"active,scheduled,expired,ended"`
+	CategorySlug *string `json:"category_slug,omitempty" doc:"the category an offer on a whole category covers"`
 }
 
 // OverviewPartnerChipDTO is a партнёрка chip on a bank client card (3c);
@@ -1606,6 +1608,9 @@ func RegisterHTTP(api huma.API, s *Service) {
 				OthersCount:     g.OthersCount,
 				BankStack:       bankStackDTO(g.BankStack),
 			}
+			for _, a := range g.Pickable {
+				out.Body.Categories[i].Pickable = append(out.Body.Categories[i].Pickable, availableEntryDTO(a))
+			}
 		}
 		for _, g := range res.SingleBank {
 			row := OverviewSingleDTO{Title: g.Title, Emoji: g.Emoji, BankName: g.BankName}
@@ -1623,6 +1628,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				LookupEntryDTO: lookupEntryDTO(p.Entry),
 				ValidTo:        fmtDatePtr(p.ValidTo),
 				Status:         p.Status,
+				CategorySlug:   p.CategorySlug,
 			})
 		}
 		out.Body.Clients = make([]OverviewClientDTO, len(res.Clients))

@@ -3214,6 +3214,8 @@ export interface components {
              * @description other own cards beyond best; friends are not counted
              */
             others_count: number;
+            /** @description every own row still pickable here, whatever is already selected; search ranks them with the selected cards */
+            pickable?: components["schemas"]["AvailableEntryDTO"][] | null;
             slug: string;
             title_ru: string;
         };
@@ -3305,6 +3307,8 @@ export interface components {
             cap_per_category?: string;
             cap_scope?: string;
             cap_value?: string;
+            /** @description the category an offer on a whole category covers */
+            category_slug?: string;
             client_label: string;
             /** @description which purchases the bank's row for this shop pays for, in words */
             condition?: string;

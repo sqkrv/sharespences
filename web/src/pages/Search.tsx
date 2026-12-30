@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
 import { BankBadge, Card, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
-import { FALLBACK_EMOJI, initWithFriends, normalizeTitle, winnerOf } from "../lib";
+import { FALLBACK_EMOJI, categoryRows, initWithFriends, leadOf, normalizeTitle } from "../lib";
 import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
 
@@ -177,9 +177,8 @@ export default function Search() {
   const otherCats = foundCats.filter((c) => !c.mine);
   const [othersFor, setOthersFor] = useKeptState<string>("others", "");
 
-  // Categories filter client-side over the canonical list; the winner line
-  // comes from the cached feed (best → friend → available, same fallback
-  // order the feed itself renders).
+  // Categories filter client-side over the canonical list; the card line
+  // comes from the cached feed, in the order of the screen the row opens.
   // Words, not one string: «рестораны кафе» has to find what «кафе и
   // рестораны» finds. This is the rule the точки search already follows —
   // each word is its own required pattern, order irrelevant — and the
@@ -188,6 +187,19 @@ export default function Search() {
   const catGroups = new Map<string, Schemas["OverviewCategoryDTO"]>(
     (overview.data?.categories ?? []).map((g) => [g.slug, g]),
   );
+  // The card the category screen will open with. A friend's card nobody has
+  // chosen stands in only where there is no other.
+  const leadFor = (slug: string) => {
+    const g = catGroups.get(slug);
+    const paying = [
+      g?.best,
+      withFriends ? g?.friend_best : null,
+      ...(overview.data?.partners ?? []).filter((p) => p.category_slug === slug && p.status === "active"),
+    ].filter((e) => e != null);
+    const lead = leadOf(categoryRows(paying, g?.pickable ?? []));
+    if (lead) return { entry: lead.e, canPick: lead.pick != null, unpicked: lead.pick != null };
+    return withFriends && g?.friend_available ? { entry: g.friend_available, canPick: false, unpicked: true } : null;
+  };
   const matchedCats = active
     ? (categories.data ?? []).filter((c) => {
         const title = normalizeTitle(c.title_ru);
@@ -376,18 +388,16 @@ export default function Search() {
             <div className="space-y-1.5">
               <GroupLabel>{tab === "cats" ? "Чем платить" : "Категории"}</GroupLabel>
               {matchedCats.map((c) => {
-                const g = catGroups.get(c.slug);
-                // The same rule the feed uses, toggle included: this list used
-                // to prefer a friend's card unconditionally and show it even
-                // with «Карты друзей» off, unlabelled.
-                const w = g ? winnerOf(g, withFriends) : null;
-                const winner = w?.entry;
+                const lead = leadFor(c.slug);
+                const winner = lead?.entry;
                 return (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => navigate(`/pos?cat=${c.slug}`)}
-                    className="flex w-full items-center gap-2.5 rounded-2xl border border-brd bg-srf px-3 py-2.5 text-left hover:bg-srf2"
+                    className={`flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left hover:bg-srf2 ${
+                      lead?.canPick ? "border-dashed border-dash bg-srf/50" : "border-brd bg-srf"
+                    }`}
                   >
                     <span className="w-[21px] flex-none text-center text-base leading-none">{c.emoji || FALLBACK_EMOJI}</span>
                     <span className="min-w-0 flex-1">
@@ -396,9 +406,8 @@ export default function Search() {
                         <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-tx4">
                           <BankBadge name={winner.bank_name} size={16} />
                           {winner.bank_name}
-                          {(w?.state === "friend" || w?.state === "friend-available") && (
-                            <Chip tone="friend">{winner.friend_name}</Chip>
-                          )}
+                          {winner.friend_name && <Chip tone="friend">{winner.friend_name}</Chip>}
+                          {lead?.canPick && <span className="font-medium text-tx3">можно выбрать</span>}
                           {"stacked_super" in winner && winner.stacked_super != null && (
                             <span className="rounded-[5px] bg-gold/15 px-1.5 py-px text-[9.5px] font-bold text-gold">
                               {winner.stacked_regular} + {winner.stacked_super} барабан
@@ -407,7 +416,7 @@ export default function Search() {
                         </span>
                       )}
                     </span>
-                    {winner && <Pct percent={winner.percent} currency={winner.currency_kind} unpicked={w?.state === "available" || w?.state === "friend-available"} className="text-base" />}
+                    {winner && <Pct percent={winner.percent} currency={winner.currency_kind} unpicked={lead?.unpicked} className="text-base" />}
                   </button>
                 );
               })}
