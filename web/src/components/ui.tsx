@@ -274,7 +274,7 @@ export function SegTabs<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; icon?: ReactNode }[]; // the icon stands above the label
   sid?: string; // dev-mode region ID; the generic props rule out a props spread
 }) {
   return (
@@ -284,12 +284,15 @@ export function SegTabs<T extends string>({
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-[10px] py-2 text-center text-[12.5px] transition ${
+          className={`flex-1 rounded-[10px] py-2 text-center transition ${
+            o.icon ? "flex flex-col items-center gap-1 text-[11.5px]" : "text-[12.5px]"
+          } ${
             value === o.value
               ? "grad-acc font-bold text-white shadow-[0_6px_16px_-8px_rgba(139,111,255,.9)]"
               : "font-semibold text-tx3"
           }`}
         >
+          {o.icon}
           {o.label}
         </button>
       ))}
@@ -615,13 +618,19 @@ const POS_TYPE_PATH: Record<string, ReactNode> = {
   other: <path d="M4.5 19.5h4L18 10a2.7 2.7 0 0 0-3.8-3.8L4.5 15.5v4z" />,
 };
 
+export function PosTypeGlyph({ type, size }: { type?: string | null; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {(type && POS_TYPE_PATH[type]) || <path d="M8 12h8" />}
+    </svg>
+  );
+}
+
 export function PosTypeIcon({ type }: { type?: string | null }) {
   const label = (type && POS_TYPE_RU[type]) || "тип неизвестен";
   return (
     <span title={label} aria-label={label} className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[9px] bg-inset text-tx3">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        {(type && POS_TYPE_PATH[type]) || <path d="M8 12h8" />}
-      </svg>
+      <PosTypeGlyph type={type} size={14} />
     </span>
   );
 }

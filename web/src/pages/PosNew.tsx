@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, unwrap } from "../api/client";
 import { useCategories } from "../hooks";
-import { BackButton, Btn, Card, Chevron, ErrMsg, Field, Input } from "../components/ui";
+import { BackButton, Btn, Card, Chevron, ErrMsg, Field, Input, PosTypeGlyph, SegTabs } from "../components/ui";
 import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
 import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU } from "../lib";
 
@@ -15,13 +15,14 @@ import { FALLBACK_EMOJI, PAYMENT_SYSTEM_RU } from "../lib";
 // A saved точка is pending until moderated; its author sees it in search
 // right away, the общий каталог after approval.
 
-const TYPES = [
-  ["offline", "📍 Офлайн"],
-  ["online", "🌐 Онлайн"],
-  ["app", "📱 Приложение"],
-  ["other", "✏️ Другое"],
-] as const;
-type PosType = (typeof TYPES)[number][0];
+type PosType = "offline" | "online" | "app" | "other";
+
+const TYPES: { value: PosType; label: string }[] = [
+  { value: "offline", label: "Офлайн" },
+  { value: "online", label: "Онлайн" },
+  { value: "app", label: "Приложение" },
+  { value: "other", label: "Другое" },
+];
 
 const TAIL: Record<PosType, { label: string; placeholder: string }> = {
   offline: { label: "Адрес оплаты", placeholder: "город, улица и дом" },
@@ -191,18 +192,7 @@ export default function PosNew() {
           </Field>
           <p className="text-[10px] font-medium text-tx4">Латиницей, как в выписке или SMS — по нему точку найдут другие.</p>
 
-          <span className="inline-flex flex-wrap overflow-hidden rounded-lg border border-brd2">
-            {TYPES.map(([t, label]) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setType(t)}
-                className={`px-2.5 py-1.5 text-[11px] font-semibold ${type === t ? "grad-acc text-white" : "bg-srf2 text-tx3"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
+          <SegTabs value={type} onChange={setType} options={TYPES.map((t) => ({ ...t, icon: <PosTypeGlyph type={t.value} size={18} /> }))} />
 
           <Field label={TAIL[type].label}>
             <Input value={tail} onChange={(e) => setTail(e.target.value)} placeholder={TAIL[type].placeholder} />
