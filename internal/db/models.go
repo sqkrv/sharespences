@@ -940,6 +940,14 @@ type BankCategoryMcc struct {
 	Note           *string
 }
 
+type BankCategorySource struct {
+	BankCategoryID int64
+	// the day the list was read, not the day the bank issued it
+	CapturedOn time.Time
+	// the published document; null when the list has no public address
+	Url *string
+}
+
 type BankClient struct {
 	ID            int64
 	UserID        uuid.UUID

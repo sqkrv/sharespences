@@ -188,6 +188,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		return out, nil
 	}
 	cbSvc.CategoriesWithCodes = mccSvc.CategoriesWithCodes
+	cbSvc.CodesOfCategory = mccSvc.CodesOfCategory
 	cbSvc.Chains = func(ctx context.Context, ids []int64) (map[int64]cashback.Chain, error) {
 		chains, err := mccSvc.Chains(ctx, ids)
 		if err != nil {

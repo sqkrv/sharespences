@@ -33,6 +33,9 @@ export const SCREENS: Screen[] = [
   { id: "CB-11", path: "/pos", title: "Точка продаж", file: "web/src/pages/Pos.tsx" },
   { id: "CB-15", path: "/chain/:id", title: "Сеть", file: "web/src/pages/Chain.tsx" },
   { id: "CB-14", path: "/mcc/:code", title: "Код MCC", file: "web/src/pages/Mcc.tsx" },
+  // Sub-regions: CB-16.a месяц · .b MCC-коды · .c сервисы экосистем · .d коды с условием
+  //         · .e источник · .f кодов нет · .g магазины
+  { id: "CB-16", path: "/category/:id", title: "Категория банка — коды", file: "web/src/pages/BankCategory.tsx" },
   // CB-05 (the partner-offer list screen) dissolved into the bank cards on
   // CB-09 + the CB-12 form (партнёрки v2, 2026-08-06); /partners redirects.
   { id: "CB-12", path: "/partners/new", title: "Партнёрское предложение", file: "web/src/pages/PartnerNew.tsx" },

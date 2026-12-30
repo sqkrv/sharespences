@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, isNetworkError, isServerError, unwrap, uploadAttachment, type BankCategory, type CanonicalCategory, type CategoryOffer, type HelperRow } from "../api/client";
-import { useBankCategories, useBanks, useCards, useCategories, useClients, usePeriods, useTierMap } from "../hooks";
+import { useBankCategories, useBanks, useCards, useCategories, useClients, useKeptState, usePeriods, useTierMap } from "../hooks";
 import { BackButton, BankBadge, Btn, Card, CheckDot, Chevron, ErrMsg, errorText, Field, Hint, HolderChip, Input, Pct, Select, Spinner, useGoBack } from "../components/ui";
 import { CategoryPicker, type PickedCategory } from "../components/CategoryPicker";
 import { Lightbox } from "../components/Lightbox";
@@ -25,10 +25,11 @@ function betterMark(neighbor?: string | null, own?: string | null): string {
 // них» fact. client_label is already «Банк · Держатель» composed
 // server-side — never prepend the bank again. Sorted by percent desc,
 // unknown last.
-type NeighborRow = { label: string; capNote?: string; percent?: string | null; selected: boolean };
+type NeighborRow = { label: string; bankName: string; capNote?: string; percent?: string | null; selected: boolean };
 function neighborRows(hrow?: HelperRow): NeighborRow[] {
   const rows: NeighborRow[] = (hrow?.collisions ?? []).map((c) => ({
     label: c.client_label || c.bank_name,
+    bankName: c.bank_name,
     capNote: c.cap_note,
     percent: c.percent,
     selected: true,
@@ -37,10 +38,47 @@ function neighborRows(hrow?: HelperRow): NeighborRow[] {
   for (const cmp of hrow?.comparisons ?? []) {
     const label = cmp.client_label || cmp.bank_name;
     if (seen.has(label)) continue;
-    rows.push({ label, percent: cmp.percent, selected: false });
+    rows.push({ label, bankName: cmp.bank_name, percent: cmp.percent, selected: false });
   }
   const pct = (p?: string | null) => (p != null ? parseFloat(p) : -1);
   return rows.sort((a, b) => pct(b.percent) - pct(a.percent) || a.label.localeCompare(b.label, "ru"));
+}
+
+// What a row unfolds into: the category on the other cards, then the way to its
+// codes.
+function OfferDetails({ offer, title, neighbors }: { offer: CategoryOffer; title?: string; neighbors: NeighborRow[] }) {
+  const navigate = useNavigate();
+  return (
+    <div className="mt-1.5 ml-8 divide-y divide-brd/60 border-t border-brd/60">
+      {/* Neighbors as plain rows (2d v3) — one per client, percent desc, no
+          admonishing sentence; the mint dot = «выбрано и у них», ↑ marks a
+          better rate. */}
+      {neighbors.length > 0 && (
+        <div className="space-y-1.5 py-1.5">
+          {title && <p className="text-[10.5px] font-semibold text-tx2">{title} на других картах</p>}
+          {neighbors.map((n) => (
+            <div key={n.label} className="flex items-center gap-1.5 text-[11.5px] font-medium text-tx3">
+              <BankBadge name={n.bankName} size={18} />
+              {n.selected && <span className="h-1.5 w-1.5 flex-none rounded-full bg-mint" title="выбрано и у них" />}
+              <span className="min-w-0 truncate">{n.bankName}</span>
+              <HolderChip label={n.label.slice(n.bankName.length).replace(/^ · /, "")} />
+              <span className="min-w-0 flex-1 truncate text-tx4">{n.capNote}</span>
+              <span className="font-bold">{n.percent != null ? `${n.percent}%` : "—"}{betterMark(n.percent, offer.percent)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        data-sid="CB-03.i"
+        onClick={() => navigate(`/category/${offer.bank_category_id}`)}
+        className="-mb-2.5 flex min-h-11 w-full items-center text-left text-[13px] font-bold text-accl"
+      >
+        <span className="flex-1">MCC-коды и условия</span>
+        <span className="font-normal text-tx4">›</span>
+      </button>
+    </div>
+  );
 }
 
 function usePeriod(id: number) {
@@ -680,7 +718,8 @@ export default function Period() {
   // row — the list stays scannable, the sticky bar still counts collisions.
   const [adding, setAdding] = useState(false);
   const [editingBank, setEditingBank] = useState(false);
-  const [expandedID, setExpandedID] = useState<number | null>(null);
+  // Kept on the history entry: the way back from a category's page.
+  const [expandedID, setExpandedID] = useKeptState<string>("unfolded", "");
   const [partnerID, setPartnerID] = useState<number | null>(null);
   // 2j: on a one-shot bank a toggle after fixation asks for confirmation
   // first — the offer whose change is waiting for it.
@@ -698,7 +737,6 @@ export default function Period() {
     for (const row of helper.data?.rows ?? []) m.set(row.category_offer_id, row);
     return m;
   }, [helper.data]);
-  const anyNeighbors = useMemo(() => [...helperByOffer.values()].some((r) => neighborRows(r).length > 0), [helperByOffer]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["period", id] });
@@ -977,6 +1015,8 @@ export default function Period() {
             (bankCats.data ?? []).some((r) => r.id === offer.bank_category_id && r.is_custom);
           const blocked = !selected && !isBonus && slotsFull;
           const canonTitle = (categories.data ?? []).find((c) => c.id === offer.canonical_category_id)?.title_ru;
+          const expanded = expandedID === String(offer.id);
+          const toggleExpanded = () => setExpandedID(expanded ? "" : String(offer.id));
           if (isBonus) {
             return (
               <div key={offer.id} className="rounded-xl border border-dashed border-gold/30 bg-gold/5 px-3 py-2.5">
@@ -994,24 +1034,27 @@ export default function Period() {
                   >
                     ★
                   </button>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[12.5px] font-semibold text-gold">
-                      {offerEmoji(offer) && <span className="mr-1">{offerEmoji(offer)}</span>}
-                      {offer.raw_title} · {offer.kind === "super" ? "барабан" : "спец"}
-                    </p>
-                    {offer.notes && <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">{offer.notes}</p>}
-                    <p className="text-[9.5px] font-medium text-tx4">
-                      выдано банком сверх выбранных
-                      {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${currency === "points" ? "баллов" : "₽"}`}
-                    </p>
-                    {unmapped && (
-                      <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
-                        <span className="h-[5px] w-[5px] rounded-full bg-warn" />
-                        не связана с общей категорией, поэтому не сравнивается с другими банками
+                  <button type="button" aria-expanded={expanded} className="-my-2.5 flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left" onClick={toggleExpanded}>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[12.5px] font-semibold text-gold">
+                        {offerEmoji(offer) && <span className="mr-1">{offerEmoji(offer)}</span>}
+                        {offer.raw_title} · {offer.kind === "super" ? "барабан" : "спец"}
                       </p>
-                    )}
-                  </div>
-                  <Pct percent={offer.percent} currency={currency} className="text-[14px]" />
+                      {offer.notes && <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">{offer.notes}</p>}
+                      <p className="text-[9.5px] font-medium text-tx4">
+                        выдано банком сверх выбранных
+                        {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${currency === "points" ? "баллов" : "₽"}`}
+                      </p>
+                      {unmapped && (
+                        <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
+                          <span className="h-[5px] w-[5px] rounded-full bg-warn" />
+                          не связана с общей категорией, поэтому не сравнивается с другими банками
+                        </p>
+                      )}
+                    </div>
+                    <Pct percent={offer.percent} currency={currency} className="text-[14px]" />
+                    <Chevron open={expanded} />
+                  </button>
                   <button type="button" className="px-1 text-tx4" onClick={() => setEditingID(editingID === offer.id ? null : offer.id)} title="Редактировать">
                     ✎
                   </button>
@@ -1022,15 +1065,13 @@ export default function Period() {
                 {rowErrors[offer.id] && (
                   <p className="mt-1.5 ml-8 rounded-lg bg-warn/10 px-2 py-1 text-[10.5px] font-medium text-warn">{rowErrors[offer.id]}</p>
                 )}
+                {expanded && <OfferDetails offer={offer} neighbors={[]} />}
                 {editingID === offer.id && (
                   <EditOfferForm offer={offer} categories={categories.data ?? []} bankID={p.bank_id} bankName={p.bank_name} bankColor={bankColor} onDone={() => setEditingID(null)} />
                 )}
               </div>
             );
           }
-          // Only a category that other cards have too has something to unfold.
-          const neighbors = neighborRows(hrow);
-          const expanded = neighbors.length > 0 && expandedID === offer.id;
           return (
             <div
               key={offer.id}
@@ -1056,14 +1097,12 @@ export default function Period() {
                   <CheckDot checked={selected} />
                 </button>
                 {/* The name, the percent and the chevron unfold the row
-                    together, over its full height. With nothing to unfold
-                    there is no chevron and the row is not a button. */}
+                    together, over its full height. */}
                 <button
                   type="button"
-                  disabled={neighbors.length === 0}
-                  aria-expanded={neighbors.length > 0 ? expanded : undefined}
+                  aria-expanded={expanded}
                   className="-my-2.5 flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
-                  onClick={() => setExpandedID(expanded ? null : offer.id)}
+                  onClick={toggleExpanded}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold">
@@ -1080,9 +1119,7 @@ export default function Period() {
                     )}
                   </div>
                   <Pct percent={offer.percent} currency={currency} className="text-[14px]" />
-                  {/* Its place is kept beside rows that have one, so the
-                      percents stay in a column. */}
-                  {neighbors.length > 0 ? <Chevron open={expanded} /> : anyNeighbors && <span className="w-4 flex-none" />}
+                  <Chevron open={expanded} />
                 </button>
                 <button type="button" className="-my-2.5 -mr-3 py-2.5 pr-4 pl-1 text-tx4" onClick={() => setEditingID(editingID === offer.id ? null : offer.id)} title="Редактировать">
                   ✎
@@ -1091,24 +1128,7 @@ export default function Period() {
               {rowErrors[offer.id] && <p className="mt-1.5 ml-8 rounded-lg bg-warn/10 px-2 py-1 text-[10.5px] font-medium text-warn">{rowErrors[offer.id]}</p>}
               {/* Collision + neighbor comparison unfold on tap (2d
                   «развёрнуто тапом»). */}
-              {/* Neighbors as plain rows (2d v3) — one per client, percent
-                  desc, no admonishing sentence; the mint dot = «выбрано и у
-                  них», ↑ marks a better rate. */}
-              {expanded && (
-                <div className="mt-1.5 ml-8 space-y-1.5 border-t border-brd/60 pt-1.5">
-                  {canonTitle && <p className="text-[10.5px] font-semibold text-tx2">{canonTitle} на других картах</p>}
-                  {neighbors.map((n) => (
-                    <p key={n.label} className="flex items-center gap-1.5 text-[10.5px] font-medium text-tx3">
-                      {n.selected && <span className="h-1.5 w-1.5 flex-none rounded-full bg-mint" title="выбрано и у них" />}
-                      <span className="min-w-0 flex-1 truncate">
-                        {n.label}
-                        {n.capNote && <span className="text-tx4"> — {n.capNote}</span>}
-                      </span>
-                      <span className="font-bold">{n.percent != null ? `${n.percent}%` : "—"}{betterMark(n.percent, offer.percent)}</span>
-                    </p>
-                  ))}
-                </div>
-              )}
+              {expanded && <OfferDetails offer={offer} title={canonTitle} neighbors={neighborRows(hrow)} />}
               {editingID === offer.id && (
                 <EditOfferForm offer={offer} categories={categories.data ?? []} bankID={p.bank_id} bankName={p.bank_name} bankColor={bankColor} onDone={() => setEditingID(null)} />
               )}

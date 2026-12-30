@@ -100,18 +100,30 @@ func EcosystemMembers(members []MembershipRow, chain Chain, ordinary map[int64]b
 	}
 	var out []MembershipRow
 	for _, m := range members {
-		services, _, listed := strings.Cut(m.Note, " — ")
-		// «3990 (Яндекс), 3991 (Сбер) — …» lists the codes, not the services.
-		listed = listed && !strings.ContainsAny(services, "0123456789")
 		counts := ordinary[m.BankCategoryID]
-		if listed {
-			counts = slices.ContainsFunc(strings.Split(services, ","), func(s string) bool { return names[shopKey(s)] })
+		if services := listedServices(m.Note); len(services) > 0 {
+			counts = slices.ContainsFunc(services, func(s string) bool { return names[shopKey(s)] })
 		}
 		if counts {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// listedServices reads the services a note names before its dash; nil when the
+// note is only a condition.
+func listedServices(note string) []string {
+	list, _, listed := strings.Cut(note, " — ")
+	// «3990 (Яндекс), 3991 (Сбер) — …» lists the codes, not the services.
+	if !listed || strings.ContainsAny(list, "0123456789") {
+		return nil
+	}
+	services := strings.Split(list, ",")
+	for i, s := range services {
+		services[i] = strings.TrimSpace(s)
+	}
+	return services
 }
 
 // shopKey folds what differs between two spellings of one name: letter case,

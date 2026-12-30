@@ -1,6 +1,7 @@
 import type { LookupEntry, Schemas } from "./api/client";
 
 type CategoryGroup = Schemas["OverviewCategoryDTO"];
+type AvailableEntry = Schemas["AvailableEntryDTO"];
 
 // Small display helpers shared by screens. Domain language is Russian.
 
@@ -329,9 +330,14 @@ export function monthYear(iso: string): string {
   return `${monthNameOf(iso)} ${iso.slice(0, 4)}`;
 }
 
+// «июле», after «в».
+export function monthIn(iso: string): string {
+  return `${monthGenOf(iso).slice(0, -1)}е`;
+}
+
 // «июле 2026», after «в» — how fresh a record is; the day says nothing more.
 export function monthYearIn(iso: string): string {
-  return `${monthGenOf(iso).slice(0, -1)}е ${iso.slice(0, 4)}`;
+  return `${monthIn(iso)} ${iso.slice(0, 4)}`;
 }
 
 // How far a chain's codes can be trusted; nothing is said when they are settled.
@@ -473,3 +479,35 @@ export function winnerOf(g: CategoryGroup, friendsOn: boolean): { entry: LookupE
   );
   return candidates[0];
 }
+
+// A партнёрка for one shop ranks in its category as a lead, not as the answer:
+// the screen does not know the shop, so it cannot headline.
+export const isOneShop = (e: LookupEntry) => e.kind === "partner" && e.partner_scope !== "category";
+
+// A card that pays in the category now, or one whose category can still be
+// chosen this month (`pick`).
+export type CategoryRow = { key: string; e: LookupEntry; pick?: AvailableEntry };
+
+// The cards of one category in the order to pay with them, for the category
+// screen and for the search row that opens it. What pays only from tomorrow
+// goes last, then rubles before points, then the percent, so a category still
+// to choose stands above a chosen one that pays less. On a tie the chosen one
+// goes first, then the card closest at hand.
+export function categoryRows(paying: LookupEntry[], pickable: AvailableEntry[]): CategoryRow[] {
+  const owner = ({ e }: CategoryRow) => (e.friend_name ? 2 : e.holder_label ? 1 : 0);
+  const tomorrow = (r: CategoryRow) => Number(r.pick?.activation === "next_day");
+  return [
+    ...paying.map((e, i): CategoryRow => ({ key: `r${i}`, e })),
+    ...pickable.map((e): CategoryRow => ({ key: `a${e.offer_id}`, e, pick: e })),
+  ].sort(
+    (x, y) =>
+      tomorrow(x) - tomorrow(y) ||
+      currencyRank(x.e.currency_kind) - currencyRank(y.e.currency_kind) ||
+      pctNum(y.e.percent) - pctNum(x.e.percent) ||
+      Number(x.pick != null) - Number(y.pick != null) ||
+      owner(x) - owner(y),
+  );
+}
+
+// The main answer: a партнёрка that pays in one shop is not one.
+export const leadOf = (rows: CategoryRow[]) => rows.find((r) => !isOneShop(r.e));

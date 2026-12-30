@@ -66,7 +66,8 @@ export function useGoBack(fallback = "/") {
 }
 
 // The header back chevron every screen shares. small = the compact 32px
-// variant (period screens); default is the 33px header icon.
+// variant (period screens); default is the 33px header icon. The tap area
+// reaches past the drawn box, to 44px.
 export function BackButton({ fallback = "/", small = false }: { fallback?: string; small?: boolean }) {
   const goBack = useGoBack(fallback);
   const box = small ? "h-8 w-8 rounded-[10px]" : "h-[33px] w-[33px] rounded-[11px]";
@@ -75,7 +76,7 @@ export function BackButton({ fallback = "/", small = false }: { fallback?: strin
       type="button"
       aria-label="Назад"
       onClick={goBack}
-      className={`flex ${box} flex-none items-center justify-center border border-brd bg-srf`}
+      className={`relative flex ${box} flex-none items-center justify-center border border-brd bg-srf after:absolute after:-inset-[7px]`}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--t-tx2)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14.5 5 8 12l6.5 7" />

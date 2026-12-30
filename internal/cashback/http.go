@@ -299,6 +299,102 @@ type LookupEntryDTO struct {
 	Condition               string  `json:"condition,omitempty" doc:"which purchases the bank's row for this shop pays for, in words"`
 }
 
+// FoundCategoryDTO is one bank category the search by name found.
+type FoundCategoryDTO struct {
+	ID           int64   `json:"id"`
+	Title        string  `json:"title"`
+	Emoji        string  `json:"emoji,omitempty"`
+	BankName     string  `json:"bank_name"`
+	Mine         bool    `json:"mine" doc:"the caller has this bank"`
+	Offered      bool    `json:"offered" doc:"one of the caller's own menus has the category today"`
+	Selected     bool    `json:"selected" doc:"and it is chosen there"`
+	Percent      *string `json:"percent,omitempty" doc:"of the chosen offer, else of the best one"`
+	CurrencyKind string  `json:"currency_kind,omitempty" enum:"rub,points,unknown"`
+}
+
+type CategorySearchDTO struct {
+	Categories     []FoundCategoryDTO `json:"categories" doc:"own-title matches first"`
+	CanonicalSlugs []string           `json:"canonical_slugs" doc:"general categories found through the banks' own titles, when none matches by its own"`
+}
+
+// CategoryMonthOfferDTO is a category as recorded for one of the caller's clients.
+type CategoryMonthOfferDTO struct {
+	LookupEntryDTO
+	Selected bool `json:"selected"`
+}
+
+// CategoryCodeDTO is one code of a bank category.
+type CategoryCodeDTO struct {
+	MCC  string `json:"mcc"`
+	Name string `json:"name"`
+	Note string `json:"note,omitempty" doc:"the condition the bank puts on the code, in its own words"`
+	Fold string `json:"fold,omitempty" enum:"airline,car_rental,hotel" doc:"the list is long and has many codes of single companies of this kind: show them as one row"`
+}
+
+// EcosystemCodeDTO is a code shared by the shops and services of one group of
+// companies, so the category pays under it for some of them only.
+type EcosystemCodeDTO struct {
+	MCC      string   `json:"mcc"`
+	Name     string   `json:"name"`
+	Services []string `json:"services,omitempty" doc:"the services that count; absent when the bank names none"`
+	Note     string   `json:"note,omitempty" doc:"the condition in the bank's own words"`
+}
+
+type CategoryShopDTO struct {
+	ChainID int64  `json:"chain_id"`
+	Name    string `json:"name"`
+	Limited bool   `json:"limited" doc:"pays for some of the purchases only, which note names"`
+	Note    string `json:"note,omitempty"`
+}
+
+// BankCategoryPageDTO is everything known of one bank category.
+type BankCategoryPageDTO struct {
+	ID             int64                   `json:"id"`
+	Title          string                  `json:"title"`
+	Emoji          string                  `json:"emoji,omitempty"`
+	BankName       string                  `json:"bank_name"`
+	IsCustom       bool                    `json:"is_custom"`
+	Mine           bool                    `json:"mine" doc:"the caller has this bank"`
+	MonthRecorded  bool                    `json:"month_recorded" doc:"the caller has a menu of this bank for today"`
+	Offers         []CategoryMonthOfferDTO `json:"offers" doc:"the category in the caller's own menus today, the chosen first"`
+	Codes          []CategoryCodeDTO       `json:"codes"`
+	EcosystemCodes []EcosystemCodeDTO      `json:"ecosystem_codes"`
+	Shops          []CategoryShopDTO       `json:"shops" doc:"chains the category pays in under any code"`
+	AllPurchases   bool                    `json:"all_purchases" doc:"the category is for any purchase, so it has no codes of its own"`
+	BankService    bool                    `json:"bank_service" doc:"pays through a service of the bank only"`
+	CapturedOn     string                  `json:"captured_on,omitempty" doc:"YYYY-MM-DD the bank's list was read; absent when unknown"`
+	SourceURL      string                  `json:"source_url,omitempty" doc:"the bank's published document"`
+}
+
+func bankCategoryPageDTO(p BankCategoryPage) BankCategoryPageDTO {
+	dto := BankCategoryPageDTO{
+		ID: p.Category.ID, Title: p.Category.Title, BankName: p.Category.BankName,
+		Emoji:    rowEmoji(p.Category.Emoji, p.Category.CanonicalEmoji),
+		IsCustom: p.Category.IsCustom, Mine: p.Category.Mine, MonthRecorded: p.MonthRecorded,
+		Offers: []CategoryMonthOfferDTO{}, Codes: []CategoryCodeDTO{}, EcosystemCodes: []EcosystemCodeDTO{}, Shops: []CategoryShopDTO{},
+		AllPurchases: p.Category.AllPurchases, BankService: p.Category.BankService,
+		SourceURL: p.URL,
+	}
+	for _, o := range p.Offers {
+		dto.Offers = append(dto.Offers, CategoryMonthOfferDTO{LookupEntryDTO: lookupEntryDTO(o.Entry), Selected: o.Selected})
+	}
+	for _, c := range p.Codes {
+		code := fmt.Sprintf("%04d", c.MCC)
+		if isEcosystemCode(c.MCC) {
+			dto.EcosystemCodes = append(dto.EcosystemCodes, EcosystemCodeDTO{MCC: code, Name: c.Name, Services: listedServices(c.Note), Note: c.Note})
+			continue
+		}
+		dto.Codes = append(dto.Codes, CategoryCodeDTO{MCC: code, Name: c.Name, Note: c.Note, Fold: c.Fold})
+	}
+	for _, s := range p.Shops {
+		dto.Shops = append(dto.Shops, CategoryShopDTO(s))
+	}
+	if p.CapturedOn != nil {
+		dto.CapturedOn = p.CapturedOn.Format(time.DateOnly)
+	}
+	return dto
+}
+
 func lookupEntryDTOPtr(e *LookupEntry) *LookupEntryDTO {
 	if e == nil {
 		return nil
@@ -726,24 +822,26 @@ type BankCategoryDTO struct {
 // own one or fills such a hole — the row falls back to best when friends
 // are hidden, it never vanishes (redesign 2026-08-06).
 type OverviewCategoryDTO struct {
-	CategoryID      int64              `json:"category_id"`
-	Slug            string             `json:"slug"`
-	TitleRu         string             `json:"title_ru"`
-	Emoji           string             `json:"emoji,omitempty" doc:"canonical category icon for the list"`
-	Best            *LookupEntryDTO    `json:"best,omitempty" doc:"the viewer's own best card; absent when only a friend covers the category"`
-	FriendBest      *LookupEntryDTO    `json:"friend_best,omitempty" doc:"a friend's card that wins the ranking or fills a hole"`
-	Available       *AvailableEntryDTO `json:"available,omitempty" doc:"best «можно выбрать» row while nothing is selected for the category — the feed's dashed state"`
-	FriendAvailable *AvailableEntryDTO `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only: offer_id is 0, picking is the owner's action"`
-	OthersCount     int                `json:"others_count" doc:"other own cards beyond best; friends are not counted"`
-	BankStack       []BankStackDTO     `json:"bank_stack,omitempty" doc:"every bank where the category exists this month, rank order — the row's overlap logos"`
+	CategoryID      int64               `json:"category_id"`
+	Slug            string              `json:"slug"`
+	TitleRu         string              `json:"title_ru"`
+	Emoji           string              `json:"emoji,omitempty" doc:"canonical category icon for the list"`
+	Best            *LookupEntryDTO     `json:"best,omitempty" doc:"the viewer's own best card; absent when only a friend covers the category"`
+	FriendBest      *LookupEntryDTO     `json:"friend_best,omitempty" doc:"a friend's card that wins the ranking or fills a hole"`
+	Available       *AvailableEntryDTO  `json:"available,omitempty" doc:"best «можно выбрать» row while nothing is selected for the category — the feed's dashed state"`
+	Pickable        []AvailableEntryDTO `json:"pickable,omitempty" doc:"every own row still pickable here, whatever is already selected; search ranks them with the selected cards"`
+	FriendAvailable *AvailableEntryDTO  `json:"friend_available,omitempty" doc:"a friend's shared menu row they have not picked and still have room for — display only: offer_id is 0, picking is the owner's action"`
+	OthersCount     int                 `json:"others_count" doc:"other own cards beyond best; friends are not counted"`
+	BankStack       []BankStackDTO      `json:"bank_stack,omitempty" doc:"every bank where the category exists this month, rank order — the row's overlap logos"`
 }
 
 // PartnerFeedDTO is one партнёрка feed row (v2): its rankable entry plus
 // the lifecycle facts the row states («по 31.08», требует активации).
 type PartnerFeedDTO struct {
 	LookupEntryDTO
-	ValidTo *string `json:"valid_to,omitempty"`
-	Status  string  `json:"status" enum:"active,scheduled,expired,ended"`
+	ValidTo      *string `json:"valid_to,omitempty"`
+	Status       string  `json:"status" enum:"active,scheduled,expired,ended"`
+	CategorySlug *string `json:"category_slug,omitempty" doc:"the category an offer on a whole category covers"`
 }
 
 // OverviewPartnerChipDTO is a партнёрка chip on a bank client card (3c);
@@ -941,6 +1039,46 @@ func RegisterHTTP(api huma.API, s *Service) {
 			}
 		}
 		return &struct{ Body []BankCategoryDTO }{out}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-search", Method: http.MethodGet,
+		Path: "/api/v1/cashback/bank-categories", Summary: "Find the categories of every bank by name", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		Query string `query:"query" required:"true" minLength:"1" doc:"words of the category's title or of the general category it belongs to"`
+	}) (*struct{ Body CategorySearchDTO }, error) {
+		found, slugs, err := s.SearchBankCategories(ctx, auth.UserID(ctx), in.Query)
+		if err != nil {
+			return nil, err
+		}
+		out := &struct{ Body CategorySearchDTO }{}
+		out.Body.Categories = make([]FoundCategoryDTO, len(found))
+		for i, f := range found {
+			dto := FoundCategoryDTO{
+				ID: f.Category.ID, Title: f.Category.Title, BankName: f.Category.BankName,
+				Emoji: rowEmoji(f.Category.Emoji, f.Category.CanonicalEmoji), Mine: f.Category.Mine,
+			}
+			if f.Offer != nil {
+				dto.Offered, dto.Selected = true, f.Offer.Selected
+				dto.Percent, dto.CurrencyKind = decToStr(f.Offer.Entry.Percent), string(f.Offer.Entry.CurrencyKind)
+			}
+			out.Body.Categories[i] = dto
+		}
+		out.Body.CanonicalSlugs = append([]string{}, slugs...)
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-get", Method: http.MethodGet,
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "One bank category: its codes, conditions, source and this month's percent", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		ID int64 `path:"id"`
+	}) (*struct{ Body BankCategoryPageDTO }, error) {
+		page, err := s.BankCategory(ctx, auth.UserID(ctx), in.ID)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{ Body BankCategoryPageDTO }{bankCategoryPageDTO(page)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -1470,6 +1608,9 @@ func RegisterHTTP(api huma.API, s *Service) {
 				OthersCount:     g.OthersCount,
 				BankStack:       bankStackDTO(g.BankStack),
 			}
+			for _, a := range g.Pickable {
+				out.Body.Categories[i].Pickable = append(out.Body.Categories[i].Pickable, availableEntryDTO(a))
+			}
 		}
 		for _, g := range res.SingleBank {
 			row := OverviewSingleDTO{Title: g.Title, Emoji: g.Emoji, BankName: g.BankName}
@@ -1487,6 +1628,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				LookupEntryDTO: lookupEntryDTO(p.Entry),
 				ValidTo:        fmtDatePtr(p.ValidTo),
 				Status:         p.Status,
+				CategorySlug:   p.CategorySlug,
 			})
 		}
 		out.Body.Clients = make([]OverviewClientDTO, len(res.Clients))

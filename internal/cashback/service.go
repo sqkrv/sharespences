@@ -87,6 +87,10 @@ type Service struct {
 	// their own, over the same seam. Nil = none are known to.
 	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
 
+	// CodesOfCategory returns what the bank's documents say of one catalog row,
+	// over the same seam. Nil = nothing is known of any.
+	CodesOfCategory func(ctx context.Context, bankCategoryID int64) (CategoryCodes, error)
+
 	// Chains returns the chains with these ids and the codes to expect in
 	// them, over the same seam; an unknown id is absent. Nil = chain boards
 	// answer empty.
@@ -1056,6 +1060,10 @@ type OverviewCategoryGroup struct {
 	// state («только то, что есть или реально доступно»); once something is
 	// selected the fuller available list stays a lookup concern.
 	Available *AvailableEntry
+	// Pickable is every own row that can still be picked, whatever is
+	// already selected: search puts the best card to pay with first, and
+	// that can be one of these. The feed itself does not read it.
+	Pickable []AvailableEntry
 	// FriendAvailable is the same dashed state on a friend's shared card: a
 	// menu row they have not picked and still have room for. Display only —
 	// it carries no offer id, because picking is the owner's action. Kept
@@ -1165,6 +1173,8 @@ type OverviewPartnerRow struct {
 	Entry   LookupEntry
 	ValidTo *time.Time
 	Status  string
+	// CategorySlug is set when the offer covers a whole category.
+	CategorySlug *string
 }
 
 // OverviewSingle is one CB-01.e row: a category no canonical groups,
@@ -1383,6 +1393,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			Emoji:      emojiOf(cat),
 			Best:       own,
 			FriendBest: friendBest,
+			Pickable:   RankAvailable(availByCat[catID]),
 			BankStack:  bankStackOf(ranked.Ranked, availByCat[catID], friendAvailByCat[catID]),
 		}
 		// A friend's unpicked row is not gated on the viewer's own state, and
@@ -1397,8 +1408,8 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 		if own == nil {
 			// No own selection — the dashed state stays reachable even when
 			// a friend fills the hole (it is what the row falls back to).
-			if avail := RankAvailable(availByCat[catID]); len(avail) > 0 {
-				g.Available = &avail[0]
+			if len(g.Pickable) > 0 {
+				g.Available = &g.Pickable[0]
 			}
 			if friendBest == nil && g.Available == nil && g.FriendAvailable == nil {
 				continue // nothing active
@@ -1435,6 +1446,7 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 			TitleRu:    cat.TitleRu,
 			Emoji:      emojiOf(cat),
 			Available:  &ranked[0],
+			Pickable:   ranked,
 			BankStack:  bankStackOf(nil, ranked, friendAvailByCat[catID]),
 		}
 		if fa := RankAvailable(friendAvailByCat[catID]); len(fa) > 0 {
@@ -1594,11 +1606,15 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID, onDate time.Ti
 	for _, e := range RankActiveSelections(window.Start, partnerEntries).Ranked {
 		p := partnerByID[e.PartnerID]
 		e.Period = PartnerPeriod(p.ValidFrom, p.ValidTo)
-		res.Partners = append(res.Partners, OverviewPartnerRow{
+		row := OverviewPartnerRow{
 			Entry:   e,
 			ValidTo: p.ValidTo,
 			Status:  PartnerStatus(today, p.ValidFrom, p.ValidTo, p.EndedAt),
-		})
+		}
+		if e.PartnerScope == PartnerScopeCategory {
+			row.CategorySlug = p.CanonicalSlug
+		}
+		res.Partners = append(res.Partners, row)
 	}
 
 	// «Остальное»: best selected «За все покупки» across clients.

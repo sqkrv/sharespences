@@ -200,6 +200,60 @@ func TestImportSnapshotE2E(t *testing.T) {
 		t.Fatalf("membership = %d, want %d — 9998 must never attach", n, membershipBefore)
 	}
 
+	// the date and the address of the bank's list
+	source := func(title string) string {
+		t.Helper()
+		var s string
+		if err := pool.QueryRow(ctx, `
+			select coalesce((select captured_on || ' ' || coalesce(url, '-')
+			                 from bank_category_source where bank_category_id = bc.id), 'none')
+			from bank_category bc where title = $1`, title).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got := source("АЗС"); got != "2026-09-02 -" {
+		t.Fatalf("source of АЗС = %q, want the newest of its imports", got)
+	}
+	if got := source("Такси"); got != "2026-09-01 -" {
+		t.Fatalf("source of Такси = %q, want its own date: the last snapshot does not name it", got)
+	}
+	// Read again with no code changed, one category without codes at all.
+	taxi := func(day, url string) string {
+		return `{"schema_version": 2, "bank": "Тестбанк", "captured_at": "` + day + `",
+			"source": {"id": "test-taxi", "file": "taxi.json", "sha256": "eeee000000000000", "url": "` + url + `"},
+			"categories": [{"title": "Такси", "mcc": ["4121"],
+				"qualified": [{"mcc": "3990", "resolves_to": ["Яндекс Go"], "when": "только МИР"}]},
+				{"title": "Пустая", "mcc": []}]}`
+	}
+	if _, err := pool.Exec(ctx, `insert into bank_category (bank_id, title) values ($1, 'Пустая')`, bankID); err != nil {
+		t.Fatal(err)
+	}
+	journalBefore = count(`select count(*) from mcc_change`)
+	for _, step := range []struct {
+		day, url string
+		dryRun   bool
+		want     string
+	}{
+		{"2026-09-10", "https://bank.example/a.pdf", true, "2026-09-01 -"},
+		{"2026-09-10", "https://bank.example/a.pdf", false, "2026-09-10 https://bank.example/a.pdf"},
+		{"2026-09-05", "https://bank.example/old.pdf", false, "2026-09-10 https://bank.example/a.pdf"},
+		{"2026-09-12", "ftp://bank.example/b.pdf", false, "2026-09-12 -"},
+	} {
+		if err := ImportSnapshot(ctx, pool, []byte(taxi(step.day, step.url)), step.dryRun, t.Logf); err != nil {
+			t.Fatalf("import of %s: %v", step.day, err)
+		}
+		if got := source("Такси"); got != step.want {
+			t.Fatalf("after %s %s (dry run %v): source = %q, want %q", step.day, step.url, step.dryRun, got, step.want)
+		}
+	}
+	if got := source("Пустая"); got != "2026-09-12 -" {
+		t.Fatalf("source of a category without codes = %q", got)
+	}
+	if n := count(`select count(*) from mcc_change`); n != journalBefore {
+		t.Fatalf("lists without changes journaled %d rows", n-journalBefore)
+	}
+
 	// dry run over a changed state writes nothing
 	if err := ImportSnapshot(ctx, pool, []byte(first), true, t.Logf); err != nil {
 		t.Fatalf("dry run: %v", err)

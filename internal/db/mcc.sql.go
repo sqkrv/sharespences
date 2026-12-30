@@ -201,6 +201,25 @@ func (q *Queries) FindSimilarPointsOfSale(ctx context.Context, arg FindSimilarPo
 	return items, nil
 }
 
+const getCategorySource = `-- name: GetCategorySource :one
+select captured_on, coalesce(url, '')::text as url
+from bank_category_source
+where bank_category_id = $1
+`
+
+type GetCategorySourceRow struct {
+	CapturedOn time.Time
+	Url        string
+}
+
+// When and where the bank's list for the category was read (00058).
+func (q *Queries) GetCategorySource(ctx context.Context, bankCategoryID int64) (GetCategorySourceRow, error) {
+	row := q.db.QueryRow(ctx, getCategorySource, bankCategoryID)
+	var i GetCategorySourceRow
+	err := row.Scan(&i.CapturedOn, &i.Url)
+	return i, err
+}
+
 const getChainLogo = `-- name: GetChainLogo :one
 select image from chain_logo where chain_id = $1
 `
@@ -343,6 +362,82 @@ func (q *Queries) ListCategoriesWithCodes(ctx context.Context) ([]int64, error) 
 			return nil, err
 		}
 		items = append(items, bank_category_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCategoryCodes = `-- name: ListCategoryCodes :many
+select bcm.mcc_code, m.name, coalesce(bcm.note, '')::text as note
+from bank_category_mcc bcm
+         join mcc m on m.code = bcm.mcc_code
+where bcm.bank_category_id = $1
+order by bcm.mcc_code
+`
+
+type ListCategoryCodesRow struct {
+	MccCode int16
+	Name    string
+	Note    string
+}
+
+// One category's codes with the condition the bank puts on each.
+func (q *Queries) ListCategoryCodes(ctx context.Context, bankCategoryID int64) ([]ListCategoryCodesRow, error) {
+	rows, err := q.db.Query(ctx, listCategoryCodes, bankCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCategoryCodesRow
+	for rows.Next() {
+		var i ListCategoryCodesRow
+		if err := rows.Scan(&i.MccCode, &i.Name, &i.Note); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCategoryShops = `-- name: ListCategoryShops :many
+select c.id, c.name, r.limited, coalesce(r.note, '')::text as note
+from chain_bank_category r
+         join chain c on c.id = r.chain_id
+where r.bank_category_id = $1
+order by c.name
+`
+
+type ListCategoryShopsRow struct {
+	ID      int64
+	Name    string
+	Limited bool
+	Note    string
+}
+
+// The chains the category names: it pays there under any code.
+func (q *Queries) ListCategoryShops(ctx context.Context, bankCategoryID int64) ([]ListCategoryShopsRow, error) {
+	rows, err := q.db.Query(ctx, listCategoryShops, bankCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCategoryShopsRow
+	for rows.Next() {
+		var i ListCategoryShopsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Limited,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

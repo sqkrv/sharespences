@@ -22,6 +22,7 @@ import Search from "./pages/Search";
 import Pos from "./pages/Pos";
 import Chain from "./pages/Chain";
 import Mcc from "./pages/Mcc";
+import BankCategory from "./pages/BankCategory";
 import PosNew from "./pages/PosNew";
 import PartnerNew from "./pages/PartnerNew";
 import Friends from "./pages/Friends";
@@ -176,6 +177,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/pos" element={<Pos />} />
             <Route path="/chain/:id" element={<Chain />} />
             <Route path="/mcc/:code" element={<Mcc />} />
+            <Route path="/category/:id" element={<BankCategory />} />
             {/* The old CB-04 address — cached PWA shells and bookmarks still
                 open it: a category deep link becomes the POS view, the rest
                 lands on the search screen. */}

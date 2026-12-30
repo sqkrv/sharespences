@@ -18,8 +18,9 @@ import (
 )
 
 // ImportSnapshot parses, plans and — unless dryRun — applies one snapshot.
-// Re-importing an already-applied snapshot is a no-op. The rendered plan
-// goes through logf either way; dry-run writes nothing.
+// Re-importing an already-applied snapshot changes nothing but the date the
+// bank's list was read. The rendered plan goes through logf either way;
+// dry-run writes nothing.
 func ImportSnapshot(ctx context.Context, pool *pgxpool.Pool, data []byte, dryRun bool, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -57,10 +58,10 @@ func ImportSnapshot(ctx context.Context, pool *pgxpool.Pool, data []byte, dryRun
 		logf("dry run — nothing written")
 		return nil
 	}
-	if plan.Empty() {
-		return nil
-	}
 	if err := applyPlan(ctx, tx, bankID, snap.Source.ID, plan); err != nil {
+		return err
+	}
+	if err := recordSource(ctx, tx, snap, plan.Named); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -285,6 +286,29 @@ func applyPlan(ctx context.Context, tx pgx.Tx, bankID int32, sourceID string, pl
 		if err := journal(nil, "", exclusionCode(e), "excluded_removed", exclusionJournalNote(e)); err != nil {
 			return fmt.Errorf("mcc-import: journal exclusion remove: %w", err)
 		}
+	}
+	return nil
+}
+
+// recordSource notes when and where the named categories were read. A snapshot
+// older than the recorded one leaves it alone.
+func recordSource(ctx context.Context, tx pgx.Tx, snap *Snapshot, named []CatalogEntry) error {
+	capturedOn, err := snap.CapturedOn()
+	if err != nil {
+		return fmt.Errorf("mcc-import: captured_at: %w", err)
+	}
+	ids := make([]int64, len(named))
+	for i, c := range named {
+		ids[i] = c.ID
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into bank_category_source (bank_category_id, captured_on, url)
+		select distinct id, $2::date, nullif($3, '') from unnest($1::bigint[]) id
+		on conflict (bank_category_id) do update
+			set captured_on = excluded.captured_on, url = excluded.url
+			where excluded.captured_on >= bank_category_source.captured_on`,
+		ids, capturedOn, snap.PublicURL()); err != nil {
+		return fmt.Errorf("mcc-import: record source: %w", err)
 	}
 	return nil
 }

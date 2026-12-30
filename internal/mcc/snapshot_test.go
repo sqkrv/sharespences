@@ -24,6 +24,7 @@ func TestParseSnapshotValidation(t *testing.T) {
 		"schema_version 1":  `{"schema_version": 1, "bank": "Б", "captured_at": "д", "source": {"file": "f", "sha256": "s"}}`,
 		"bank, captured_at": `{"schema_version": 2, "source": {"file": "f", "sha256": "s"}}`,
 		"source.id":         `{"schema_version": 2, "bank": "Б", "captured_at": "д", "source": {"file": "f", "sha256": "s"}}`,
+		"want YYYY-MM-DD":   `{"schema_version": 2, "bank": "Б", "captured_at": "д", "source": {"id": "i", "file": "f", "sha256": "s"}}`,
 		"bad MCC":           `{` + snapshotHead + `, "categories": [{"title": "АЗС", "mcc": ["55A1"]}]}`,
 		"want 4 digits":     `{` + snapshotHead + `, "categories": [{"title": "АЗС", "mcc": ["742"]}]}`,
 		"empty title":       `{` + snapshotHead + `, "categories": [{"title": "", "mcc": ["5541"]}]}`,
@@ -53,6 +54,22 @@ func TestParseSnapshotValidation(t *testing.T) {
 	changes := descriptorsAsExclusions(s.Exclusions.Descriptors)
 	if changes[1].Note != "в списке с 01.01.2026" || changes[1].Value != "GK SDEK" {
 		t.Fatalf("descriptor note lost in exclusion change: %+v", changes[1])
+	}
+}
+
+func TestSnapshotPublicURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://bank.example/list.pdf": "https://bank.example/list.pdf",
+		"http://bank.example/list.pdf":  "http://bank.example/list.pdf",
+		"":                              "",
+		"list.pdf":                      "",
+		"javascript:alert(1)":           "",
+		"file:///home/list.pdf":         "",
+	} {
+		s := Snapshot{Source: SnapshotSource{URL: in}}
+		if got := s.PublicURL(); got != want {
+			t.Errorf("PublicURL(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

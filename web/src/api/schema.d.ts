@@ -322,7 +322,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Find the categories of every bank by name */
+        get: operations["cashback-bank-category-search"];
         put?: never;
         /** Add a custom category to a bank's picker catalog (visible to its author only) */
         post: operations["cashback-bank-category-create"];
@@ -339,7 +340,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One bank category: its codes, conditions, source and this month's percent */
+        get: operations["cashback-bank-category-get"];
         put?: never;
         post?: never;
         /** Delete one of your own custom catalog rows */
@@ -1902,6 +1904,38 @@ export interface components {
             other_spelling?: string;
             title: string;
         };
+        BankCategoryPageDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BankCategoryPageDTO.json
+             */
+            readonly $schema?: string;
+            /** @description the category is for any purchase, so it has no codes of its own */
+            all_purchases: boolean;
+            bank_name: string;
+            /** @description pays through a service of the bank only */
+            bank_service: boolean;
+            /** @description YYYY-MM-DD the bank's list was read; absent when unknown */
+            captured_on?: string;
+            codes: components["schemas"]["CategoryCodeDTO"][] | null;
+            ecosystem_codes: components["schemas"]["EcosystemCodeDTO"][] | null;
+            emoji?: string;
+            /** Format: int64 */
+            id: number;
+            is_custom: boolean;
+            /** @description the caller has this bank */
+            mine: boolean;
+            /** @description the caller has a menu of this bank for today */
+            month_recorded: boolean;
+            /** @description the category in the caller's own menus today, the chosen first */
+            offers: components["schemas"]["CategoryMonthOfferDTO"][] | null;
+            /** @description chains the category pays in under any code */
+            shops: components["schemas"]["CategoryShopDTO"][] | null;
+            /** @description the bank's published document */
+            source_url?: string;
+            title: string;
+        };
         BankClientDTO: {
             /**
              * Format: uri
@@ -2354,6 +2388,78 @@ export interface components {
             /** Format: date-time */
             selected_at: string;
         };
+        CategoryCodeDTO: {
+            /**
+             * @description the list is long and has many codes of single companies of this kind: show them as one row
+             * @enum {string}
+             */
+            fold?: "airline" | "car_rental" | "hotel";
+            mcc: string;
+            name: string;
+            /** @description the condition the bank puts on the code, in its own words */
+            note?: string;
+        };
+        CategoryMonthOfferDTO: {
+            /**
+             * Format: int64
+             * @description absent when the row belongs to no single client — a bank-wide партнёрка
+             */
+            bank_client_id?: number;
+            bank_name: string;
+            cap_per_category?: string;
+            cap_scope?: string;
+            cap_value?: string;
+            client_label: string;
+            /** @description which purchases the bank's row for this shop pays for, in words */
+            condition?: string;
+            currency_kind: string;
+            /** @description the row's icon: its catalog row's, else the canonical's */
+            emoji?: string;
+            /** @description карта друга («картой Стаса»); пусто — своя карта. Caps на карте друга не сериализуются никогда */
+            friend_name?: string;
+            friend_username?: string;
+            holder_label?: string;
+            kind: string;
+            /** @description партнёрка: a purchase below this earns nothing */
+            min_amount?: string;
+            needs_activation?: boolean;
+            /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
+            offer_cap_value?: string;
+            /** Format: int64 */
+            partner_id?: number;
+            /** @enum {string} */
+            partner_scope?: "merchant" | "category" | "";
+            percent?: string;
+            period_end: string;
+            period_start: string;
+            points_label?: string;
+            /** @description the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match */
+            purchase_ceiling?: string;
+            /** @description the bank's tariffs differ and this is the ordinary one: the card's own is not known */
+            purchase_ceiling_ordinary?: boolean;
+            /**
+             * @description excess: only the part above it earns nothing; whole: a purchase of this amount or more earns nothing; unstated: the bank does not say
+             * @enum {string}
+             */
+            purchase_ceiling_over?: "excess" | "whole" | "unstated" | "";
+            /**
+             * Format: int32
+             * @description only full steps of this many rubles are counted, per purchase; absent = the exact amount. Set by the MCC board
+             */
+            purchase_step?: number;
+            /** @description the bank's own menu title — names the mechanic on marked super/special rows («Пятница») */
+            raw_title: string;
+            /**
+             * @description how the cashback of one purchase becomes a whole number; absent = it stays exact or the bank does not say. Set by the MCC board
+             * @enum {string}
+             */
+            reward_rounding?: "down" | "nearest" | "";
+            selected: boolean;
+            /** @description percent is a sum: the client's own monthly pick. Set together with stacked_super (invariant 6 amendment 2026-07-31) */
+            stacked_regular?: string;
+            /** @description the барабан granted on top of that pick — mark the row «барабан» when this is set */
+            stacked_super?: string;
+        };
         CategoryOfferBody: {
             /**
              * Format: uri
@@ -2404,6 +2510,26 @@ export interface components {
             selected_at?: string;
             /** Format: int64 */
             selection_id?: number;
+        };
+        CategorySearchDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/CategorySearchDTO.json
+             */
+            readonly $schema?: string;
+            /** @description general categories found through the banks' own titles, when none matches by its own */
+            canonical_slugs: string[] | null;
+            /** @description own-title matches first */
+            categories: components["schemas"]["FoundCategoryDTO"][] | null;
+        };
+        CategoryShopDTO: {
+            /** Format: int64 */
+            chain_id: number;
+            /** @description pays for some of the purchases only, which note names */
+            limited: boolean;
+            name: string;
+            note?: string;
         };
         ChainAvailableDTO: {
             /**
@@ -2704,6 +2830,14 @@ export interface components {
             raw_title: string;
             selected: boolean;
         };
+        EcosystemCodeDTO: {
+            mcc: string;
+            name: string;
+            /** @description the condition in the bank's own words */
+            note?: string;
+            /** @description the services that count; absent when the bank names none */
+            services?: string[] | null;
+        };
         EmailCodeDTO: {
             /**
              * Format: uri
@@ -2768,6 +2902,23 @@ export interface components {
             IsSet: boolean;
             /** Format: int64 */
             Size: number;
+        };
+        FoundCategoryDTO: {
+            bank_name: string;
+            /** @enum {string} */
+            currency_kind?: "rub" | "points" | "unknown";
+            emoji?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description the caller has this bank */
+            mine: boolean;
+            /** @description one of the caller's own menus has the category today */
+            offered: boolean;
+            /** @description of the chosen offer, else of the best one */
+            percent?: string;
+            /** @description and it is chosen there */
+            selected: boolean;
+            title: string;
         };
         FoundUserDTO: {
             /**
@@ -3232,6 +3383,8 @@ export interface components {
              * @description other own cards beyond best; friends are not counted
              */
             others_count: number;
+            /** @description every own row still pickable here, whatever is already selected; search ranks them with the selected cards */
+            pickable?: components["schemas"]["AvailableEntryDTO"][] | null;
             slug: string;
             title_ru: string;
         };
@@ -3323,6 +3476,8 @@ export interface components {
             cap_per_category?: string;
             cap_scope?: string;
             cap_value?: string;
+            /** @description the category an offer on a whole category covers */
+            category_slug?: string;
             client_label: string;
             /** @description which purchases the bank's row for this shop pays for, in words */
             condition?: string;
@@ -4874,6 +5029,38 @@ export interface operations {
             };
         };
     };
+    "cashback-bank-category-search": {
+        parameters: {
+            query: {
+                /** @description words of the category's title or of the general category it belongs to */
+                query: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategorySearchDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "cashback-bank-category-create": {
         parameters: {
             query?: never;
@@ -4894,6 +5081,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankCategoryDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankCategoryPageDTO"];
                 };
             };
             /** @description Error */

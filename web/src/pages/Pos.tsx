@@ -13,9 +13,13 @@ import {
   FRIENDS_KEY,
   POS_TYPE_RU,
   categoryCap,
+  categoryRows,
   dayWords,
   groupDigits,
   initWithFriends,
+  isOneShop,
+  leadOf,
+  monthIn,
   monthKey,
   plural,
   todayISO,
@@ -73,10 +77,6 @@ function stateOf(e: LookupEntry): { dot: string; word: string; tone: string } {
   if (e.kind === "super" || e.kind === "special") return { dot: "bg-gold", word: "выдано банком", tone: "text-gold" };
   return { dot: "bg-mint", word: "выбрана", tone: "text-mint" };
 }
-
-// A партнёрка for one shop ranks in its category as a lead, not as the answer:
-// the screen does not know the shop, so it cannot headline.
-const isOneShop = (e: LookupEntry) => e.kind === "partner" && e.partner_scope !== "category";
 
 // What stands between a партнёрка and its percent: where, and whether it is on.
 function PartnerConditions({ e }: { e: LookupEntry }) {
@@ -851,13 +851,26 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
   );
 }
 
+// The sub-line of a card whose category is still to be chosen.
+function PickLine({ e }: { e: BoardAvailable }) {
+  return (
+    <>
+      <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
+      <span className="font-semibold text-tx3">можно выбрать</span>
+      {verdictNote(e) && <Chip>{verdictNote(e)}</Chip>}
+      <span className="text-tx4">{e.raw_title}</span>
+      {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+    </>
+  );
+}
+
 // The category screen (?cat=): the canonical lookup, kept on the 2b verdict
 // layout — a category is not MCC-driven and stays canonical by design.
 function CategoryScreen({ slug }: { slug: string }) {
   const categories = useCategories();
   const cards = useCards();
   const [withFriends, setWithFriends] = useState(initWithFriends);
-  const [showBase, setShowBase] = useState(false);
+  const [baseToggled, setBaseToggled] = useState(false);
   const { openClient, openEntry, sheet } = useOpenEntry();
   const canon = (categories.data ?? []).find((c) => c.slug === slug);
   const title = canon?.title_ru ?? "Категория";
@@ -883,12 +896,19 @@ function CategoryScreen({ slug }: { slug: string }) {
   // screen with no way to hide it — the defect the MCC board had.
   const friendAvailable = withFriends ? (lookup.data?.friend_available ?? []) : [];
   const hasFriendCards = rankedAll.some((e) => e.friend_name) || (lookup.data?.friend_available ?? []).length > 0;
-  const ranked = withFriends ? rankedAll : rankedAll.filter((e) => !e.friend_name);
-  const best = ranked.find((e) => !isOneShop(e));
-  const others = ranked.filter((e) => e !== best);
-  const available = lookup.data?.available ?? [];
+  const rows = categoryRows(rankedAll.filter((e) => withFriends || !e.friend_name), lookup.data?.available ?? []);
+  const bestRow = leadOf(rows);
+  const best = bestRow?.e;
+  const others = rows.filter((r) => r !== bestRow);
   const blocked = lookup.data?.blocked ?? [];
+  const services = lookup.data?.services ?? [];
   const baseClients = (lookup.data?.fallback ?? []).filter((e) => !e.friend_name);
+  // With no card for the category itself, «Кешбэк на всё» is the answer and
+  // opens unfolded.
+  const showBase = baseToggled !== (rows.length === 0);
+  const nothing =
+    lookup.data != null &&
+    rows.length + blocked.length + services.length + baseClients.length + friendAvailable.length === 0;
   const cardChipsOf = (e: LookupEntry) =>
     (cards.data ?? [])
       .filter((c) => c.bank_client_id === e.bank_client_id)
@@ -911,9 +931,11 @@ function CategoryScreen({ slug }: { slug: string }) {
       {best && (
         <div
           data-sid="CB-11.a"
-          className="relative isolate flex w-full items-center gap-3 border-b border-brd px-0.5 pb-3 text-left"
+          className={`relative isolate flex w-full items-center gap-3 text-left ${
+            bestRow?.pick ? "rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-3" : "border-b border-brd px-0.5 pb-3"
+          }`}
         >
-          <RowTap entry={best} onClick={() => openEntry(best)} />
+          <RowTap entry={best} onClick={() => (bestRow?.pick ? openClient(best.bank_client_id) : openEntry(best))} />
           <BankBadge name={best.bank_name} size={38} />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[17px] leading-tight font-extrabold tracking-tight">
@@ -926,7 +948,9 @@ function CategoryScreen({ slug }: { slug: string }) {
                 whether the percent survives the purchase — was the first to
                 go. Chips wrap instead, and the mechanic keeps its gold. */}
             <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium empty:hidden">
-              {best.friend_name ? (
+              {bestRow?.pick ? (
+                <PickLine e={bestRow.pick} />
+              ) : best.friend_name ? (
                 <span className="text-tx3">попроси оплатить — @{best.friend_username}</span>
               ) : (
                 <>
@@ -945,16 +969,20 @@ function CategoryScreen({ slug }: { slug: string }) {
             </p>
           </div>
           <span className="flex-none text-right">
-            <PctRate entry={best} className="text-[40px] leading-[.8] tracking-tighter" />
+            <PctRate entry={best} unpicked={bestRow?.pick != null} className="text-[40px] leading-[.8] tracking-tighter" />
           </span>
           {CHEVRON}
         </div>
       )}
 
-      {lookup.data?.message && !best && (
+      {nothing && (
         <Card className="space-y-1.5 p-4 text-center">
-          <p className="text-sm font-semibold text-tx2">{lookup.data.message}</p>
-          <p className="text-[10.5px] font-medium text-tx4">Карта попадает сюда, когда эта категория есть у банка и выбрана.</p>
+          <p className="text-sm font-semibold text-tx2">
+            {hasFriendCards ? "Эта категория есть только у друзей" : `В ${monthIn(todayISO())} этой категории нет в твоих списках`}
+          </p>
+          <p className="text-[12px] font-medium text-tx3">
+            {hasFriendCards ? "Включи карты друзей, чтобы их увидеть." : "Если она есть в приложении банка, добавь её в категории месяца."}
+          </p>
         </Card>
       )}
 
@@ -987,13 +1015,33 @@ function CategoryScreen({ slug }: { slug: string }) {
                 {best ? "Остальные банки" : "Только в отдельных магазинах"}
               </p>
             )}
-            {/* Prefixed: the available list below keys by offer_id, and a
-                fresh install numbers offers from 1 — bare indices collided. */}
-            {others.map((e, i) => {
+            {others.map(({ key, e, pick }) => {
+              if (pick) {
+                return (
+                  <div
+                    key={key}
+                    className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
+                  >
+                    <RowTap entry={e} onClick={() => openClient(e.bank_client_id)} />
+                    <BankBadge name={e.bank_name} size={26} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13.5px] font-bold">
+                        {e.bank_name}
+                        <HolderChip label={e.holder_label} />
+                      </p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
+                        <PickLine e={pick} />
+                      </p>
+                    </div>
+                    <PctRate entry={e} unpicked className="text-[15px]" />
+                    {CHEVRON}
+                  </div>
+                );
+              }
               const st = stateOf(e);
               return (
                 <div
-                  key={`o${i}`}
+                  key={key}
                   className={`relative isolate flex w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left ${e.friend_name ? "border-acc/40 bg-srf" : "border-brd2 bg-srf"}`}
                 >
                   <RowTap entry={e} onClick={() => openEntry(e)} />
@@ -1028,40 +1076,15 @@ function CategoryScreen({ slug }: { slug: string }) {
                 </div>
               );
             })}
-            {!best && others.length > 0 && available.length > 0 && (
-              <p className="mx-0.5 pt-1 text-[10.5px] font-extrabold tracking-[.14em] text-tx3 uppercase">Можно выбрать</p>
-            )}
-            {available.map((e) => (
-              <div
-                key={e.offer_id}
-                className="relative isolate flex w-full items-center gap-2.5 rounded-2xl border border-dashed border-dash bg-srf/50 px-3 py-2.5 text-left"
-              >
-                <RowTap entry={e} onClick={() => openClient(e.bank_client_id)} />
-                <BankBadge name={e.bank_name} size={26} />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13.5px] font-bold">
-                    {e.bank_name}
-                    <HolderChip label={e.holder_label} />
-                  </p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
-                    <span className="h-1.5 w-1.5 flex-none rounded-full border-[1.5px] border-tx4" />
-                    <span className="font-semibold text-tx3">{["можно выбрать", verdictNote(e)].filter(Boolean).join(" · ")}</span>
-                    <span className="text-tx4">{e.raw_title}</span>
-                  </p>
-                </div>
-                <PctRate entry={e} unpicked className="text-[15px]" />
-                {CHEVRON}
-              </div>
-            ))}
           </div>
 
-          <OtherWays title={best || others.length + available.length > 0 ? "Или через…" : "Только через…"} cards={lookup.data.services} sid="CB-11.k" />
+          <OtherWays title={rows.length > 0 ? "Или через…" : "Только через…"} cards={services} sid="CB-11.k" />
 
           <BlockedRows rows={blocked} friendRows={friendAvailable} />
 
           {baseClients.length > 0 && (
             <div className="rounded-xl border border-brd bg-srf/60 px-3 py-2.5" data-sid="CB-11.f">
-              <button type="button" onClick={() => setShowBase(!showBase)} className="flex w-full items-center gap-2 text-left">
+              <button type="button" onClick={() => setBaseToggled(!baseToggled)} className="flex w-full items-center gap-2 text-left">
                 <span className="min-w-0 flex-1 text-xs font-semibold text-tx4">
                   Кешбэк на всё · {baseClients.length} —{" "}
                   {baseClients.map((e) => (e.holder_label ? `${e.bank_name} · ${e.holder_label}` : e.bank_name)).join(", ")}
