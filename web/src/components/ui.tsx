@@ -271,11 +271,13 @@ export function SegTabs<T extends string>({
   onChange,
   options,
   sid,
+  disabled,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string; icon?: ReactNode }[]; // the icon stands above the label
   sid?: string; // dev-mode region ID; the generic props rule out a props spread
+  disabled?: boolean;
 }) {
   return (
     <div data-sid={sid} className="flex gap-1 rounded-2xl border border-brd2 bg-srf2 p-1">
@@ -283,6 +285,8 @@ export function SegTabs<T extends string>({
         <button
           key={o.value}
           type="button"
+          disabled={disabled}
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={`flex-1 rounded-[10px] py-2 text-center transition ${
             o.icon ? "flex flex-col items-center gap-1 text-[11.5px]" : "text-[12.5px]"

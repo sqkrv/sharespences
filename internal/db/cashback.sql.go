@@ -218,7 +218,7 @@ func (q *Queries) CreateCategoryOffer(ctx context.Context, arg CreateCategoryOff
 const createOfferPeriod = `-- name: CreateOfferPeriod :one
 insert into offer_period (bank_client_id, period_start, period_end)
 values ($1, $2, $3)
-returning id, period_start, period_end, max_categories_override, bank_client_id
+returning id, period_start, period_end, max_categories_override, bank_client_id, currency_kind
 `
 
 type CreateOfferPeriodParams struct {
@@ -236,6 +236,7 @@ func (q *Queries) CreateOfferPeriod(ctx context.Context, arg CreateOfferPeriodPa
 		&i.PeriodEnd,
 		&i.MaxCategoriesOverride,
 		&i.BankClientID,
+		&i.CurrencyKind,
 	)
 	return i, err
 }
@@ -584,7 +585,7 @@ func (q *Queries) GetCanonicalCategoryBySlug(ctx context.Context, slug string) (
 }
 
 const getOfferPeriodForUser = `-- name: GetOfferPeriodForUser :one
-select op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id, cl.bank_id, cl.label as holder_label, cl.program_tier_id, b.name as bank_name
+select op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id, op.currency_kind, cl.bank_id, cl.label as holder_label, cl.program_tier_id, b.name as bank_name
 from offer_period op
          join bank_client cl on cl.id = op.bank_client_id
          join bank b on b.id = cl.bank_id
@@ -603,6 +604,7 @@ type GetOfferPeriodForUserRow struct {
 	PeriodEnd             time.Time
 	MaxCategoriesOverride *int32
 	BankClientID          int64
+	CurrencyKind          NullCashbackCurrencyKind
 	BankID                int32
 	HolderLabel           *string
 	ProgramTierID         *int64
@@ -618,6 +620,7 @@ func (q *Queries) GetOfferPeriodForUser(ctx context.Context, arg GetOfferPeriodF
 		&i.PeriodEnd,
 		&i.MaxCategoriesOverride,
 		&i.BankClientID,
+		&i.CurrencyKind,
 		&i.BankID,
 		&i.HolderLabel,
 		&i.ProgramTierID,
@@ -772,7 +775,7 @@ func (q *Queries) GetPartnerOfferForUser(ctx context.Context, arg GetPartnerOffe
 }
 
 const getProgram = `-- name: GetProgram :one
-select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, points_summary, points_expiry, points_rules_url, points_checked_on, purchase_step, reward_rounding, ecosystem_own_code
+select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, points_summary, points_expiry, points_rules_url, points_checked_on, purchase_step, reward_rounding, ecosystem_own_code, currency_choice
 from cashback_program
 where id = $1
 `
@@ -799,6 +802,7 @@ func (q *Queries) GetProgram(ctx context.Context, id int64) (CashbackProgram, er
 		&i.PurchaseStep,
 		&i.RewardRounding,
 		&i.EcosystemOwnCode,
+		&i.CurrencyChoice,
 	)
 	return i, err
 }
@@ -1149,7 +1153,7 @@ func (q *Queries) ListOfferPeriodAttachments(ctx context.Context, offerPeriodID 
 }
 
 const listOfferPeriodsForUser = `-- name: ListOfferPeriodsForUser :many
-select op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id,
+select op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id, op.currency_kind,
        cl.bank_id,
        cl.label          as holder_label,
        b.name            as bank_name,
@@ -1171,6 +1175,7 @@ type ListOfferPeriodsForUserRow struct {
 	PeriodEnd             time.Time
 	MaxCategoriesOverride *int32
 	BankClientID          int64
+	CurrencyKind          NullCashbackCurrencyKind
 	BankID                int32
 	HolderLabel           *string
 	BankName              string
@@ -1196,6 +1201,7 @@ func (q *Queries) ListOfferPeriodsForUser(ctx context.Context, userID uuid.UUID)
 			&i.PeriodEnd,
 			&i.MaxCategoriesOverride,
 			&i.BankClientID,
+			&i.CurrencyKind,
 			&i.BankID,
 			&i.HolderLabel,
 			&i.BankName,
@@ -1226,6 +1232,7 @@ select co.id                     as category_offer_id,
        op.period_start,
        op.period_end,
        op.max_categories_override,
+       op.currency_kind          as period_currency_kind,
        cl.label                  as holder_label,
        b.id                      as bank_id,
        b.name                    as bank_name,
@@ -1285,6 +1292,7 @@ type ListOffersForClientsRow struct {
 	PeriodStart           time.Time
 	PeriodEnd             time.Time
 	MaxCategoriesOverride *int32
+	PeriodCurrencyKind    NullCashbackCurrencyKind
 	HolderLabel           *string
 	BankID                int32
 	BankName              string
@@ -1332,6 +1340,7 @@ func (q *Queries) ListOffersForClients(ctx context.Context, clientIds []int64) (
 			&i.PeriodStart,
 			&i.PeriodEnd,
 			&i.MaxCategoriesOverride,
+			&i.PeriodCurrencyKind,
 			&i.HolderLabel,
 			&i.BankID,
 			&i.BankName,
@@ -1634,7 +1643,7 @@ func (q *Queries) ListPointsUses(ctx context.Context) ([]PointsUse, error) {
 
 const listPrograms = `-- name: ListPrograms :many
 
-select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.points_summary, cp.points_expiry, cp.points_rules_url, cp.points_checked_on, cp.purchase_step, cp.reward_rounding, cp.ecosystem_own_code, b.name as bank_name
+select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.points_summary, cp.points_expiry, cp.points_rules_url, cp.points_checked_on, cp.purchase_step, cp.reward_rounding, cp.ecosystem_own_code, cp.currency_choice, b.name as bank_name
 from cashback_program cp
          join bank b on b.id = cp.bank_id
 order by cp.id
@@ -1659,6 +1668,7 @@ type ListProgramsRow struct {
 	PurchaseStep      *int32
 	RewardRounding    *string
 	EcosystemOwnCode  bool
+	CurrencyChoice    bool
 	BankName          string
 }
 
@@ -1694,6 +1704,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.PurchaseStep,
 			&i.RewardRounding,
 			&i.EcosystemOwnCode,
+			&i.CurrencyChoice,
 			&i.BankName,
 		); err != nil {
 			return nil, err
@@ -1899,6 +1910,7 @@ select co.id                     as category_offer_id,
        op.period_start,
        op.period_end,
        op.max_categories_override,
+       op.currency_kind          as period_currency_kind,
        cl.label                  as holder_label,
        b.id                      as bank_id,
        b.name                    as bank_name,
@@ -1963,6 +1975,7 @@ type ListUserOffersRow struct {
 	PeriodStart           time.Time
 	PeriodEnd             time.Time
 	MaxCategoriesOverride *int32
+	PeriodCurrencyKind    NullCashbackCurrencyKind
 	HolderLabel           *string
 	BankID                int32
 	BankName              string
@@ -2008,6 +2021,7 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 			&i.PeriodStart,
 			&i.PeriodEnd,
 			&i.MaxCategoriesOverride,
+			&i.PeriodCurrencyKind,
 			&i.HolderLabel,
 			&i.BankID,
 			&i.BankName,
@@ -2162,6 +2176,39 @@ func (q *Queries) ReopenPartnerOfferForUser(ctx context.Context, arg ReopenPartn
 	return result.RowsAffected(), nil
 }
 
+const setOfferPeriodCurrency = `-- name: SetOfferPeriodCurrency :one
+update offer_period op
+set currency_kind = $1
+from bank_client cl
+         join cashback_program cp on cp.bank_id = cl.bank_id
+where op.id = $2
+  and cl.id = op.bank_client_id
+  and cl.user_id = $3
+  and cp.currency_choice
+returning op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id, op.currency_kind
+`
+
+type SetOfferPeriodCurrencyParams struct {
+	CurrencyKind NullCashbackCurrencyKind
+	ID           int64
+	UserID       uuid.UUID
+}
+
+// Only a program with the choice has months of their own currency.
+func (q *Queries) SetOfferPeriodCurrency(ctx context.Context, arg SetOfferPeriodCurrencyParams) (OfferPeriod, error) {
+	row := q.db.QueryRow(ctx, setOfferPeriodCurrency, arg.CurrencyKind, arg.ID, arg.UserID)
+	var i OfferPeriod
+	err := row.Scan(
+		&i.ID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.MaxCategoriesOverride,
+		&i.BankClientID,
+		&i.CurrencyKind,
+	)
+	return i, err
+}
+
 const setOfferPeriodMaxOverride = `-- name: SetOfferPeriodMaxOverride :one
 update offer_period op
 set max_categories_override = $3
@@ -2169,7 +2216,7 @@ from bank_client cl
 where op.id = $1
   and cl.id = op.bank_client_id
   and cl.user_id = $2
-returning op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id
+returning op.id, op.period_start, op.period_end, op.max_categories_override, op.bank_client_id, op.currency_kind
 `
 
 type SetOfferPeriodMaxOverrideParams struct {
@@ -2187,6 +2234,7 @@ func (q *Queries) SetOfferPeriodMaxOverride(ctx context.Context, arg SetOfferPer
 		&i.PeriodEnd,
 		&i.MaxCategoriesOverride,
 		&i.BankClientID,
+		&i.CurrencyKind,
 	)
 	return i, err
 }

@@ -84,7 +84,7 @@ func httpErr(err error) error {
 	case errors.Is(err, ErrOutsidePeriod), errors.Is(err, ErrInvalidPeriod),
 		errors.Is(err, ErrBankCategoryWrongBank), errors.Is(err, ErrRecognitionImages),
 		errors.Is(err, ErrInvalidEmoji), errors.Is(err, ErrBankCategoryRequired),
-		errors.Is(err, ErrPercentRequired):
+		errors.Is(err, ErrPercentRequired), errors.Is(err, ErrNoCurrencyChoice):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, ErrRecognitionBusy):
 		return huma.Error409Conflict(err.Error())
@@ -109,6 +109,7 @@ type ProgramDTO struct {
 	PeriodType        string  `json:"period_type"`
 	SelectionMode     string  `json:"selection_mode"`
 	CurrencyKind      string  `json:"currency_kind"`
+	CurrencyChoice    bool    `json:"currency_choice,omitempty" doc:"the client chooses points or rubles for every month; currency_kind is what a month without a choice pays in"`
 	PointsLabel       *string `json:"points_label,omitempty"`
 	SelectionOpensDay *int32  `json:"selection_opens_day,omitempty"`
 	// The two policy axes selection_mode does NOT capture (migration 00008):
@@ -149,7 +150,7 @@ func programDTO(p db.CashbackProgram, bankName string) ProgramDTO {
 	return ProgramDTO{
 		ID: p.ID, BankID: p.BankID, BankName: bankName, Name: p.Name,
 		PeriodType: string(p.PeriodType), SelectionMode: string(p.SelectionMode),
-		CurrencyKind: string(p.CurrencyKind), PointsLabel: p.PointsLabel,
+		CurrencyKind: string(p.CurrencyKind), CurrencyChoice: p.CurrencyChoice, PointsLabel: p.PointsLabel,
 		SelectionOpensDay: p.SelectionOpensDay,
 		MidPeriodAdd:      string(p.MidPeriodAdd), Activation: string(p.Activation),
 		Notes:         p.Notes,
@@ -179,20 +180,26 @@ func tierDTO(t db.ProgramTier) TierDTO {
 }
 
 type OfferPeriodDTO struct {
-	ID                    int64  `json:"id"`
-	BankClientID          int64  `json:"bank_client_id"`
-	PeriodStart           string `json:"period_start"`
-	PeriodEnd             string `json:"period_end"`
-	MaxCategoriesOverride *int32 `json:"max_categories_override,omitempty"`
+	ID                    int64   `json:"id"`
+	BankClientID          int64   `json:"bank_client_id"`
+	PeriodStart           string  `json:"period_start"`
+	PeriodEnd             string  `json:"period_end"`
+	MaxCategoriesOverride *int32  `json:"max_categories_override,omitempty"`
+	CurrencyKind          *string `json:"currency_kind,omitempty" enum:"rub,points" doc:"the currency chosen for this period; absent = the program's own"`
 }
 
 func offerPeriodDTO(p db.OfferPeriod) OfferPeriodDTO {
-	return OfferPeriodDTO{
+	dto := OfferPeriodDTO{
 		ID: p.ID, BankClientID: p.BankClientID,
 		PeriodStart:           p.PeriodStart.Format("2006-01-02"),
 		PeriodEnd:             p.PeriodEnd.Format("2006-01-02"),
 		MaxCategoriesOverride: p.MaxCategoriesOverride,
 	}
+	if p.CurrencyKind.Valid {
+		ck := string(p.CurrencyKind.CashbackCurrencyKind)
+		dto.CurrencyKind = &ck
+	}
+	return dto
 }
 
 type categoryOfferBody struct {
@@ -1001,7 +1008,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			// SPA's one-shot detection (2j) reads them off this list.
 			out[i] = programDTO(db.CashbackProgram{
 				ID: r.ID, BankID: r.BankID, Name: r.Name, PeriodType: r.PeriodType,
-				SelectionMode: r.SelectionMode, CurrencyKind: r.CurrencyKind,
+				SelectionMode: r.SelectionMode, CurrencyKind: r.CurrencyKind, CurrencyChoice: r.CurrencyChoice,
 				PointsLabel: r.PointsLabel, SelectionOpensDay: r.SelectionOpensDay, Notes: r.Notes,
 				MidPeriodAdd: r.MidPeriodAdd, Activation: r.Activation,
 				PointsSummary: r.PointsSummary, PointsExpiry: r.PointsExpiry,
@@ -1237,7 +1244,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				continue
 			}
 			out.Body = append(out.Body, OfferPeriodListItem{
-				OfferPeriodDTO: offerPeriodDTO(db.OfferPeriod{ID: r.ID, BankClientID: r.BankClientID, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd, MaxCategoriesOverride: r.MaxCategoriesOverride}),
+				OfferPeriodDTO: offerPeriodDTO(db.OfferPeriod{ID: r.ID, BankClientID: r.BankClientID, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd, MaxCategoriesOverride: r.MaxCategoriesOverride, CurrencyKind: r.CurrencyKind}),
 				BankName:       r.BankName,
 				OfferCount:     r.OfferCount,
 				SelectedCount:  r.SelectedCount,
@@ -1281,7 +1288,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 				Attachments []uuid.UUID        `json:"attachment_ids"`
 			}
 		}{}
-		out.Body.OfferPeriodDTO = offerPeriodDTO(db.OfferPeriod{ID: p.ID, BankClientID: p.BankClientID, PeriodStart: p.PeriodStart, PeriodEnd: p.PeriodEnd, MaxCategoriesOverride: p.MaxCategoriesOverride})
+		out.Body.OfferPeriodDTO = offerPeriodDTO(db.OfferPeriod{ID: p.ID, BankClientID: p.BankClientID, PeriodStart: p.PeriodStart, PeriodEnd: p.PeriodEnd, MaxCategoriesOverride: p.MaxCategoriesOverride, CurrencyKind: p.CurrencyKind})
 		out.Body.BankID = int32(p.BankID)
 		out.Body.BankName = p.BankName
 		out.Body.Offers = make([]CategoryOfferDTO, len(offers))
@@ -1463,6 +1470,22 @@ func RegisterHTTP(api huma.API, s *Service) {
 		}
 	}) (*struct{ Body OfferPeriodDTO }, error) {
 		p, err := s.SetPeriodMaxOverride(ctx, auth.UserID(ctx), in.ID, in.Body.Value)
+		if err != nil {
+			return nil, httpErr(err)
+		}
+		return &struct{ Body OfferPeriodDTO }{offerPeriodDTO(p)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-offer-period-currency", Method: http.MethodPut,
+		Path: "/api/v1/cashback/offer-periods/{id}/currency", Summary: "Set what the period pays in, for a program with the choice (null resets to the program's currency)", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		ID   int64 `path:"id"`
+		Body struct {
+			Value *CurrencyKind `json:"value" enum:"rub,points"`
+		}
+	}) (*struct{ Body OfferPeriodDTO }, error) {
+		p, err := s.SetPeriodCurrency(ctx, auth.UserID(ctx), in.ID, in.Body.Value)
 		if err != nil {
 			return nil, httpErr(err)
 		}

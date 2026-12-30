@@ -576,6 +576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cashback/offer-periods/{id}/currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what the period pays in, for a program with the choice (null resets to the program's currency) */
+        put: operations["cashback-offer-period-currency"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cashback/offer-periods/{id}/max-categories": {
         parameters: {
             query?: never;
@@ -2195,6 +2212,16 @@ export interface components {
             /** Format: date */
             period_start: string;
         };
+        "Cashback-offer-period-currencyRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Cashback-offer-period-currencyRequest.json
+             */
+            readonly $schema?: string;
+            /** @enum {string|null} */
+            value: "rub" | "points" | null;
+        };
         "Cashback-offer-period-getResponse": {
             /**
              * Format: uri
@@ -2208,6 +2235,11 @@ export interface components {
             /** Format: int32 */
             bank_id: number;
             bank_name: string;
+            /**
+             * @description the currency chosen for this period; absent = the program's own
+             * @enum {string}
+             */
+            currency_kind?: "rub" | "points";
             /** Format: int64 */
             id: number;
             /** Format: int32 */
@@ -3353,6 +3385,11 @@ export interface components {
             readonly $schema?: string;
             /** Format: int64 */
             bank_client_id: number;
+            /**
+             * @description the currency chosen for this period; absent = the program's own
+             * @enum {string}
+             */
+            currency_kind?: "rub" | "points";
             /** Format: int64 */
             id: number;
             /** Format: int32 */
@@ -3364,6 +3401,11 @@ export interface components {
             /** Format: int64 */
             bank_client_id: number;
             bank_name: string;
+            /**
+             * @description the currency chosen for this period; absent = the program's own
+             * @enum {string}
+             */
+            currency_kind?: "rub" | "points";
             /** Format: int64 */
             id: number;
             /** Format: int32 */
@@ -4088,6 +4130,8 @@ export interface components {
             /** Format: int32 */
             bank_id: number;
             bank_name?: string;
+            /** @description the client chooses points or rubles for every month; currency_kind is what a month without a choice pays in */
+            currency_choice?: boolean;
             currency_kind: string;
             /** Format: int64 */
             id: number;
@@ -5720,6 +5764,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-offer-period-currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Cashback-offer-period-currencyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferPeriodDTO"];
+                };
             };
             /** @description Error */
             default: {

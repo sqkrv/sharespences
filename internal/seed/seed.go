@@ -76,8 +76,11 @@ type program struct {
 	periodType    string
 	selectionMode string
 	currencyKind  string
-	pointsLabel   string
-	opensDay      int // 0 = unknown
+	// currencyChoice: the client picks points or rubles for every month;
+	// currencyKind is then what a month without a choice pays in.
+	currencyChoice bool
+	pointsLabel    string
+	opensDay       int // 0 = unknown
 	// midPeriodAdd: can a category be ADDED mid-period? (allowed |
 	// locked_after_first | paid | unknown). NOT derivable from
 	// selectionMode — Альфа is atomic yet allows adds (2026-07-16).
@@ -449,10 +452,10 @@ var programs = []program{
 	},
 	{
 		// The client picks points or rubles for every month, with lower percents
-		// in rubles. A program has one currency, so it is seeded in points, the
-		// currency the bank pays its gift categories in as well.
+		// in rubles. Points are the currency of a month without a choice, and the
+		// one the gift categories always pay in.
 		bank: "WB Банк", name: "Кешбэк", periodType: "calendar_month", selectionMode: "atomic",
-		currencyKind: "points", pointsLabel: "баллы ВБ",
+		currencyKind: "points", currencyChoice: true, pointsLabel: "баллы ВБ",
 		// opensDay stays unset: the rules only promise that the choice opens by
 		// 23:59 on the last day of the month before.
 		midPeriodAdd: "allowed", activation: "immediate",
@@ -1810,17 +1813,18 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 	for _, p := range programs {
 		if _, err := pool.Exec(ctx, `
 			insert into cashback_program (bank_id, name, period_type, selection_mode, currency_kind,
-			                              points_label, selection_opens_day, mid_period_add, activation, notes)
+			                              points_label, selection_opens_day, mid_period_add, activation, notes,
+			                              currency_choice)
 			select b.id, $2, $3::cashback_period_type, $4::cashback_selection_mode,
 			       $5::cashback_currency_kind, nullif($6, ''), nullif($7, 0),
-			       $8::cashback_mid_period_add, $9::cashback_activation, nullif($10, '')
+			       $8::cashback_mid_period_add, $9::cashback_activation, nullif($10, ''), $11
 			from bank b
 			where b.name = $1
 			  and not exists (select 1
 			                  from cashback_program cp
 			                  where cp.bank_id = b.id and cp.name = $2)`,
 			p.bank, p.name, p.periodType, p.selectionMode, p.currencyKind,
-			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes); err != nil {
+			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes, p.currencyChoice); err != nil {
 			return fmt.Errorf("seed program %s: %w", p.bank, err)
 		}
 		// Every column here is reference data, not user data, and the insert
@@ -1838,13 +1842,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool) error {
 			    mid_period_add      = $8::cashback_mid_period_add,
 			    activation          = $9::cashback_activation,
 			    notes               = nullif($10, ''),
-			    ecosystem_own_code  = $11
+			    ecosystem_own_code  = $11,
+			    currency_choice     = $12
 			from bank b
 			where b.id = cp.bank_id
 			  and b.name = $1
 			  and cp.name = $2`,
 			p.bank, p.name, p.periodType, p.selectionMode, p.currencyKind,
-			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes, p.ecosystemOwnCode); err != nil {
+			p.pointsLabel, p.opensDay, p.midPeriodAdd, p.activation, p.notes, p.ecosystemOwnCode, p.currencyChoice); err != nil {
 			return fmt.Errorf("seed program refresh %s: %w", p.bank, err)
 		}
 		for _, t := range p.tiers {

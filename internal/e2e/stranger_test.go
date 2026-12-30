@@ -129,6 +129,7 @@ func TestStrangerE2E(t *testing.T) {
 		{"POST", pathf("/api/v1/cashback/offer-periods/%d/attachments", wb.period), map[string]any{"attachment_id": wa.looseFile}},
 		{"DELETE", pathf("/api/v1/cashback/offer-periods/%d/attachments/%s", wa.period, wa.fileOnPeriod), nil},
 		{"PUT", pathf("/api/v1/cashback/offer-periods/%d/max-categories", wa.period), map[string]any{"value": 1}},
+		{"PUT", pathf("/api/v1/cashback/offer-periods/%d/currency", wa.period), map[string]any{"value": "rub"}},
 		{"GET", pathf("/api/v1/cashback/helper-context?offer_period_id=%d", wa.period), nil},
 		{"POST", "/api/v1/cashback/category-offers", map[string]any{"offer_period_id": wa.period, "raw_title": "Своя категория", "bank_category_id": wb.category, "percent": "5"}},
 		{"PUT", pathf("/api/v1/cashback/category-offers/%d", wa.offer), map[string]any{"raw_title": "Своя категория", "bank_category_id": wb.category, "percent": "1"}},

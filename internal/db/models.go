@@ -1011,6 +1011,8 @@ type CashbackProgram struct {
 	RewardRounding *string
 	// codes 3990–3999 do not count, the purchase's own code does; false = the bank's categories list 3990–3999, or the terms do not say
 	EcosystemOwnCode bool
+	// the client chooses points or rubles for every month; currency_kind is what a month without a choice counts in
+	CurrencyChoice bool
 }
 
 type Category struct {
@@ -1181,6 +1183,8 @@ type OfferPeriod struct {
 	// Per-period slot count; null = use tier.max_categories (invariant 1 uses the effective value)
 	MaxCategoriesOverride *int32
 	BankClientID          int64
+	// the currency chosen for this month; null = the program's own
+	CurrencyKind NullCashbackCurrencyKind
 }
 
 type OfferPeriodAttachment struct {
