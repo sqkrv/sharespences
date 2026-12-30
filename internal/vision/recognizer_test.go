@@ -170,6 +170,19 @@ func TestReadShrinksOnOOM(t *testing.T) {
 	}
 }
 
+func TestReadShrinksOnTokenRepeat(t *testing.T) {
+	repeat := func(Request) (Response, error) {
+		return Response{}, &BackendError{Backend: "scripted", Status: 500, Detail: "prediction aborted, token repeat limit reached"}
+	}
+	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){repeat, ok(menuJSON), ok(slotJSON)}}
+	if _, err := NewRecognizer(b).Read(context.Background(), encodePNG(t, 1290, 2796), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := longEdgeOf(t, b.calls[1].ImageJPEG); got != RetryLongEdge {
+		t.Fatalf("retry long edge = %d, want %d", got, RetryLongEdge)
+	}
+}
+
 func TestReadSecondOOMAborts(t *testing.T) {
 	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){oom(), oom()}}
 	_, err := NewRecognizer(b).Read(context.Background(), encodePNG(t, 1290, 2796), nil)
