@@ -457,6 +457,65 @@ func TestBuildDraftGrantedSectionSplitsSameTitle(t *testing.T) {
 	}
 }
 
+// The last offered row stands right above «Уже действующая выгода», and a
+// reading can put it under that heading. The screenshot that shows it among
+// the offered rows decides: one row, regular and unticked.
+func TestBuildDraftMisplacedGrantedRowStaysOffered(t *testing.T) {
+	fitness := vision.Row{Percent: "5", Title: "Фитнес", State: "unchecked", Subtitle: "Оплата в фитнес-клубах"}
+	offered := vision.Row{Percent: "3", Title: "Wildberries", Cap: "500", State: "unchecked", Subtitle: "Покупки на сайте и в"}
+	misplaced := offered
+	misplaced.Section = "Уже действующая выгода"
+	misplaced.Subtitle = "Покупки на сайте и в приложении партнера"
+
+	scrolled, end := menuImage(fitness, offered), menuImage(misplaced)
+	for _, images := range [][]RecognizedImage{{scrolled, end}, {end, scrolled}} {
+		draft := BuildDraft(images, nil, nil, "ВТБ", nil)
+		if len(draft.Rows) != 2 {
+			t.Fatalf("rows = %+v, want «Фитнес» and one «Wildberries»", draft.Rows)
+		}
+		for _, r := range draft.Rows {
+			if r.Kind != string(OfferRegular) || r.Checked || r.NeedsReview {
+				t.Errorf("row = %+v, want regular, unticked, nothing to review", r)
+			}
+			if r.RawTitle == "Wildberries" && r.Subtitle != misplaced.Subtitle {
+				t.Errorf("subtitle = %q, want the fuller one", r.Subtitle)
+			}
+		}
+	}
+}
+
+// The other way round: the next screenshot starts below the heading, so a
+// granted row comes back without its section. It is still one granted row.
+func TestBuildDraftGrantedRowBelowScrolledHeading(t *testing.T) {
+	granted := func(section, percent, title string) vision.Row {
+		return vision.Row{Percent: percent, Title: title, State: "unknown", Section: section, Subtitle: "За хранение остатков"}
+	}
+	const heading = "Уже действующая выгода"
+	draft := BuildDraft([]RecognizedImage{
+		menuImage(row("3", "Такси"), granted(heading, "5", "АЗС"), granted(heading, "7", "Аптеки")),
+		menuImage(granted("", "5", "АЗС"), granted("", "7", "Аптеки")),
+	}, nil, nil, "ВТБ", nil)
+	if len(draft.Rows) != 3 {
+		t.Fatalf("rows = %+v, want three", draft.Rows)
+	}
+	for _, r := range draft.Rows[1:] {
+		if r.Kind != string(OfferSpecial) || !r.Checked {
+			t.Errorf("row = %+v, want one pre-ticked special row", r)
+		}
+	}
+}
+
+// Same title and percent, but the grey lines tell two benefits apart.
+func TestBuildDraftGrantedTwinAtSamePercentStays(t *testing.T) {
+	draft := BuildDraft([]RecognizedImage{
+		menuImage(row("3", "Такси"), vision.Row{Percent: "5", Title: "АЗС", State: "unchecked", Subtitle: "Оплата топлива"}),
+		menuImage(vision.Row{Percent: "5", Title: "АЗС", State: "unknown", Section: "Уже действующая выгода", Subtitle: "За хранение остатков"}),
+	}, nil, nil, "ВТБ", nil)
+	if len(draft.Rows) != 3 || draft.Rows[1].Kind != string(OfferRegular) || draft.Rows[2].Kind != string(OfferSpecial) {
+		t.Fatalf("rows = %+v, want the offered and the granted «АЗС» apart", draft.Rows)
+	}
+}
+
 // A heading is not by itself a grant: Альфа's «Сервисы Альфа-Банка» rows
 // are ordinary selectable categories (2026-07-21). An unknown section
 // must default to regular, never to a slot-free grant.

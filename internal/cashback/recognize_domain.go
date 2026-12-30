@@ -9,6 +9,7 @@ package cashback
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -212,6 +213,72 @@ func grantedSection(section string) bool {
 	return strings.Contains(NormalizeTitle(section), "уже действ")
 }
 
+// settleGranted decides for every row of every image whether it is granted.
+// The section heading says so, but a reading can attach it to the offered row
+// right above it, and a screenshot that starts below it has none to read. So
+// when one row is granted in one image and offered in another, its place in
+// the offered one decides: offered rows come before the granted section.
+func settleGranted(images []RecognizedImage) [][]bool {
+	read := make([][]bool, len(images))
+	settled := make([][]bool, len(images))
+	rowsOf := func(i int) []vision.Row {
+		if images[i].Reading == nil || images[i].Reading.Screen.ScreenType == "wheel_result" {
+			return nil
+		}
+		return images[i].Reading.Screen.Rows
+	}
+	for i := range images {
+		for _, r := range rowsOf(i) {
+			read[i] = append(read[i], grantedSection(r.Section))
+		}
+		settled[i] = append([]bool(nil), read[i]...)
+	}
+	// twins lists where other images show the row as granted.
+	twins := func(i, j int) (at [][2]int) {
+		for x := range images {
+			for y, r := range rowsOf(x) {
+				if x != i && read[x][y] && sameRow(r, rowsOf(i)[j]) {
+					at = append(at, [2]int{x, y})
+				}
+			}
+		}
+		return at
+	}
+	for i := range images {
+		offeredAbove := false
+		for j, r := range rowsOf(i) {
+			if read[i][j] || (r.RowKind != "" && r.RowKind != "category") {
+				continue
+			}
+			granted := twins(i, j)
+			if len(granted) == 0 {
+				offeredAbove = true
+				continue
+			}
+			if offeredAbove || r.Section != "" || slices.Contains(read[i][j:], true) {
+				for _, g := range granted {
+					settled[g[0]][g[1]] = false
+				}
+			} else {
+				settled[i][j] = true
+			}
+		}
+	}
+	return settled
+}
+
+// sameRow reports whether two readings are of one printed row: same title and
+// percent, and subtitles that agree up to where the shorter one is cut.
+func sameRow(a, b vision.Row) bool {
+	pa, okA := parseExtractedNumber(a.Percent)
+	pb, okB := parseExtractedNumber(b.Percent)
+	if !okA || !okB || pa != pb || NormalizeTitle(a.Title) != NormalizeTitle(b.Title) {
+		return false
+	}
+	sa, sb := NormalizeTitle(a.Subtitle), NormalizeTitle(b.Subtitle)
+	return strings.HasPrefix(sa, sb) || strings.HasPrefix(sb, sa)
+}
+
 // splitsFromSameImage reports whether r must start a NEW draft row rather
 // than merge into dr. One screenshot lists each visible row once, so the
 // same title seen twice in the SAME image at a percent dr has not seen is
@@ -303,6 +370,7 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 		}
 	}
 
+	granted := settleGranted(images)
 	for i, img := range images {
 		n := i + 1
 		imgDTO := RecognitionImageDTO{AttachmentID: img.AttachmentID}
@@ -338,14 +406,14 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			if screen.ScreenType == "summary" {
 				sawSummary = true
 			}
-			for _, r := range screen.Rows {
+			for j, r := range screen.Rows {
 				// A row under an «уже действующая выгода» heading is
 				// granted, condition-gated and time-boxed → special:
 				// slot-free and ranked, never a comparison candidate
 				// (spec invariant 6). Pre-ticked for the same reason a
 				// барабан card is (invariant 5a) — the heading is the
 				// bank stating the benefit is already running.
-				if grantedSection(r.Section) {
+				if granted[i][j] {
 					addRow(n, r, string(OfferSpecial), true)
 					continue
 				}
