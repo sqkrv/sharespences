@@ -3,7 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
-import { BankBadge, Card, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
+import { BankBadge, Card, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, initWithFriends, normalizeTitle, winnerOf } from "../lib";
 import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
@@ -52,6 +52,33 @@ function LoadMore({ onLoad, busy, remaining }: { onLoad: () => void; busy: boole
     >
       {busy ? "Загрузка…" : remaining > 0 ? `Показать ещё ${remaining}` : "Показать ещё"}
     </button>
+  );
+}
+
+// A category of one bank. The percent is there only when the person's own menu
+// has the category this month: green or blue when chosen, grey when not.
+function BankCategoryRow({ c }: { c: Schemas["FoundCategoryDTO"] }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(`/category/${c.id}`)} className="flex min-h-14 w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-srf2">
+      <BankBadge name={c.bank_name} size={28} />
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 text-sm leading-snug font-bold">{c.title}</span>
+        <span className="block truncate text-[12px] font-medium text-tx3">{c.bank_name}</span>
+      </span>
+      {c.offered && <Pct percent={c.percent} currency={c.currency_kind} unpicked={!c.selected} className="text-base" />}
+      <span className="text-tx4">›</span>
+    </button>
+  );
+}
+
+function BankCategoryList({ rows }: { rows: Schemas["FoundCategoryDTO"][] }) {
+  return (
+    <div className="divide-y divide-brd2 overflow-hidden rounded-2xl border border-brd bg-srf">
+      {rows.map((c) => (
+        <BankCategoryRow key={c.id} c={c} />
+      ))}
+    </div>
   );
 }
 
@@ -138,6 +165,18 @@ export default function Search() {
   const chainCards = new Map((cards.data?.chains ?? []).map((x) => [x.chain, x.cards]));
   const codeCards = new Map((cards.data?.codes ?? []).map((x) => [x.code, x.card]));
 
+  // The banks' own categories, matched on the server: it knows the other
+  // spellings and which general category stands behind a bank's title.
+  const bankCats = useQuery({
+    queryKey: ["bank-category-search", debouncedQ],
+    enabled: active && (tab === "all" || tab === "cats"),
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/bank-categories", { params: { query: { query: debouncedQ } } })),
+  });
+  const foundCats = bankCats.data?.categories ?? [];
+  const myCats = foundCats.filter((c) => c.mine);
+  const otherCats = foundCats.filter((c) => !c.mine);
+  const [othersFor, setOthersFor] = useKeptState<string>("others", "");
+
   // Categories filter client-side over the canonical list; the winner line
   // comes from the cached feed (best → friend → available, same fallback
   // order the feed itself renders).
@@ -152,7 +191,7 @@ export default function Search() {
   const matchedCats = active
     ? (categories.data ?? []).filter((c) => {
         const title = normalizeTitle(c.title_ru);
-        return nqWords.every((w) => title.includes(w));
+        return nqWords.every((w) => title.includes(w)) || (bankCats.data?.canonical_slugs ?? []).includes(c.slug);
       })
     : [];
 
@@ -170,25 +209,29 @@ export default function Search() {
   // flips the query to 'success' and hides the bug.
   const codesActive = active && showMcc;
   const merchantsActive = active && showShops && !isCode;
+  const bankCatsActive = active && showCats;
   // isFetching is «a request is in flight», which is what a spinner claims.
-  const busy = (codesActive && codes.isFetching) || (merchantsActive && merchants.isFetching);
+  const busy =
+    (codesActive && codes.isFetching) || (merchantsActive && merchants.isFetching) || (bankCatsActive && bankCats.isFetching);
   // Paused = the request cannot even start (offline, or the server is not
   // answering — queries run networkMode 'offlineFirst'). Spinning forever is
   // the one thing that must not happen there: the search has not started and
   // never will until the connection is back.
   const stalled =
-    (codesActive && codes.fetchStatus === "paused") || (merchantsActive && merchants.fetchStatus === "paused");
+    (codesActive && codes.fetchStatus === "paused") ||
+    (merchantsActive && merchants.fetchStatus === "paused") ||
+    (bankCatsActive && bankCats.fetchStatus === "paused");
   const filteredOut = tab === "shops" && posType !== "" && merchantRows.length === 0 && !busy && !stalled;
   // The empty state answers the tab the user is standing on. Adding a точка
   // продаж is an answer to «магазин не нашёлся» and to nothing else — on
   // «Категории» and «MCC» it is a non sequitur (report 2026-08-28), and on
   // the MCC tab the old «введи MCC-код с чека» was circular advice. Both of
-  // those tabs are closed reference lists — a canonical set and a published
+  // those tabs are reference lists — the banks' categories and a published
   // dictionary — so the only honest offer there is to widen the search.
   const emptyOnList = tab === "cats" || tab === "mcc";
   const emptyText =
     tab === "cats"
-      ? "Такой категории нет — список категорий закрытый. Поищи по названию магазина или по MCC."
+      ? "Такой категории нет ни у одного банка. Поищи по названию магазина или по MCC."
       : tab === "mcc"
         ? "Такого кода нет в справочнике MCC — проверь цифры в чеке или поищи по названию."
         : "Ничего не найдено — попробуй иначе или введи MCC-код с чека.";
@@ -197,7 +240,7 @@ export default function Search() {
     !busy &&
     !stalled &&
     (!showShops || merchantRows.length === 0) &&
-    (!showCats || matchedCats.length === 0) &&
+    (!showCats || (matchedCats.length === 0 && foundCats.length === 0 && !bankCats.isError)) &&
     (!showMcc || (codes.data ?? []).length === 0);
 
   return (
@@ -331,7 +374,7 @@ export default function Search() {
 
           {showCats && matchedCats.length > 0 && (
             <div className="space-y-1.5">
-              <GroupLabel>Категории</GroupLabel>
+              <GroupLabel>{tab === "cats" ? "Чем платить" : "Категории"}</GroupLabel>
               {matchedCats.map((c) => {
                 const g = catGroups.get(c.slug);
                 // The same rule the feed uses, toggle included: this list used
@@ -371,6 +414,49 @@ export default function Search() {
             </div>
           )}
 
+          {/* «Всё» keeps one short row per category; the banks' own lists
+              are on the tab. A title no general category covers has no such
+              row, so there the way to the tab stands in for it. */}
+          {tab === "all" && matchedCats.length === 0 && foundCats.length > 0 && (
+            <button
+              type="button"
+              data-sid="CB-04.o"
+              onClick={() => setTab("cats")}
+              className="flex min-h-11 w-full items-center rounded-2xl border border-brd bg-srf px-3 text-left text-[13px] font-bold text-accl"
+            >
+              <span className="flex-1">Категории банков</span>
+              <span className="mr-2.5 font-semibold text-tx3">{foundCats.length}</span>
+              <span className="font-normal text-tx4">›</span>
+            </button>
+          )}
+
+          {tab === "cats" && foundCats.length > 0 && (
+            <div data-sid="CB-04.n" className="space-y-1.5 pt-1">
+              {myCats.length > 0 && (
+                <>
+                  <GroupLabel>В твоих банках</GroupLabel>
+                  <BankCategoryList rows={myCats} />
+                </>
+              )}
+              {otherCats.length > 0 &&
+                (othersFor === debouncedQ || myCats.length === 0 ? (
+                  <>
+                    <GroupLabel>{myCats.length > 0 ? "В других банках" : "В банках"}</GroupLabel>
+                    <BankCategoryList rows={otherCats} />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setOthersFor(debouncedQ)}
+                    className="flex min-h-12 w-full items-center gap-2 rounded-2xl border border-brd bg-srf px-3.5 text-left text-[13.5px] font-bold text-accl"
+                  >
+                    <span className="flex-1">Показать другие банки</span>
+                    <Chevron />
+                  </button>
+                ))}
+            </div>
+          )}
+
           {showMcc && (codes.data ?? []).length > 0 && (
             <div className="space-y-1.5">
               <GroupLabel>MCC</GroupLabel>
@@ -397,6 +483,7 @@ export default function Search() {
           )}
           {codes.isError && <ErrMsg error={codes.error} />}
           {merchants.isError && <ErrMsg error={merchants.error} />}
+          {bankCats.isError && <ErrMsg error={bankCats.error} />}
           {/* The zero-results tail leads to manual creation (5e) — the
               каталог grows where it failed to answer. */}
           {/* An empty list because of the filter is not an empty base: offering

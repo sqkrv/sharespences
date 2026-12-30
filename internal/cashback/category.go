@@ -3,7 +3,9 @@ package cashback
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -11,10 +13,140 @@ import (
 	"github.com/sqkrv/sharespences/internal/db"
 )
 
+// CategoryTitle is a name that leads to a canonical category: a bank category's
+// own title or another spelling a bank uses. CanonicalID is nil for a bank
+// category no canonical groups.
+type CategoryTitle struct {
+	ID          int64
+	Title       string
+	CanonicalID *int64
+}
+
+// MatchBankCategories finds bank categories by name and answers with their ids,
+// the ones whose own title matches first. Every word of the query has to be in
+// the title, in any order.
+//
+// A category also answers to the title of its canonical category: «супермаркеты»
+// brings a bank's «Продукты». When no canonical title matches, the canonical
+// categories behind the titles and aliases that the query names in full are
+// taken instead, and their other categories come along: «продукты» brings the
+// banks' «Супермаркеты». They are returned as widened. Doing so every time would
+// bring all of «Транспорт» to a search for «такси», and a title named in part is
+// about something else: «яндекс» is in «Яндекс+АЗС», but asks for no fuel.
+func MatchBankCategories(query string, categories, canonical, aliases []CategoryTitle) (ids, widened []int64) {
+	words := strings.Fields(NormalizeTitle(query))
+	if len(words) == 0 {
+		return nil, nil
+	}
+	matches := func(title string) bool {
+		title = NormalizeTitle(title)
+		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(title, w) })
+	}
+	// Every word of the title is typed, or at least begun.
+	typed := titleWords(query)
+	namedInFull := func(title string) bool {
+		return !slices.ContainsFunc(titleWords(title), func(t string) bool {
+			return !slices.ContainsFunc(typed, func(w string) bool { return strings.HasPrefix(t, w) })
+		})
+	}
+
+	found := map[int64]bool{} // canonical ids
+	for _, c := range canonical {
+		if matches(c.Title) {
+			found[c.ID] = true
+		}
+	}
+	if len(found) == 0 {
+		for _, t := range slices.Concat(categories, aliases) {
+			if t.CanonicalID != nil && !found[*t.CanonicalID] && matches(t.Title) && namedInFull(t.Title) {
+				found[*t.CanonicalID] = true
+				widened = append(widened, *t.CanonicalID)
+			}
+		}
+	}
+
+	var rest []int64
+	for _, c := range categories {
+		switch {
+		case matches(c.Title):
+			ids = append(ids, c.ID)
+		case c.CanonicalID != nil && found[*c.CanonicalID]:
+			rest = append(rest, c.ID)
+		}
+	}
+	return append(ids, rest...), widened
+}
+
+func titleWords(title string) []string {
+	return strings.FieldsFunc(NormalizeTitle(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
 // CategoryOffer is a category as recorded for one of the caller's clients.
 type CategoryOffer struct {
 	Entry    LookupEntry
 	Selected bool
+}
+
+// FoundCategory is one answer of the search by name. Offer is the caller's own
+// this month, nil when none of their clients has the category.
+type FoundCategory struct {
+	Category db.ListVisibleBankCategoriesRow
+	Offer    *CategoryOffer
+}
+
+// SearchBankCategories finds the categories of every bank by name. The slugs
+// are of the canonical categories that only the banks' own titles led to.
+func (s *Service) SearchBankCategories(ctx context.Context, userID uuid.UUID, query string) ([]FoundCategory, []string, error) {
+	rows, err := s.Q.ListVisibleBankCategories(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	canonical, err := s.Q.ListCanonicalCategories(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	aliases, err := s.Q.ListVisibleAliases(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	byID := make(map[int64]db.ListVisibleBankCategoriesRow, len(rows))
+	titles := make([]CategoryTitle, len(rows))
+	for i, r := range rows {
+		byID[r.ID] = r
+		titles[i] = CategoryTitle{ID: r.ID, Title: r.Title, CanonicalID: r.CanonicalCategoryID}
+	}
+	slugs := make(map[int64]string, len(canonical))
+	canonicalTitles := make([]CategoryTitle, len(canonical))
+	for i, c := range canonical {
+		slugs[c.ID] = c.Slug
+		canonicalTitles[i] = CategoryTitle{ID: c.ID, Title: c.TitleRu}
+	}
+	aliasTitles := make([]CategoryTitle, len(aliases))
+	for i, a := range aliases {
+		aliasTitles[i] = CategoryTitle{Title: a.RawTitle, CanonicalID: &a.CanonicalCategoryID}
+	}
+
+	ids, widened := MatchBankCategories(query, titles, canonicalTitles, aliasTitles)
+	if len(ids) == 0 && len(widened) == 0 {
+		return nil, nil, nil
+	}
+	offers, _, err := s.currentOffers(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]FoundCategory, len(ids))
+	for i, id := range ids {
+		out[i].Category = byID[id]
+		if own := offers[id]; len(own) > 0 {
+			out[i].Offer = &own[0]
+		}
+	}
+	widenedSlugs := make([]string, len(widened))
+	for i, id := range widened {
+		widenedSlugs[i] = slugs[id]
+	}
+	return out, widenedSlugs, nil
 }
 
 // currentOffers groups what the caller's menus offer today by catalog row,

@@ -299,6 +299,24 @@ type LookupEntryDTO struct {
 	Condition               string  `json:"condition,omitempty" doc:"which purchases the bank's row for this shop pays for, in words"`
 }
 
+// FoundCategoryDTO is one bank category the search by name found.
+type FoundCategoryDTO struct {
+	ID           int64   `json:"id"`
+	Title        string  `json:"title"`
+	Emoji        string  `json:"emoji,omitempty"`
+	BankName     string  `json:"bank_name"`
+	Mine         bool    `json:"mine" doc:"the caller has this bank"`
+	Offered      bool    `json:"offered" doc:"one of the caller's own menus has the category today"`
+	Selected     bool    `json:"selected" doc:"and it is chosen there"`
+	Percent      *string `json:"percent,omitempty" doc:"of the chosen offer, else of the best one"`
+	CurrencyKind string  `json:"currency_kind,omitempty" enum:"rub,points,unknown"`
+}
+
+type CategorySearchDTO struct {
+	Categories     []FoundCategoryDTO `json:"categories" doc:"own-title matches first"`
+	CanonicalSlugs []string           `json:"canonical_slugs" doc:"general categories found through the banks' own titles, when none matches by its own"`
+}
+
 // CategoryMonthOfferDTO is a category as recorded for one of the caller's clients.
 type CategoryMonthOfferDTO struct {
 	LookupEntryDTO
@@ -1019,6 +1037,33 @@ func RegisterHTTP(api huma.API, s *Service) {
 			}
 		}
 		return &struct{ Body []BankCategoryDTO }{out}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "cashback-bank-category-search", Method: http.MethodGet,
+		Path: "/api/v1/cashback/bank-categories", Summary: "Find the categories of every bank by name", Tags: []string{"cashback"},
+	}, func(ctx context.Context, in *struct {
+		Query string `query:"query" required:"true" minLength:"1" doc:"words of the category's title or of the general category it belongs to"`
+	}) (*struct{ Body CategorySearchDTO }, error) {
+		found, slugs, err := s.SearchBankCategories(ctx, auth.UserID(ctx), in.Query)
+		if err != nil {
+			return nil, err
+		}
+		out := &struct{ Body CategorySearchDTO }{}
+		out.Body.Categories = make([]FoundCategoryDTO, len(found))
+		for i, f := range found {
+			dto := FoundCategoryDTO{
+				ID: f.Category.ID, Title: f.Category.Title, BankName: f.Category.BankName,
+				Emoji: rowEmoji(f.Category.Emoji, f.Category.CanonicalEmoji), Mine: f.Category.Mine,
+			}
+			if f.Offer != nil {
+				dto.Offered, dto.Selected = true, f.Offer.Selected
+				dto.Percent, dto.CurrencyKind = decToStr(f.Offer.Entry.Percent), string(f.Offer.Entry.CurrencyKind)
+			}
+			out.Body.Categories[i] = dto
+		}
+		out.Body.CanonicalSlugs = append([]string{}, slugs...)
+		return out, nil
 	})
 
 	huma.Register(api, huma.Operation{

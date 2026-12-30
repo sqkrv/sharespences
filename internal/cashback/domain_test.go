@@ -1340,3 +1340,58 @@ func TestBankRounding(t *testing.T) {
 		t.Errorf("a bank without a rule: step %d, reward %q", step, reward)
 	}
 }
+
+func TestMatchBankCategories(t *testing.T) {
+	id := func(n int64) *int64 { return &n }
+	canonical := []CategoryTitle{{ID: 1, Title: "Супермаркеты"}, {ID: 2, Title: "Такси"}, {ID: 3, Title: "Транспорт"}, {ID: 4, Title: "Кафе и рестораны"}, {ID: 5, Title: "АЗС"}, {ID: 6, Title: "Животные"}}
+	categories := []CategoryTitle{
+		{ID: 10, Title: "Продукты", CanonicalID: id(1)},
+		{ID: 11, Title: "Супермаркеты", CanonicalID: id(1)},
+		{ID: 12, Title: "Все супермаркеты", CanonicalID: id(1)},
+		{ID: 13, Title: "Такси", CanonicalID: id(2)},
+		{ID: 14, Title: "Такси и каршеринг", CanonicalID: id(3)},
+		{ID: 15, Title: "Метро", CanonicalID: id(3)},
+		{ID: 16, Title: "Пятёрочка"},
+		{ID: 17, Title: "Рестораны", CanonicalID: id(4)},
+		{ID: 18, Title: "Яндекс+АЗС", CanonicalID: id(5)},
+		{ID: 19, Title: "Топливо и АЗС", CanonicalID: id(5)},
+		{ID: 20, Title: "Заправки", CanonicalID: id(5)},
+		{ID: 21, Title: "Яндекс Заправки"},
+		{ID: 22, Title: "Зоотовары", CanonicalID: id(6)},
+		{ID: 23, Title: "Питомцы", CanonicalID: id(6)},
+		{ID: 24, Title: "Продуктовые магазины", CanonicalID: id(1)},
+		{ID: 25, Title: "ВТБ Афиша"},
+		{ID: 26, Title: "Альфа-Заправки"},
+	}
+	aliases := []CategoryTitle{{Title: "Еда вне дома", CanonicalID: id(4)}, {Title: "Топливо", CanonicalID: id(5)}}
+
+	for _, c := range []struct {
+		name, query  string
+		ids, widened []int64
+	}{
+		{"own titles before the ones the canonical brought", "супермаркеты", []int64{11, 12, 10, 24}, nil},
+		{"a bank's word brings the rest of its canonical", "продукты", []int64{10, 11, 12, 24}, []int64{1}},
+		{"no widening while a canonical title matches", "такси", []int64{13, 14}, nil},
+		{"a word not typed to the end", "продук", []int64{10, 24, 11, 12}, []int64{1}},
+		{"an alias widens too", "еда вне дома", []int64{17}, []int64{4}},
+		{"an alias named in part does not", "еда вне", nil, nil},
+		{"an alias next to a longer title", "топливо", []int64{19, 18, 20}, []int64{5}},
+		{"a title named in full next to a brand's", "заправки", []int64{20, 21, 26, 18, 19}, []int64{5}},
+		{"another word for the canonical", "зоотовары", []int64{22, 23}, []int64{6}},
+		{"a brand in a longer title", "яндекс", []int64{18, 21}, nil},
+		{"a brand in titles with no canonical", "втб", []int64{25}, nil},
+		{"a brand before a hyphen", "альфа", []int64{26}, nil},
+		{"a brand in no title", "ozon", nil, nil},
+		{"a common word in a longer title", "магазины", []int64{24}, nil},
+		{"without a canonical, by its own title", "пятерочка", []int64{16}, nil},
+		{"every word, in any order", "рестораны кафе", []int64{17}, nil},
+		{"one word that fits nowhere", "супермаркеты ночью", nil, nil},
+		{"Latin letters that look Cyrillic", "тaкcи", []int64{13, 14}, nil},
+		{"nothing typed", "  ", nil, nil},
+	} {
+		ids, widened := MatchBankCategories(c.query, categories, canonical, aliases)
+		if !slices.Equal(ids, c.ids) || !slices.Equal(widened, c.widened) {
+			t.Errorf("%s: %q = %v widened %v, want %v widened %v", c.name, c.query, ids, widened, c.ids, c.widened)
+		}
+	}
+}

@@ -1992,6 +1992,99 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 	return items, nil
 }
 
+const listVisibleAliases = `-- name: ListVisibleAliases :many
+select raw_title, canonical_category_id
+from bank_category_alias
+where user_id is null
+   or user_id = $1::uuid
+`
+
+type ListVisibleAliasesRow struct {
+	RawTitle            string
+	CanonicalCategoryID int64
+}
+
+// Every bank's other spellings, the seeded ones and the caller's own.
+func (q *Queries) ListVisibleAliases(ctx context.Context, userID uuid.UUID) ([]ListVisibleAliasesRow, error) {
+	rows, err := q.db.Query(ctx, listVisibleAliases, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVisibleAliasesRow
+	for rows.Next() {
+		var i ListVisibleAliasesRow
+		if err := rows.Scan(&i.RawTitle, &i.CanonicalCategoryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVisibleBankCategories = `-- name: ListVisibleBankCategories :many
+select bc.id,
+       bc.title,
+       bc.canonical_category_id,
+       bc.emoji,
+       cc.emoji as canonical_emoji,
+       b.id     as bank_id,
+       b.name   as bank_name,
+       exists(select from bank_client cl
+              where cl.bank_id = b.id and cl.user_id = $1::uuid) as mine
+from bank_category bc
+         join bank b on b.id = bc.bank_id
+         left join canonical_category cc on cc.id = bc.canonical_category_id
+where bc.active
+  and (bc.created_by is null or bc.created_by = $1::uuid)
+order by b.name, bc.title, bc.id
+`
+
+type ListVisibleBankCategoriesRow struct {
+	ID                  int64
+	Title               string
+	CanonicalCategoryID *int64
+	Emoji               *string
+	CanonicalEmoji      *string
+	BankID              int32
+	BankName            string
+	Mine                bool
+}
+
+// Every bank's catalog under the visibility rule of ListBankCategories, for the
+// search by name. mine = the caller has this bank.
+func (q *Queries) ListVisibleBankCategories(ctx context.Context, userID uuid.UUID) ([]ListVisibleBankCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listVisibleBankCategories, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVisibleBankCategoriesRow
+	for rows.Next() {
+		var i ListVisibleBankCategoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.CanonicalCategoryID,
+			&i.Emoji,
+			&i.CanonicalEmoji,
+			&i.BankID,
+			&i.BankName,
+			&i.Mine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOfferPeriod = `-- name: LockOfferPeriod :exec
 select id
 from offer_period

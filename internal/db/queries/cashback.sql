@@ -102,6 +102,25 @@ from bank_category
 where id = sqlc.arg(id)
   and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
 
+-- name: ListVisibleBankCategories :many
+-- Every bank's catalog under the visibility rule of ListBankCategories, for the
+-- search by name. mine = the caller has this bank.
+select bc.id,
+       bc.title,
+       bc.canonical_category_id,
+       bc.emoji,
+       cc.emoji as canonical_emoji,
+       b.id     as bank_id,
+       b.name   as bank_name,
+       exists(select from bank_client cl
+              where cl.bank_id = b.id and cl.user_id = sqlc.arg(user_id)::uuid) as mine
+from bank_category bc
+         join bank b on b.id = bc.bank_id
+         left join canonical_category cc on cc.id = bc.canonical_category_id
+where bc.active
+  and (bc.created_by is null or bc.created_by = sqlc.arg(user_id)::uuid)
+order by b.name, bc.title, bc.id;
+
 -- name: GetVisibleBankCategory :one
 -- One category for its own page. A switched-off one opens too: a recorded month
 -- may still cite it.
@@ -200,6 +219,13 @@ from bank_category_alias
 where bank_id = sqlc.arg(bank_id)
   and (user_id is null or user_id = sqlc.arg(user_id)::uuid)
 order by raw_title, user_id nulls last;
+
+-- name: ListVisibleAliases :many
+-- Every bank's other spellings, the seeded ones and the caller's own.
+select raw_title, canonical_category_id
+from bank_category_alias
+where user_id is null
+   or user_id = sqlc.arg(user_id)::uuid;
 
 -- name: UpsertAlias :exec
 insert into bank_category_alias (canonical_category_id, bank_id, raw_title, user_id)

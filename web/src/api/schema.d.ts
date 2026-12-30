@@ -220,7 +220,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Find the categories of every bank by name */
+        get: operations["cashback-bank-category-search"];
         put?: never;
         /** Add a custom category to a bank's picker catalog (visible to its author only) */
         post: operations["cashback-bank-category-create"];
@@ -2352,6 +2353,18 @@ export interface components {
             /** Format: int64 */
             selection_id?: number;
         };
+        CategorySearchDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/CategorySearchDTO.json
+             */
+            readonly $schema?: string;
+            /** @description general categories found through the banks' own titles, when none matches by its own */
+            canonical_slugs: string[] | null;
+            /** @description own-title matches first */
+            categories: components["schemas"]["FoundCategoryDTO"][] | null;
+        };
         CategoryShopDTO: {
             /** Format: int64 */
             chain_id: number;
@@ -2720,6 +2733,23 @@ export interface components {
             IsSet: boolean;
             /** Format: int64 */
             Size: number;
+        };
+        FoundCategoryDTO: {
+            bank_name: string;
+            /** @enum {string} */
+            currency_kind?: "rub" | "points" | "unknown";
+            emoji?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description the caller has this bank */
+            mine: boolean;
+            /** @description one of the caller's own menus has the category today */
+            offered: boolean;
+            /** @description of the chosen offer, else of the best one */
+            percent?: string;
+            /** @description and it is chosen there */
+            selected: boolean;
+            title: string;
         };
         FoundUserDTO: {
             /**
@@ -4615,6 +4645,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cashback-alias-suggestionResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cashback-bank-category-search": {
+        parameters: {
+            query: {
+                /** @description words of the category's title or of the general category it belongs to */
+                query: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategorySearchDTO"];
                 };
             };
             /** @description Error */
