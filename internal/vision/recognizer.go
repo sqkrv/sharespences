@@ -68,7 +68,7 @@ type Progress struct {
 	Pass    string // PassRows | PassSlots
 	Attempt int    // ladder rung, 1-based
 	// Reduced is true once this image was re-prepared at RetryLongEdge
-	// after the OOM signature — it explains a restarted ladder.
+	// after the OOM or repeat signature — it explains a restarted ladder.
 	Reduced bool
 }
 
@@ -118,7 +118,8 @@ func (r *Recognizer) Read(ctx context.Context, rawImage []byte, catalog []string
 		err := r.askJSON(ctx, st, PassSlots, SlotPrompt, SlotSchema, &slots)
 		reading.Attempts = st.calls
 		switch {
-		case err == nil && slots.SlotCount > 0:
+		// A number without the text that states it is a guess.
+		case err == nil && slots.SlotCount > 0 && strings.TrimSpace(slots.SourceText) != "":
 			reading.Slots = &slots
 		case err != nil && ctx.Err() != nil:
 			return reading, ctx.Err()
@@ -138,8 +139,8 @@ type readState struct {
 
 // askJSON is the ported ask_json ladder: (1) as configured, (2) schema +
 // think with room to finish, (3) grammar off + prose forbidden. On the
-// OOM signature the image is re-prepared at RetryLongEdge and the ladder
-// restarts once; any other backend error aborts the pass (harness
+// OOM or repeat signature the image is re-prepared at RetryLongEdge and the
+// ladder restarts once; any other backend error aborts the pass (harness
 // parity — HTTP errors never walked the ladder).
 func (r *Recognizer) askJSON(ctx context.Context, st *readState, pass, prompt string, schema json.RawMessage, target any) error {
 	rungs := [LadderRungs]Request{
@@ -155,7 +156,7 @@ func (r *Recognizer) askJSON(ctx context.Context, st *readState, pass, prompt st
 		resp, err := r.complete(ctx, req)
 		st.calls++
 		if err != nil {
-			if oomSignature(err) && !st.shrunk {
+			if (oomSignature(err) || repeatSignature(err)) && !st.shrunk {
 				smaller, perr := Prepare(st.raw, RetryLongEdge)
 				if perr != nil {
 					return perr
@@ -195,6 +196,13 @@ func (r *Recognizer) complete(ctx context.Context, req Request) (Response, error
 	callCtx, cancel := context.WithTimeout(ctx, PerCallTimeout)
 	defer cancel()
 	return r.backend.Complete(callCtx, req)
+}
+
+// repeatSignature spots Ollama stopping a model that writes one token over
+// and over. The same request does it again; a smaller image does not.
+func repeatSignature(err error) bool {
+	var be *BackendError
+	return errors.As(err, &be) && strings.Contains(be.Detail, "token repeat limit")
 }
 
 // oomSignature spots the vision-encoder out-of-memory shape: HTTP 500

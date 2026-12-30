@@ -89,6 +89,17 @@ func TestReadHappyPathTwoPasses(t *testing.T) {
 	}
 }
 
+func TestReadIgnoresSlotCountWithoutSource(t *testing.T) {
+	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){ok(menuJSON), ok(`{"source_text":" ","slot_count":3}`)}}
+	reading, err := NewRecognizer(b).Read(context.Background(), encodePNG(t, 800, 600), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reading.Slots != nil {
+		t.Fatalf("slots = %+v, want none", reading.Slots)
+	}
+}
+
 func TestReadJSONInThinking(t *testing.T) {
 	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){
 		func(Request) (Response, error) { return Response{Thinking: "reading rows... " + menuJSON}, nil },
@@ -156,6 +167,19 @@ func TestReadShrinksOnOOM(t *testing.T) {
 	}
 	if reading.Screen.ScreenType != "menu" {
 		t.Fatalf("screen = %+v", reading.Screen)
+	}
+}
+
+func TestReadShrinksOnTokenRepeat(t *testing.T) {
+	repeat := func(Request) (Response, error) {
+		return Response{}, &BackendError{Backend: "scripted", Status: 500, Detail: "prediction aborted, token repeat limit reached"}
+	}
+	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){repeat, ok(menuJSON), ok(slotJSON)}}
+	if _, err := NewRecognizer(b).Read(context.Background(), encodePNG(t, 1290, 2796), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := longEdgeOf(t, b.calls[1].ImageJPEG); got != RetryLongEdge {
+		t.Fatalf("retry long edge = %d, want %d", got, RetryLongEdge)
 	}
 }
 
