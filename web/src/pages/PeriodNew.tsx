@@ -20,7 +20,7 @@ import {
 } from "../recognition";
 import { showSavedMonth } from "../month";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, hasPercent, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, groupDigits, hasPercent, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Добавить категории» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -159,7 +159,9 @@ function PeriodForm() {
       startJob(job.id, { clientID, start, end, attachmentIDs });
       const next = new URLSearchParams(params);
       next.set("job", job.id);
-      setParams(next);
+      // Takes the form's place, so «Назад» from the saved month does not
+      // land on an empty form.
+      setParams(next, { replace: true });
     },
   });
 
@@ -210,7 +212,7 @@ function PeriodForm() {
           <Field label="Банк">
             <span className="relative block">
               {client && (
-                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                <span className="pointer-events-none absolute inset-y-0 left-3 z-10 flex items-center">
                   <BankBadge name={client.bank_name ?? ""} size={26} />
                 </span>
               )}
@@ -504,10 +506,10 @@ function RecognizeFlow({ jobID }: { jobID: string }) {
         qc.invalidateQueries({ queryKey: ["period", periodID] });
         // Titles the bank's list lacked became the user's own categories.
         qc.invalidateQueries({ queryKey: ["bank-categories"] });
-        // The review showed everything there is to check, so the next thing
-        // to see is what the month pays.
+        // The limits and descriptions are edited there. «Обзор» opens on the
+        // same month afterwards.
         showSavedMonth(state.start, state.end);
-        navigate("/", { replace: true });
+        navigate(`/periods/${periodID}`, { replace: true });
       }}
     />
   );
@@ -596,6 +598,9 @@ function RecognizeReview({
 
   const tierMap = useTierMap();
   const tierSlots = client?.program_tier_id != null ? (tierMap.data?.get(client.program_tier_id)?.tier.max_categories ?? null) : null;
+  // The currency is the bank's: a card without a tariff has it too.
+  const program = [...(tierMap.data?.values() ?? [])].find((t) => t.program.bank_id === client?.bank_id)?.program;
+  const capText = (cap: string) => `${groupDigits(cap)} ${program?.currency_kind === "points" ? "баллов" : "₽"}`;
   const commit = useMutation({
     mutationFn: () => commitDraft(jobID, tierSlots, client!.bank_id),
     onSuccess: onCommitted,
@@ -810,25 +815,16 @@ function RecognizeReview({
             </div>
 
             {/* The bank's own subtitle is the only thing distinguishing two
-                rows it lists under one title, so it is shown even though
-                nothing here edits it. The limit stands under the percent. */}
-            <div className="mt-2 flex items-center gap-2 pl-7">
-              <div className="min-w-0 flex-1 text-[11px] leading-snug text-tx3">
+                rows it lists under one title. It and the limit are shown to
+                be checked against the screenshot; both are edited in the
+                saved month. */}
+            {(row.kind !== "regular" || row.subtitle || row.cap) && (
+              <div className="mt-2 pl-7 text-[11px] leading-snug text-tx3">
                 {row.kind !== "regular" && <Badge tone="amber">{row.kind === "super" ? "барабан" : "спец"}</Badge>}
                 {row.subtitle && <p>{row.subtitle}</p>}
+                {row.cap && <p className="mt-0.5 font-semibold text-tx2">кешбэк до {capText(row.cap)}</p>}
               </div>
-              <div className="relative w-[108px] flex-none">
-                <Input
-                  inputMode="numeric"
-                  placeholder="лимит"
-                  aria-label="лимит"
-                  value={row.cap}
-                  onChange={(e) => patchRow(row.key, { cap: e.target.value })}
-                  className="h-11 !py-0 !pl-2 !pr-6 text-right text-[13px]"
-                />
-                <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[12px] text-tx4">₽</span>
-              </div>
-            </div>
+            )}
 
             {lacksPercent(row) && (
               <p className="mt-1.5 text-[11px] font-medium text-warn">Впиши процент или убери строку.</p>
@@ -858,7 +854,7 @@ function RecognizeReview({
                     onClick={() => patchRow(row.key, { cap: c })}
                     className={`rounded-full border px-2 py-0.5 ${row.cap === c ? "border-acc font-bold text-acc" : "border-warn/50"}`}
                   >
-                    до {c} ₽
+                    до {capText(c)}
                   </button>
                 ))}
               </div>

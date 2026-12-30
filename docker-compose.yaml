@@ -48,6 +48,14 @@ x-backend: &backend
     VISION_MODEL: ${VISION_MODEL:-}
     OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # Codes by email (.env.example). Without SMTP_ADDR they go to the app's
+    # log, and nobody else can register or reset a password.
+    SMTP_ADDR: ${SMTP_ADDR:-}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-30}
+    CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
     # Admin sidecar (ADR-0008): all interfaces INSIDE the container so the
     # loopback-only port publish below can reach it; the binary's own default
     # is 127.0.0.1:8081 for native runs. Other services ignore this var.

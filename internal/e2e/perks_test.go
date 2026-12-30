@@ -115,7 +115,7 @@ func TestPerksE2E(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srv.Close()
 
 	// Windows are derived from the clock so «сейчас» is genuinely inside them
@@ -131,12 +131,12 @@ func TestPerksE2E(t *testing.T) {
 
 	anna := newClient(t, srv.URL)
 	boris := newClient(t, srv.URL)
-	anna.must("POST", "/api/v1/auth/register", map[string]any{
+	anna.register(map[string]any{
 		"username": "anna", "display_name": "Аня", "email": "anna@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
-	boris.must("POST", "/api/v1/auth/register", map[string]any{
+	}, nil)
+	boris.register(map[string]any{
 		"username": "boris", "display_name": "Боря", "email": "boris@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 
 	var banks []struct {
 		ID   int32  `json:"id"`

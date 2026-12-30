@@ -10,6 +10,7 @@ import RecognitionChip from "./components/RecognitionChip";
 import NavBar from "./components/NavBar";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import Password from "./pages/Password";
 import Welcome from "./pages/Welcome";
 import Home from "./pages/Home";
 import Overview from "./pages/Overview";
@@ -30,6 +31,7 @@ import FriendJoin, { InviteGate } from "./pages/FriendJoin";
 import Perks from "./pages/Perks";
 import Perk, { PerkHistory } from "./pages/Perk";
 import Services from "./pages/Services";
+import Account from "./pages/Account";
 import Moderation from "./pages/Moderation";
 import Stub from "./pages/Stub";
 import "./index.css";
@@ -141,6 +143,7 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/password" element={<Password />} />
           <Route path="/welcome" element={<Welcome />} />
           {/* /join is the short form printed on the invite (4e); the old
               /friends/join links keep working. Without a session both show the
@@ -189,6 +192,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/perks/:perkId" element={<Perk />} />
             <Route path="/perks/:perkId/history" element={<PerkHistory />} />
             <Route path="/services" element={<Services />} />
+            <Route path="/account" element={<Account />} />
             <Route path="/moderation" element={<Moderation />} />
             <Route path="/home" element={<Home />} />
             <Route path="/groups" element={<Stub title="Группы" />} />

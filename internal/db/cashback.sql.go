@@ -767,7 +767,7 @@ func (q *Queries) GetPartnerOfferForUser(ctx context.Context, arg GetPartnerOffe
 }
 
 const getProgram = `-- name: GetProgram :one
-select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, points_summary, points_expiry, points_rules_url, points_checked_on, purchase_step, reward_rounding
+select id, bank_id, name, period_type, selection_mode, currency_kind, points_label, selection_opens_day, notes, mid_period_add, activation, points_summary, points_expiry, points_rules_url, points_checked_on, purchase_step, reward_rounding, ecosystem_own_code
 from cashback_program
 where id = $1
 `
@@ -793,6 +793,7 @@ func (q *Queries) GetProgram(ctx context.Context, id int64) (CashbackProgram, er
 		&i.PointsCheckedOn,
 		&i.PurchaseStep,
 		&i.RewardRounding,
+		&i.EcosystemOwnCode,
 	)
 	return i, err
 }
@@ -1404,6 +1405,33 @@ func (q *Queries) ListOffersForPeriod(ctx context.Context, offerPeriodID int64) 
 	return items, nil
 }
 
+const listOwnCodeBanks = `-- name: ListOwnCodeBanks :many
+select distinct bank_id
+from cashback_program
+where ecosystem_own_code
+`
+
+// The banks that count the purchase's own code and not an ecosystem's one.
+func (q *Queries) ListOwnCodeBanks(ctx context.Context) ([]int32, error) {
+	rows, err := q.db.Query(ctx, listOwnCodeBanks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var bank_id int32
+		if err := rows.Scan(&bank_id); err != nil {
+			return nil, err
+		}
+		items = append(items, bank_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPartnerOfferAttachments = `-- name: ListPartnerOfferAttachments :many
 select a.id, a.filename, a.media_type, a.user_id
 from attachment a
@@ -1596,7 +1624,7 @@ func (q *Queries) ListPointsUses(ctx context.Context) ([]PointsUse, error) {
 
 const listPrograms = `-- name: ListPrograms :many
 
-select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.points_summary, cp.points_expiry, cp.points_rules_url, cp.points_checked_on, cp.purchase_step, cp.reward_rounding, b.name as bank_name
+select cp.id, cp.bank_id, cp.name, cp.period_type, cp.selection_mode, cp.currency_kind, cp.points_label, cp.selection_opens_day, cp.notes, cp.mid_period_add, cp.activation, cp.points_summary, cp.points_expiry, cp.points_rules_url, cp.points_checked_on, cp.purchase_step, cp.reward_rounding, cp.ecosystem_own_code, b.name as bank_name
 from cashback_program cp
          join bank b on b.id = cp.bank_id
 order by cp.id
@@ -1620,6 +1648,7 @@ type ListProgramsRow struct {
 	PointsCheckedOn   *time.Time
 	PurchaseStep      *int32
 	RewardRounding    *string
+	EcosystemOwnCode  bool
 	BankName          string
 }
 
@@ -1654,6 +1683,7 @@ func (q *Queries) ListPrograms(ctx context.Context) ([]ListProgramsRow, error) {
 			&i.PointsCheckedOn,
 			&i.PurchaseStep,
 			&i.RewardRounding,
+			&i.EcosystemOwnCode,
 			&i.BankName,
 		); err != nil {
 			return nil, err

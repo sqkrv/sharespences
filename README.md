@@ -85,6 +85,17 @@ part of the server image (the Dockerfile builds `./cmd/sharespences` only).
 The rows it writes are indistinguishable from hand-entered ones — do not
 point it at production.
 
+## Codes by email
+
+Registration, a new password and a change of address are confirmed with a
+six-digit code. Without `SMTP_ADDR` the code goes to the app's log, which is
+enough for one developer. To see the letters themselves, run a local catcher
+such as [Mailpit](https://mailpit.axllent.org) and point `SMTP_ADDR` at it, with
+`MAIL_FROM` set and `SMTP_USER` empty.
+
+A deployment needs the SMTP variables from `.env.example`: without them nobody
+can register or reset a password.
+
 ## Deploying
 
 The session cookie is marked `Secure`, so **the app must be served over

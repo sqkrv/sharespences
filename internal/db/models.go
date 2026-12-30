@@ -1009,6 +1009,8 @@ type CashbackProgram struct {
 	PurchaseStep *int32
 	// how the cashback of one purchase becomes a whole number; null = the terms do not say, or it stays exact
 	RewardRounding *string
+	// codes 3990–3999 do not count, the purchase's own code does; false = the bank's categories list 3990–3999, or the terms do not say
+	EcosystemOwnCode bool
 }
 
 type Category struct {
@@ -1078,6 +1080,23 @@ type ChainLogo struct {
 type ChainSpelling struct {
 	Spelling string
 	ChainID  int64
+}
+
+type EmailCode struct {
+	ID        uuid.UUID
+	Purpose   string
+	Email     string
+	UserID    *uuid.UUID
+	CodeHash  string
+	Attempts  int16
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	SentAt    []time.Time
+	// the code was used, or the step was cancelled by a change of the account
+	ClosedAt     *time.Time
+	Username     *string
+	DisplayName  *string
+	PasswordHash *string
 }
 
 type FriendCashbackShare struct {

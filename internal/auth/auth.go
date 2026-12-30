@@ -1,7 +1,7 @@
 // Package auth is the minimal password auth for cashback v1: email/password
-// with argon2id hashes and
-// DB-backed scs sessions. Magic links and token transport for mobile/bot
-// clients wait for the auth spec; WebAuthn stays parked.
+// with argon2id hashes and DB-backed scs sessions, and codes by email that
+// confirm an address (codes.go). Token transport for mobile/bot clients waits
+// for the auth spec; WebAuthn stays parked.
 package auth
 
 import (
@@ -16,14 +16,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/argon2"
 
 	"github.com/sqkrv/sharespences/internal/db"
+	"github.com/sqkrv/sharespences/internal/mail"
 )
 
 var (
 	ErrInvalidCredentials = errors.New("неверная почта или пароль")
-	ErrEmailTaken         = errors.New("почта или имя пользователя уже заняты")
 	ErrWrongPassword      = errors.New("текущий пароль неверный")
 )
 
@@ -82,64 +84,26 @@ func VerifyPassword(password, phc string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// Service owns user registration and credential checks.
+// Service owns user registration, credential checks and codes by email.
 type Service struct {
-	Q *db.Queries
+	Q    *db.Queries
+	Pool *pgxpool.Pool
+	Mail mail.Sender
+	// DailyLetters caps the letters of the whole service in one day; 0 = no cap.
+	DailyLetters int
+	Now          func() time.Time // nil = the system's
 }
 
-// Register normalizes the identity fields before storing them (see domain.go):
-// what lands in the database is the canonical form, which is what makes friend
-// search a plain equality match.
-func (s *Service) Register(ctx context.Context, username, displayName, email, password string) (db.User, error) {
-	username = NormalizeUsername(username)
-	if err := ValidateUsername(username); err != nil {
-		return db.User{}, err
-	}
+// UpdateDisplayName edits the name an account holder is shown by. The username
+// is not editable on purpose: friend search matches it exactly and the sidecar
+// promotes and demotes by it, so freeing a handle would let somebody else
+// answer to it. The address changes through a code (codes.go).
+func (s *Service) UpdateDisplayName(ctx context.Context, id uuid.UUID, displayName string) (db.User, error) {
 	displayName = NormalizeDisplayName(displayName)
 	if err := ValidateDisplayName(displayName); err != nil {
 		return db.User{}, err
 	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return db.User{}, err
-	}
-	u, err := s.Q.CreateUser(ctx, db.CreateUserParams{
-		Username:     username,
-		DisplayName:  displayName,
-		Email:        NormalizeEmail(email),
-		PasswordHash: &hash,
-	})
-	if err != nil {
-		if isUniqueViolation(err) {
-			return db.User{}, ErrEmailTaken
-		}
-		return db.User{}, err
-	}
-	return u, nil
-}
-
-// UpdateProfile edits what an account holder may change about themselves.
-// The username is not here on purpose: friend search matches it exactly and
-// the sidecar promotes and demotes by it, so freeing a handle would let
-// somebody else answer to it. Both fields are normalized before validation,
-// the same order registration uses.
-func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, displayName, email string) (db.User, error) {
-	displayName = NormalizeDisplayName(displayName)
-	if err := ValidateDisplayName(displayName); err != nil {
-		return db.User{}, err
-	}
-	u, err := s.Q.UpdateUserProfile(ctx, db.UpdateUserProfileParams{
-		ID:          id,
-		DisplayName: displayName,
-		Email:       NormalizeEmail(email),
-	})
-	if err != nil {
-		if isUniqueViolation(err) {
-			return db.User{}, ErrEmailTaken
-		}
-		return db.User{}, err
-	}
-	return u, nil
+	return s.Q.UpdateUserDisplayName(ctx, db.UpdateUserDisplayNameParams{ID: id, DisplayName: displayName})
 }
 
 // ChangePassword replaces the hash after proving the current password. The
@@ -194,9 +158,18 @@ func (s *Service) Login(ctx context.Context, email, password string) (db.User, e
 	return u, nil
 }
 
-func isUniqueViolation(err error) bool {
-	// pgconn.PgError code 23505; matched by string to avoid importing pgconn here.
-	return err != nil && strings.Contains(err.Error(), "23505")
+// TakenError says which identity fields another account already has.
+type TakenError struct{ Username, Email bool }
+
+func (TakenError) Error() string { return "the login or the address is taken" }
+
+// asTaken turns a unique violation on "user" into a TakenError.
+func asTaken(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		return err
+	}
+	return TakenError{Username: pgErr.ConstraintName == "user_username_key", Email: pgErr.ConstraintName == "user_email_key"}
 }
 
 type ctxKey struct{}

@@ -52,7 +52,7 @@ func TestPerksScheduleE2E(t *testing.T) {
 	var mu sync.Mutex
 	today := "2026-12-24"
 	srv := httptest.NewServer(server.New(server.Config{
-		Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true,
+		Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true,
 		Now: func() time.Time {
 			mu.Lock()
 			defer mu.Unlock()
@@ -65,9 +65,9 @@ func TestPerksScheduleE2E(t *testing.T) {
 
 	anna, boris := newClient(t, srv.URL), newClient(t, srv.URL)
 	for name, c := range map[string]*client{"anna": anna, "boris": boris} {
-		c.must("POST", "/api/v1/auth/register", map[string]any{
+		c.register(map[string]any{
 			"username": name, "display_name": name, "email": name + "@example.com", "password": "correct horse",
-		}, nil, http.StatusCreated)
+		}, nil)
 	}
 	var banks []struct {
 		ID   int32  `json:"id"`

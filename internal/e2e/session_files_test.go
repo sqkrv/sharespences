@@ -52,8 +52,12 @@ func TestSessionAndFilesE2E(t *testing.T) {
 		return nil
 	}
 
-	first := session(send("POST", "/api/v1/auth/register", "",
-		`{"username":"cookie","display_name":"cookie","email":"cookie@example.com","password":"secret-123"}`), http.StatusCreated)
+	var step stepJSON
+	newClient(t, base).must("POST", "/api/v1/auth/register", map[string]any{
+		"username": "cookie", "display_name": "cookie", "email": "cookie@example.com", "password": "secret-123",
+	}, &step, http.StatusAccepted)
+	first := session(send("POST", "/api/v1/auth/register/confirm", "",
+		fmt.Sprintf(`{"id":%q,"code":%q}`, step.ID, inbox.code(t, step.Email))), http.StatusCreated)
 	if !first.Secure || !first.HttpOnly || first.SameSite != http.SameSiteLaxMode {
 		t.Errorf("cookie = %s, want Secure, HttpOnly and SameSite=Lax", first.Raw)
 	}
@@ -75,7 +79,7 @@ func TestSessionAndFilesE2E(t *testing.T) {
 	}
 
 	// The file half goes through the usual client, over its own http cookie.
-	plain := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: dir, InsecureCookie: true}))
+	plain := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: dir, Mail: inbox, InsecureCookie: true}))
 	defer plain.Close()
 	w := newWallet(t, plain.URL, "files")
 	for mediaType, want := range map[string]string{

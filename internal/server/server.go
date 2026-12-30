@@ -30,6 +30,7 @@ import (
 	"github.com/sqkrv/sharespences/internal/db"
 	"github.com/sqkrv/sharespences/internal/friends"
 	"github.com/sqkrv/sharespences/internal/i18n"
+	"github.com/sqkrv/sharespences/internal/mail"
 	"github.com/sqkrv/sharespences/internal/mcc"
 	"github.com/sqkrv/sharespences/internal/perks"
 	"github.com/sqkrv/sharespences/internal/vision"
@@ -62,8 +63,18 @@ type Config struct {
 	// development over plain http, where Safari (unlike Chrome and Firefox)
 	// refuses to store a Secure cookie even on localhost.
 	InsecureCookie bool
-	// Now is the clock behind «today» in the cashback and perks modules; nil = the
-	// system's. Tests set it to look at the turn of a month.
+	// Mail sends the codes; nil prints the letters to the log instead.
+	Mail mail.Sender
+	// DailyLetters caps the letters of the whole service in one day; 0 = no cap.
+	DailyLetters int
+	// ClientIPHeader is the header in which the reverse proxy passes the
+	// client's address. The proxy must set it itself and never pass on the
+	// client's own. Empty turns off the limit on requests per address: every
+	// client would share the proxy's.
+	ClientIPHeader string
+	// Now is the clock behind «today» in the cashback and perks modules and
+	// behind the codes by email; nil = the system's. Tests set it to look at the
+	// turn of a month.
 	Now func() time.Time
 }
 
@@ -114,6 +125,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(limitUploadBody)
+	r.Use(clientIP(cfg.ClientIPHeader))
 
 	apiVersion := cfg.Version
 	if apiVersion == "" {
@@ -127,7 +139,10 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 	api := humachi.New(r, humaCfg)
 	api.UseMiddleware(requireSession(api, sm))
 
-	authSvc := &auth.Service{Q: q}
+	if cfg.Mail == nil {
+		cfg.Mail = mail.Log{}
+	}
+	authSvc := &auth.Service{Q: q, Pool: cfg.Pool, Mail: cfg.Mail, DailyLetters: cfg.DailyLetters, Now: cfg.Now}
 	store := &attach.Store{Q: q, Dir: cfg.AttachmentsDir}
 	cbSvc := &cashback.Service{Q: q, Pool: cfg.Pool, RemoveAttachmentFile: store.Remove, ReadAttachmentFile: store.Open, Vision: cfg.Vision, Now: cfg.Now}
 	// The auth module owns the "user" table, so the moderation gate's role read
@@ -181,7 +196,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 		}
 		out := make(map[int64]cashback.Chain, len(chains))
 		for id, chain := range chains {
-			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places()}
+			c := cashback.Chain{Name: chain.Name, Spellings: chain.Spellings, Places: chain.Places(), ExcludedBanks: chain.ExcludedBanks}
 			for _, code := range chain.Codes {
 				chainCode := cashback.ChainCode{
 					MCC: code.MccCode, Place: code.Place, PaymentSystem: code.PaymentSystem, PaymentMethod: code.PaymentMethod,
@@ -235,6 +250,7 @@ func build(cfg Config) (chi.Router, *scs.SessionManager, huma.API) {
 
 	registerVersion(api, apiVersion)
 	registerAuth(api, sm, authSvc)
+	registerEmailCodes(api, sm, authSvc)
 	registerBanks(api, q)
 	registerAttachments(api, store)
 	cashback.RegisterHTTP(api, cbSvc)
@@ -315,13 +331,17 @@ func sessionUser(sm *scs.SessionManager, ctx context.Context) (uuid.UUID, bool) 
 	return id, true
 }
 
-// requireSession guards every operation except register/login and stores the
+// requireSession guards every operation except the public ones and stores the
 // user id where auth.UserID finds it.
 func requireSession(api huma.API, sm *scs.SessionManager) func(huma.Context, func(huma.Context)) {
 	public := map[string]bool{
-		"/api/v1/auth/register": true,
-		"/api/v1/auth/login":    true,
-		"/api/v1/version":       true,
+		"/api/v1/auth/register":         true,
+		"/api/v1/auth/register/confirm": true,
+		"/api/v1/auth/code/resend":      true,
+		"/api/v1/auth/password/forgot":  true,
+		"/api/v1/auth/password/reset":   true,
+		"/api/v1/auth/login":            true,
+		"/api/v1/version":               true,
 		// The guest page of an invite link names the inviter.
 		"/api/v1/friends/invites/preview": true,
 	}
@@ -354,41 +374,6 @@ func userDTO(u db.User) UserDTO {
 }
 
 func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
-	huma.Register(api, huma.Operation{
-		OperationID: "auth-register", Method: http.MethodPost,
-		Path: "/api/v1/auth/register", Summary: "Register (and sign in)", Tags: []string{"auth"},
-		DefaultStatus: http.StatusCreated,
-	}, func(ctx context.Context, in *struct {
-		// The identity fields are normalized before validation (case folded,
-		// whitespace trimmed), so the schema carries loose bounds as a body
-		// guard only — auth's domain owns the real rule and its Russian
-		// wording. Tighter bounds here would reject values that normalize to
-		// something perfectly valid.
-		Body struct {
-			Username    string `json:"username" minLength:"1" maxLength:"64" doc:"3–32 символа: строчные латинские буквы и цифры, «.» и «_» внутри, начинается с буквы"`
-			DisplayName string `json:"display_name" minLength:"1" maxLength:"256" doc:"отображаемое имя, до 64 символов"`
-			Email       string `json:"email" format:"email"`
-			Password    string `json:"password" minLength:"8"`
-		}
-	}) (*struct{ Body UserDTO }, error) {
-		u, err := svc.Register(ctx, in.Body.Username, in.Body.DisplayName, in.Body.Email, in.Body.Password)
-		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrEmailTaken):
-				return nil, huma.Error409Conflict("почта или имя пользователя уже заняты")
-			case errors.Is(err, auth.ErrUsernameFormat), errors.Is(err, auth.ErrUsernameReserved),
-				errors.Is(err, auth.ErrDisplayNameLen):
-				return nil, huma.Error422UnprocessableEntity(err.Error())
-			}
-			return nil, err
-		}
-		if err := sm.RenewToken(ctx); err != nil {
-			return nil, err
-		}
-		sm.Put(ctx, sessionUserKey, u.ID.String())
-		return &struct{ Body UserDTO }{userDTO(u)}, nil
-	})
-
 	huma.Register(api, huma.Operation{
 		OperationID: "auth-login", Method: http.MethodPost,
 		Path: "/api/v1/auth/login", Summary: "Sign in with email + password", Tags: []string{"auth"},
@@ -425,7 +410,7 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "auth-me-update", Method: http.MethodPatch,
-		Path: "/api/v1/auth/me", Summary: "Edit your own name and sign-in email", Tags: []string{"auth"},
+		Path: "/api/v1/auth/me", Summary: "Edit your own name", Tags: []string{"auth"},
 	}, func(ctx context.Context, in *struct {
 		// Loose bounds for the same reason registration has them: the domain
 		// normalizes first and owns the real rule with its Russian wording.
@@ -433,15 +418,11 @@ func registerAuth(api huma.API, sm *scs.SessionManager, svc *auth.Service) {
 		// address a user by it.
 		Body struct {
 			DisplayName string `json:"display_name" minLength:"1" maxLength:"256" doc:"отображаемое имя, до 64 символов"`
-			Email       string `json:"email" format:"email" doc:"почта входа; ничем не подтверждается — писем сервис не шлёт"`
 		}
 	}) (*struct{ Body UserDTO }, error) {
-		u, err := svc.UpdateProfile(ctx, auth.UserID(ctx), in.Body.DisplayName, in.Body.Email)
+		u, err := svc.UpdateDisplayName(ctx, auth.UserID(ctx), in.Body.DisplayName)
 		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrEmailTaken):
-				return nil, huma.Error409Conflict("эта почта уже занята")
-			case errors.Is(err, auth.ErrDisplayNameLen):
+			if errors.Is(err, auth.ErrDisplayNameLen) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
 			return nil, err

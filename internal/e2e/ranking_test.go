@@ -55,7 +55,7 @@ func startApp(t *testing.T, configure ...func(*server.Config)) (*pgxpool.Pool, s
 	if err := seed.Run(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	cfg := server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}
+	cfg := server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}
 	for _, change := range configure {
 		change(&cfg)
 	}
@@ -75,9 +75,9 @@ type wallet struct {
 func newWallet(t *testing.T, base, username string) *wallet {
 	t.Helper()
 	w := &wallet{t: t, client: newClient(t, base), banks: map[string]int32{}}
-	w.must("POST", "/api/v1/auth/register", map[string]any{
+	w.register(map[string]any{
 		"username": username, "display_name": username, "email": username + "@example.com", "password": "secret-123",
-	}, nil, http.StatusCreated)
+	}, nil)
 	var banks []struct {
 		ID   int32  `json:"id"`
 		Name string `json:"name"`
