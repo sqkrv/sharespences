@@ -46,6 +46,18 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+delete from sessions
+where position(convert_to($1::uuid::text, 'UTF8') in data) > 0
+`
+
+// Ends every browser sign-in of the account. scs keeps the user id as plain
+// text inside the encoded session, and has no column for it.
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, userID)
+	return err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 select id, username, display_name, email, created_at, telegram_id, password_hash, role
 from "user"
@@ -121,6 +133,88 @@ func (q *Queries) ListUsersCreatedAt(ctx context.Context, ids []uuid.UUID) ([]Li
 	return items, nil
 }
 
+const takenIdentity = `-- name: TakenIdentity :one
+select exists (select 1 from "user" u where u.username = $1) as username_taken,
+       exists (select 1 from "user" u where u.email = $2)       as email_taken
+`
+
+type TakenIdentityParams struct {
+	Username string
+	Email    string
+}
+
+type TakenIdentityRow struct {
+	UsernameTaken bool
+	EmailTaken    bool
+}
+
+func (q *Queries) TakenIdentity(ctx context.Context, arg TakenIdentityParams) (TakenIdentityRow, error) {
+	row := q.db.QueryRow(ctx, takenIdentity, arg.Username, arg.Email)
+	var i TakenIdentityRow
+	err := row.Scan(&i.UsernameTaken, &i.EmailTaken)
+	return i, err
+}
+
+const updateUserDisplayName = `-- name: UpdateUserDisplayName :one
+update "user"
+set display_name = $2
+where id = $1
+returning id, username, display_name, email, created_at, telegram_id, password_hash, role
+`
+
+type UpdateUserDisplayNameParams struct {
+	ID          uuid.UUID
+	DisplayName string
+}
+
+// The account holder edits their own display name. The username is
+// deliberately not writable: friend search and the sidecar's role commands
+// both address a user by it, so a freed handle would be claimable by somebody
+// else.
+func (q *Queries) UpdateUserDisplayName(ctx context.Context, arg UpdateUserDisplayNameParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserDisplayName, arg.ID, arg.DisplayName)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.CreatedAt,
+		&i.TelegramID,
+		&i.PasswordHash,
+		&i.Role,
+	)
+	return i, err
+}
+
+const updateUserEmail = `-- name: UpdateUserEmail :one
+update "user"
+set email = $2
+where id = $1
+returning id, username, display_name, email, created_at, telegram_id, password_hash, role
+`
+
+type UpdateUserEmailParams struct {
+	ID    uuid.UUID
+	Email string
+}
+
+func (q *Queries) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserEmail, arg.ID, arg.Email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.CreatedAt,
+		&i.TelegramID,
+		&i.PasswordHash,
+		&i.Role,
+	)
+	return i, err
+}
+
 const updateUserPassword = `-- name: UpdateUserPassword :exec
 update "user"
 set password_hash = $2
@@ -135,38 +229,4 @@ type UpdateUserPasswordParams struct {
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.PasswordHash)
 	return err
-}
-
-const updateUserProfile = `-- name: UpdateUserProfile :one
-update "user"
-set display_name = $2,
-    email        = $3
-where id = $1
-returning id, username, display_name, email, created_at, telegram_id, password_hash, role
-`
-
-type UpdateUserProfileParams struct {
-	ID          uuid.UUID
-	DisplayName string
-	Email       string
-}
-
-// The account holder edits their own display name and sign-in email. The
-// username is deliberately not writable: friend search and the sidecar's
-// role commands both address a user by it, so a freed handle would be
-// claimable by somebody else.
-func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error) {
-	row := q.db.QueryRow(ctx, updateUserProfile, arg.ID, arg.DisplayName, arg.Email)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.DisplayName,
-		&i.Email,
-		&i.CreatedAt,
-		&i.TelegramID,
-		&i.PasswordHash,
-		&i.Role,
-	)
-	return i, err
 }

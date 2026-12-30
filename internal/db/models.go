@@ -1074,6 +1074,23 @@ type ChainSpelling struct {
 	ChainID  int64
 }
 
+type EmailCode struct {
+	ID        uuid.UUID
+	Purpose   string
+	Email     string
+	UserID    *uuid.UUID
+	CodeHash  string
+	Attempts  int16
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	SentAt    []time.Time
+	// the code was used, or the step was cancelled by a change of the account
+	ClosedAt     *time.Time
+	Username     *string
+	DisplayName  *string
+	PasswordHash *string
+}
+
 type FriendCashbackShare struct {
 	BankClientID int64
 	FriendshipID int64

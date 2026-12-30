@@ -58,7 +58,7 @@ func TestModerationE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srv.Close()
 	// The sidecar shares the pool: promotion goes through the same AD-08
 	// path the operator uses, so the appointment flow is covered end to end.
@@ -76,15 +76,15 @@ func TestModerationE2E(t *testing.T) {
 	var me struct {
 		Role string `json:"role"`
 	}
-	author.must("POST", "/api/v1/auth/register", map[string]any{
+	author.register(map[string]any{
 		"username": "avtor", "display_name": "Автор", "email": "avtor@example.com", "password": "secret-123",
-	}, &me, 201)
+	}, &me)
 	if me.Role != "user" {
 		t.Fatalf("fresh registration role = %q, want user", me.Role)
 	}
-	mod.must("POST", "/api/v1/auth/register", map[string]any{
+	mod.register(map[string]any{
 		"username": "moder", "display_name": "Модератор", "email": "moder@example.com", "password": "secret-123",
-	}, nil, 201)
+	}, nil)
 
 	// --- submission: pending, visible to its author only ---
 	var created struct {

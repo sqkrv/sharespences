@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { api, unwrap, ApiError } from "./api/client";
+import { api, unwrap, ApiError, type Schemas } from "./api/client";
+import { readEmailStep, saveEmailStep } from "./emailCode";
 import { clearAllRecognitions } from "./recognition";
 import { Spinner, ErrMsg } from "./components/ui";
 
@@ -55,9 +56,17 @@ function OutsideShell({ children }: { children: ReactNode }) {
   return <div className="mx-auto max-w-md px-4 pt-[calc(env(safe-area-inset-top)+1rem)]">{children}</div>;
 }
 
+// An installed app always starts at «/», so a step left at its code is
+// reopened from there, once per start.
+let started = false;
+
 export function RequireAuth({ children }: { children: ReactNode }) {
   const me = useMe();
   const location = useLocation();
+  const resume = !started && location.pathname === "/";
+  useEffect(() => {
+    if (!me.isPending) started = true;
+  }, [me.isPending]);
   if (me.isPending)
     return (
       <OutsideShell>
@@ -66,6 +75,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     );
   if (me.isError) {
     if (me.error instanceof ApiError && me.error.status === 401) {
+      if (resume && readEmailStep("registration")) return <Navigate to="/register" replace />;
+      if (resume && readEmailStep("password")) return <Navigate to="/password" replace />;
       // Signed in until a moment ago means a returning user: straight to the
       // form. Anyone else first reads what the app is.
       return <Navigate to={me.data ? "/login" : "/welcome"} replace state={{ from: location.pathname + location.search }} />;
@@ -80,7 +91,27 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       );
     }
   }
+  if (resume && readEmailStep("address")) return <Navigate to="/account" replace />;
   return children;
+}
+
+// useSignedIn takes over after the server has signed someone in, whichever way
+// they came: by password, by registering or by setting a new password.
+export function useSignedIn() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  return async (user: Schemas["UserDTO"], { from = "/", invite }: { from?: string; invite?: boolean }) => {
+    // A previous user may have closed the tab without signing out, leaving
+    // their responses in the offline cache (keyed by URL only) — drop them
+    // before this session can be served from them.
+    await purgeResponseCaches();
+    // Whatever the previous account left in the query cache would otherwise
+    // render for this one until each query refetched.
+    qc.clear();
+    qc.setQueryData(["me"], user);
+    saveEmailStep(null);
+    navigate(from, { replace: true, state: { claim: invite } });
+  };
 }
 
 export function useLogout() {
@@ -93,6 +124,7 @@ export function useLogout() {
       // Same rule for recognition drafts: they hold the bank client, the
       // screenshot ids and the read menu itself.
       clearAllRecognitions();
+      saveEmailStep(null);
       // Offline-read caches hold personal data (держатели, last-4) — they
       // must not survive logout on a shared device (docs/specs/pwa.md).
       await purgeResponseCaches();

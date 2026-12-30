@@ -21,9 +21,9 @@ func TestStrangerE2E(t *testing.T) {
 		c    *client
 		name string
 	}{{a, "anna"}, {b, "boris"}} {
-		u.c.must("POST", "/api/v1/auth/register", map[string]any{
+		u.c.register(map[string]any{
 			"username": u.name, "display_name": u.name, "email": u.name + "@example.com", "password": "correct horse",
-		}, nil, http.StatusCreated)
+		}, nil)
 	}
 	var programs []programJSON
 	a.must("GET", "/api/v1/cashback/programs", nil, &programs, http.StatusOK)
@@ -163,13 +163,13 @@ func TestStrangerE2E(t *testing.T) {
 	}
 	// Friends: a third account, a request a->c, a live link of a.
 	c := newClient(t, base)
-	c.must("POST", "/api/v1/auth/register", map[string]any{
+	c.register(map[string]any{
 		"username": "vera", "display_name": "vera", "email": "vera@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 	d := newClient(t, base)
-	d.must("POST", "/api/v1/auth/register", map[string]any{
+	d.register(map[string]any{
 		"username": "dima", "display_name": "dima", "email": "dima@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 	a.must("POST", "/api/v1/friends/requests", map[string]any{"username": "vera"}, nil, http.StatusCreated)
 	a.must("POST", "/api/v1/friends/invites", nil, nil, http.StatusCreated)
 	type reqs struct {

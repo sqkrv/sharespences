@@ -93,7 +93,7 @@ func TestFriendsE2E(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), InsecureCookie: true}))
+	srv := httptest.NewServer(server.New(server.Config{Pool: pool, AttachmentsDir: t.TempDir(), Mail: inbox, InsecureCookie: true}))
 	defer srv.Close()
 
 	anna := newClient(t, srv.URL)
@@ -103,22 +103,22 @@ func TestFriendsE2E(t *testing.T) {
 	var annaMe, borisMe, carlMe struct {
 		ID string `json:"id"`
 	}
-	anna.must("POST", "/api/v1/auth/register", map[string]any{
+	anna.register(map[string]any{
 		"username": "Anna", "display_name": "Аня", "email": "anna@example.com", "password": "correct horse",
-	}, &annaMe, http.StatusCreated)
-	boris.must("POST", "/api/v1/auth/register", map[string]any{
+	}, &annaMe)
+	boris.register(map[string]any{
 		"username": "boris", "display_name": "Боря", "email": "boris@example.com", "password": "correct horse",
-	}, &borisMe, http.StatusCreated)
-	carl.must("POST", "/api/v1/auth/register", map[string]any{
+	}, &borisMe)
+	carl.register(map[string]any{
 		"username": "carl", "display_name": "Карл", "email": "carl@example.com", "password": "correct horse",
-	}, &carlMe, http.StatusCreated)
+	}, &carlMe)
 	// dima never befriends anyone — the clean probe for expired/revoked
 	// claims (a friend of the inviter would 409 as already-friends first)
 	// and for the rate-limit walk.
 	dima := newClient(t, srv.URL)
-	dima.must("POST", "/api/v1/auth/register", map[string]any{
+	dima.register(map[string]any{
 		"username": "dima", "display_name": "Дима", "email": "dima@example.com", "password": "correct horse",
-	}, nil, http.StatusCreated)
+	}, nil)
 
 	// The login rule is enforced at registration (internal/auth/domain.go). It
 	// matters here rather than in the auth suite because friend search matches
@@ -169,10 +169,10 @@ func TestFriendsE2E(t *testing.T) {
 		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`
 	}
-	rules.must("POST", "/api/v1/auth/register", map[string]any{
+	rules.register(map[string]any{
 		"username": " @Nina ", "display_name": "  Нина \n Петрова  ",
 		"email": " NINA@example.com ", "password": "correct horse",
-	}, &nina, http.StatusCreated)
+	}, &nina)
 	if nina.Username != "nina" || nina.DisplayName != "Нина Петрова" {
 		t.Fatalf("normalized registration = %+v, want nina / «Нина Петрова»", nina)
 	}

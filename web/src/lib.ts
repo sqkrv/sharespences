@@ -190,6 +190,13 @@ export function usernameError(s: string, done: boolean): string {
   return "";
 }
 
+export const PASSWORD_MIN = 8;
+
+// The same for a new password; `done` once its field is left.
+export function passwordError(s: string, done: boolean): string {
+  return done && s && s.length < PASSWORD_MIN ? `Нужно хотя бы ${PASSWORD_MIN} символов` : "";
+}
+
 // normalizeUsername matches the backend normalizer: trim, drop one leading «@»
 // (every screen renders the login as «@anna», so that prefix travels with it
 // when someone copies or dictates it), lowercase.

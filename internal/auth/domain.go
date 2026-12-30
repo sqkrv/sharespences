@@ -3,8 +3,11 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -126,4 +129,75 @@ func ValidateDisplayName(s string) error {
 // it did, because login matched exactly.
 func NormalizeEmail(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// ValidateEmail admits a bare address only. The request schema also takes the
+// «Имя <name@example.com>» form, and letters go to what is stored.
+func ValidateEmail(s string) error {
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Address != s || len(s) > 254 {
+		return ErrEmailFormat
+	}
+	return nil
+}
+
+// Limits on letters to one address: anyone can ask for a code to anyone's
+// address, so these protect a stranger's mailbox. Together with codeAttempts
+// they also bound how many codes can be guessed in a day.
+const (
+	letterPause    = time.Minute
+	lettersPerHour = 5
+	lettersPerDay  = 10
+)
+
+const (
+	ErrDailyLetters Refusal = "Слишком много кодов за день. Попробуй завтра."
+	ErrEmailFormat  Refusal = "Проверь адрес почты"
+)
+
+// WaitError says how long until the next letter may go out.
+type WaitError time.Duration
+
+func (e WaitError) Error() string {
+	n := int((time.Duration(e) + time.Minute - 1) / time.Minute)
+	word := "минут"
+	switch {
+	case n%10 == 1 && n%100 != 11:
+		word = "минуту"
+	case n%10 >= 2 && n%10 <= 4 && (n%100 < 12 || n%100 > 14):
+		word = "минуты"
+	}
+	return fmt.Sprintf("Новый код можно запросить через %d %s.", n, word)
+}
+
+// letterLimit judges a new letter by the ones sent to the same address in the
+// last 24 hours. The day is a calendar one, so that «завтра» is true.
+func letterLimit(sent []time.Time, now time.Time) error {
+	slices.SortFunc(sent, time.Time.Compare)
+	from := func(t time.Time) []time.Time {
+		i, _ := slices.BinarySearchFunc(sent, t, time.Time.Compare)
+		return sent[i:]
+	}
+	if len(from(startOfDay(now))) >= lettersPerDay {
+		return ErrDailyLetters
+	}
+	var next time.Time
+	if n := len(sent); n > 0 {
+		next = sent[n-1].Add(letterPause)
+	}
+	if n := len(from(now.Add(-time.Hour))); n >= lettersPerHour {
+		next = slices.MaxFunc([]time.Time{next, sent[len(sent)-lettersPerHour].Add(time.Hour)}, time.Time.Compare)
+	}
+	if next.After(now) {
+		return WaitError(next.Sub(now))
+	}
+	return nil
+}
+
+// moscow is the day everything in the app is counted by.
+var moscow = time.FixedZone("MSK", 3*60*60)
+
+func startOfDay(t time.Time) time.Time {
+	y, m, d := t.In(moscow).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, moscow)
 }

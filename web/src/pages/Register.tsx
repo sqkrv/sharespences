@@ -1,28 +1,27 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../api/client";
-import { purgeResponseCaches } from "../auth";
+import { useSignedIn } from "../auth";
+import { CodeField, fieldProblem, formError, Problem, Resend, TextBtn, useEmailStep } from "../components/EmailCode";
 import { Btn, Card, Field, Input, ErrMsg, validityProps } from "../components/ui";
-import { USERNAME_MAX, USERNAME_MIN, USERNAME_PATTERN, usernameError, usernameFromName } from "../lib";
+import {
+  PASSWORD_MIN,
+  passwordError,
+  USERNAME_MAX,
+  USERNAME_MIN,
+  USERNAME_PATTERN,
+  usernameError,
+  usernameFromName,
+} from "../lib";
 import { BrandMark, LegalFooter, type AuthState } from "./Login";
 import DevChip from "../dev/DevChip";
 
-const PASSWORD_MIN = 8;
-
-// What is wrong with a field, in a line under it. The element stays when there
-// is nothing to say, so a screen reader announces the text once it appears.
-function Problem({ id, text }: { id: string; text: string }) {
-  return (
-    <p id={id} aria-live="polite" className="text-[12px] leading-snug font-medium text-warn">
-      {text && <span className="block pt-1.5">{text}</span>}
-    </p>
-  );
-}
-
 export default function Register() {
-  const [form, setForm] = useState({ username: "", display_name: "", email: "", password: "" });
-  const qc = useQueryClient();
+  const [step, setStep] = useEmailStep("registration");
+  const [form, setForm] = useState({ username: "", display_name: "", email: step?.email ?? "", password: "" });
+  const [code, setCode] = useState("");
+  const signedIn = useSignedIn();
   const navigate = useNavigate();
   const location = useLocation();
   const { from = "/", invite } = (location.state as AuthState | null) ?? {};
@@ -31,16 +30,15 @@ export default function Register() {
   // Set on leaving either field, since a short name also makes a short логин,
   // and dropped again by the next edit.
   const [usernameDone, setUsernameDone] = useState(false);
-  const usernameProblem = usernameError(form.username, usernameDone);
   const [passwordDone, setPasswordDone] = useState(false);
-  const passwordProblem =
-    passwordDone && form.password && form.password.length < PASSWORD_MIN ? `Нужно хотя бы ${PASSWORD_MIN} символов` : "";
+  const passwordProblem = passwordError(form.password, passwordDone);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   // The логин field lowercases as it is typed rather than rejecting capitals:
   // the server folds case anyway, and mobile keyboards capitalize the first
   // letter — a field stricter than the server would fail on its own default.
   const setUsername = (e: React.ChangeEvent<HTMLInputElement>) => {
+    forgetTaken();
     setOwnUsername(e.target.value !== "");
     setUsernameDone(false);
     setForm((f) => ({ ...f, username: e.target.value.toLowerCase() }));
@@ -53,20 +51,85 @@ export default function Register() {
 
   const register = useMutation({
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/register", { body: form })),
+    onSuccess: (sent) => setStep({ purpose: "registration", id: sent.id, email: sent.email, from, invite, sentAt: Date.now() }),
+  });
+  const confirm = useMutation({
+    mutationFn: async (code: string) => unwrap(await api.POST("/api/v1/auth/register/confirm", { body: { id: step!.id, code } })),
     onSuccess: async (user) => {
-      // Registration signs in (server sets the session cookie). Same reason
-      // as sign-in: whoever used this browser last may not have signed out.
-      await purgeResponseCaches();
-      // Whatever the previous account left in the query cache would otherwise
-      // render for this one until each query refetched.
-      qc.clear();
-      qc.setQueryData(["me"], user);
-      navigate(from, { replace: true, state: { claim: invite } });
+      await signedIn(user, step!);
       // A new account has no banks yet. The feed stays behind in history, so
       // «назад» leads there and not to this form.
-      if (from === "/") navigate("/banks/new");
+      if ((step!.from ?? "/") === "/") navigate("/banks/new");
+    },
+    onError: (error) => {
+      // The логин or the address was taken while the letter was on its way:
+      // back to the form, which shows it under the field.
+      if (fieldProblem(error, "username") || fieldProblem(error, "email")) setStep(null);
     },
   });
+  // Either request may answer that a field is taken; the later answer counts.
+  const taken = (field: string) => fieldProblem(register.error, field) || fieldProblem(confirm.error, field);
+  const forgetTaken = () => {
+    register.reset();
+    confirm.reset();
+  };
+  const usernameProblem = usernameError(form.username, usernameDone) || taken("username");
+  const emailProblem = taken("email");
+
+  if (step)
+    return (
+      <div className="mx-auto min-h-dvh max-w-sm p-4 pt-[calc(env(safe-area-inset-top)+2.5rem)]">
+        <BrandMark />
+        <Card className="p-5" data-sid="SYS-02.c">
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirm.mutate(code);
+            }}
+          >
+            <h1 className="text-xl font-extrabold tracking-tight">Введи код из письма</h1>
+            <p className="text-sm font-medium text-tx2">
+              Отправили письмо на <b className="font-bold break-words text-tx">{step.email}</b>. Если его нет, посмотри в спаме.
+            </p>
+            <CodeField
+              value={code}
+              onChange={(v) => {
+                setCode(v);
+                confirm.reset();
+              }}
+              onFull={(full) => confirm.mutate(full)}
+              sentAt={step.sentAt}
+              problem={fieldProblem(confirm.error, "code")}
+            />
+            <Btn type="submit" className="w-full" disabled={confirm.isPending}>
+              Подтвердить
+            </Btn>
+            <ErrMsg error={formError(confirm.error, "code")} />
+            <div className="flex flex-col items-center">
+              <Resend
+                step={step}
+                onSent={(s) => {
+                  setStep(s);
+                  setCode("");
+                  confirm.reset();
+                }}
+              />
+              <TextBtn
+                onClick={() => {
+                  setStep(null);
+                  setCode("");
+                  confirm.reset();
+                }}
+              >
+                Изменить почту
+              </TextBtn>
+            </div>
+          </form>
+        </Card>
+        <DevChip />
+      </div>
+    );
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center p-4">
@@ -76,6 +139,7 @@ export default function Register() {
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
+            confirm.reset();
             register.mutate();
           }}
         >
@@ -114,9 +178,24 @@ export default function Register() {
             </Field>
             <Problem id="username-problem" text={usernameProblem} />
           </div>
-          <Field label="Email">
-            <Input type="email" required value={form.email} onChange={set("email")} autoComplete="email" />
-          </Field>
+          <div>
+            <Field label="Email">
+              <Input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => {
+                  forgetTaken();
+                  set("email")(e);
+                }}
+                autoComplete="email"
+                aria-invalid={emailProblem !== ""}
+                aria-describedby="email-problem"
+                className={emailProblem && "!border-warn"}
+              />
+            </Field>
+            <Problem id="email-problem" text={emailProblem} />
+          </div>
           <div>
             <Field label="Пароль">
               <Input
@@ -166,7 +245,7 @@ export default function Register() {
           <Btn type="submit" className="w-full" disabled={register.isPending}>
             Создать аккаунт
           </Btn>
-          <ErrMsg error={register.error} />
+          <ErrMsg error={formError(register.error, "username", "email")} />
           <p className="text-center text-sm font-medium text-tx3">
             Уже есть аккаунт?{" "}
             <Link className="font-semibold text-accl" to="/login" state={location.state}>

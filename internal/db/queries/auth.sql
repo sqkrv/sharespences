@@ -18,14 +18,23 @@ select *
 from "user"
 where id = $1;
 
--- The account holder edits their own display name and sign-in email. The
--- username is deliberately not writable: friend search and the sidecar's
--- role commands both address a user by it, so a freed handle would be
--- claimable by somebody else.
--- name: UpdateUserProfile :one
+-- name: TakenIdentity :one
+select exists (select 1 from "user" u where u.username = sqlc.arg(username)) as username_taken,
+       exists (select 1 from "user" u where u.email = sqlc.arg(email))       as email_taken;
+
+-- The account holder edits their own display name. The username is
+-- deliberately not writable: friend search and the sidecar's role commands
+-- both address a user by it, so a freed handle would be claimable by somebody
+-- else.
+-- name: UpdateUserDisplayName :one
 update "user"
-set display_name = $2,
-    email        = $3
+set display_name = $2
+where id = $1
+returning *;
+
+-- name: UpdateUserEmail :one
+update "user"
+set email = $2
 where id = $1
 returning *;
 
@@ -33,3 +42,9 @@ returning *;
 update "user"
 set password_hash = $2
 where id = $1;
+
+-- Ends every browser sign-in of the account. scs keeps the user id as plain
+-- text inside the encoded session, and has no column for it.
+-- name: DeleteUserSessions :exec
+delete from sessions
+where position(convert_to(sqlc.arg(user_id)::uuid::text, 'UTF8') in data) > 0;
