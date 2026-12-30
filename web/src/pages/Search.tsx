@@ -3,7 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
-import { BankBadge, Card, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
+import { BankBadge, Card, ChainLogo, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
 import { FALLBACK_EMOJI, categoryRows, initWithFriends, leadOf, normalizeTitle } from "../lib";
 import { ChainRow, PointRow } from "../components/Shops";
 import { recentEntries, type RecentEntry } from "../recent";
@@ -306,6 +306,10 @@ export default function Search() {
                     onClick={() => navigate(r.to)}
                     className="flex w-full items-center gap-2.5 rounded-2xl border border-brd bg-srf px-3 py-2.5 text-left"
                   >
+                    {r.chain && <ChainLogo name={r.chain.name} url={r.chain.logo_url} size={36} />}
+                    {r.bank && <BankBadge name={r.bank} size={36} />}
+                    {/* As wide as a logo, so that the names line up. */}
+                    {r.emoji && <span className="flex h-9 w-9 flex-none items-center justify-center text-[22px] leading-none">{r.emoji}</span>}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-bold">{r.label}</span>
                       {r.sub && <span className="block truncate text-[11px] font-semibold text-tx4">{r.sub}</span>}

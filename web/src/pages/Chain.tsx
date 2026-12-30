@@ -328,6 +328,7 @@ export default function Chain() {
       unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, ...(place ? { place } : {}) } } })),
   });
   const name = chain.data?.name;
+  const logoURL = chain.data?.logo_url;
   const confidence = chain.data?.confidence && CHAIN_CONFIDENCE[chain.data.confidence];
   const partners = useQuery({
     queryKey: ["partner-match", name],
@@ -337,8 +338,8 @@ export default function Chain() {
   });
 
   useEffect(() => {
-    if (name) pushRecent({ label: name, sub: "сеть", to: `/chain/${id}` });
-  }, [name, id]);
+    if (name) pushRecent({ label: name, to: `/chain/${id}`, chain: { name, logo_url: logoURL } });
+  }, [name, id, logoURL]);
 
   return (
     <>
