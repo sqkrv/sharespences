@@ -211,6 +211,8 @@ export function ReportSheet({ shop, known, chain, paidWith, countsFrom, busy, er
   const canonRef = resolve.data?.canonicals?.[0];
   const canon = canonRef && (categories.data ?? []).find((c) => c.slug === canonRef.slug);
   const confirms = same && !chain;
+  // The chain's codes, main ones first. With one code the form is for another.
+  const suggested = chain ? [...new Set(known)].slice(0, 4) : [];
   const tile = (on: boolean) => `flex h-10 flex-1 items-center justify-center rounded-xl border text-[12.5px] font-bold ${on ? "border-acc bg-acc/15 text-accl" : "border-brd2 bg-srf2 text-tx3"}`;
   return (
     <Sheet onClose={onClose} sid={chain ? "CB-15.i" : "CB-11.n"}>
@@ -234,6 +236,17 @@ export function ReportSheet({ shop, known, chain, paidWith, countsFrom, busy, er
           placeholder="0000"
           className="h-12 w-full rounded-[14px] border border-dash bg-srf2 px-3.5 font-mono text-[20px] font-bold text-tx outline-none placeholder:text-tx4 focus:border-acc"
         />
+        {/* A tap fills the field; nothing is filled in ahead, or people would
+            send the code the app already shows without looking theirs up. */}
+        {suggested.length > 1 && (
+          <div role="group" aria-label="Коды этой сети" className="flex gap-1.5">
+            {suggested.map((c) => (
+              <button key={c} type="button" aria-pressed={mcc === c} onClick={() => setMcc(c)} className={`font-mono ${tile(mcc === c)}`}>
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
         {resolve.data && (
           <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 ${confirms ? "border-transparent bg-inset" : "border-mint/25 bg-mint/5"}`}>
             <span className="min-w-0 flex-1">

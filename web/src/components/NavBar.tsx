@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { useIncomingRequests } from "../hooks";
 
@@ -61,10 +62,38 @@ const TABS: { to: string; label: string; icon: React.ReactNode }[] = [
   },
 ];
 
+// The on-screen keyboard covers the page without making it shorter, so what is
+// fixed to the bottom ends up behind it, and scrolling brings it back into
+// view above the keys. No browser bar is as tall as 150px. Leaving the field
+// already counts as closed: Safari reports the new height only a third of a
+// second after the keyboard is gone.
+function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const seen = window.visualViewport;
+    if (!seen) return;
+    const measure = () =>
+      setOpen(
+        !!document.activeElement?.matches("input, textarea") &&
+          document.documentElement.clientHeight - seen.height * seen.scale > 150,
+      );
+    // A frame later the next field, if there is one, has the focus.
+    const left = () => requestAnimationFrame(measure);
+    seen.addEventListener("resize", measure);
+    document.addEventListener("focusout", left);
+    return () => {
+      seen.removeEventListener("resize", measure);
+      document.removeEventListener("focusout", left);
+    };
+  }, []);
+  return open;
+}
+
 export default function NavBar() {
   const waiting = useIncomingRequests() > 0;
+  const typing = useKeyboardOpen();
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-brd bg-bg/85 pb-[max(env(safe-area-inset-bottom),10px)] backdrop-blur">
+    <nav className={`fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t border-brd bg-bg/85 pb-[max(env(safe-area-inset-bottom),10px)] backdrop-blur ${typing ? "invisible translate-y-full" : "transition-transform duration-200 ease-out"}`}>
       <div data-sid="W-03" className="flex items-end gap-0.5 px-1.5 pt-2">
         {TABS.map((t) => (
           <NavLink

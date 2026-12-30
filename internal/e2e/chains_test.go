@@ -290,8 +290,8 @@ func TestChainsE2E(t *testing.T) {
 			}
 			return strings.Join(out, " ")
 		}
-		if got := board(); got != "Рестораны5262 Супермаркеты5300" {
-			t.Fatalf("no cards recorded: %q, want both rows with their codes", got)
+		if got := board(); got != "Супермаркеты" {
+			t.Fatalf("no cards recorded: %q, want the row of a Мир card's code", got)
 		}
 		w.must("POST", "/api/v1/cards", map[string]any{"bank_client_id": clientID, "last_4_digits": 1234, "payment_system": "mir"}, nil, http.StatusCreated)
 		if got := board(); got != "Супермаркеты" {

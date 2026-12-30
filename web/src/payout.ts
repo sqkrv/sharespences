@@ -77,13 +77,16 @@ export function payoutOf(e: Terms, amount: number): Payout {
 
 // Rubles before points whatever the numbers, since points are never converted;
 // within a currency the most returned first, then the higher percent. Unknown
-// percents follow, and a purchase that returns nothing comes last.
-export function byPayout(a: { e: Terms; pay: Payout }, b: { e: Terms; pay: Payout }): number {
+// percents follow, and a purchase that returns nothing comes last. `share` is
+// how often the row's codes come in the shop, 1 when it is left out.
+type Returned = { e: Terms; pay: Payout; share?: number };
+export function byPayout(a: Returned, b: Returned): number {
   const tier = (p: Payout) => (p.value == null ? 1 : p.value > 0 ? 0 : 2);
+  const returns = (x: Returned) => (x.pay.value ?? 0) * (x.share ?? 1);
   return (
     tier(a.pay) - tier(b.pay) ||
     currencyRank(a.e.currency_kind) - currencyRank(b.e.currency_kind) ||
-    (b.pay.value ?? 0) - (a.pay.value ?? 0) ||
+    returns(b) - returns(a) ||
     pctNum(b.e.percent) - pctNum(a.e.percent)
   );
 }

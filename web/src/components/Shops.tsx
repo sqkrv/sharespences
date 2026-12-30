@@ -70,10 +70,13 @@ export function ChainRow({ c, cards, loading }: { c: Schemas["ChainDTO"]; cards?
   const codes = (c.codes ?? []).filter((x) => x.shown_first);
   const confidence = c.confidence && CHAIN_CONFIDENCE[c.confidence];
   // The row holds for some of the client's cards only: name them.
-  const conditionsOf = (card: ShopCard) =>
-    codes
-      .filter((x) => card.entry.codes?.includes(x.mcc) && x.payment_system)
+  const conditionsOf = (card: ShopCard) => {
+    const held = [card.entry, ...(card.entry.also ?? [])].flatMap((x) => x.codes ?? []);
+    if (codes.every((x) => held.includes(x.mcc))) return [];
+    return codes
+      .filter((x) => held.includes(x.mcc) && x.payment_system)
       .filter((x, i, all) => all.findIndex((y) => chainCodeCondition(y) === chainCodeCondition(x)) === i);
+  };
   return (
     <button
       type="button"

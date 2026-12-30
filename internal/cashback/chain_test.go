@@ -1,7 +1,9 @@
 package cashback
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -21,7 +23,8 @@ func TestCodesForSystems(t *testing.T) {
 	}{
 		{"the card's own code", market, []string{"mir"}, []int16{5300}},
 		{"two cards of one client", market, []string{"visa", "mir", "visa"}, []int16{5262, 5300}},
-		{"no cards recorded: any code but СБП's", market, nil, []int16{5262, 5300, 5964}},
+		{"no cards recorded: Мир", market, nil, []int16{5300}},
+		{"no cards recorded, no code of Мир's own", except, nil, []int16{5300}},
 		{"a system nobody wrote about", market, []string{"unionpay"}, []int16{5262, 5300, 5964}},
 		{"the exception beats the general code", except, []string{"visa"}, []int16{5262}},
 		{"no exception for this card", except, []string{"mir"}, []int16{5300}},
@@ -102,6 +105,10 @@ func TestBestCard(t *testing.T) {
 		Available: []ChainEntry{row("unpicked", "5", "")},
 		Base:      []ChainEntry{row("base", "1", "")},
 	}
+	rare := row("rare", "10", "")
+	rare.Codes, rare.Share = []int16{5651}, 0.3
+	tomorrow := row("tomorrow", "7", "")
+	tomorrow.Activation = ActivationNextDay
 	for _, tc := range []struct {
 		name     string
 		board    ChainBoard
@@ -115,6 +122,9 @@ func TestBestCard(t *testing.T) {
 		{"a better row still to pick", ChainBoard{Ranked: board.Ranked[1:], Available: []ChainEntry{row("unpicked", "6", "")}}, nil, false, "unpicked available"},
 		{"the base rate last", ChainBoard{Base: board.Base}, nil, false, "base base"},
 		{"nothing", ChainBoard{Blocked: board.Base}, nil, true, " "},
+		{"a rare code", ChainBoard{Ranked: []ChainEntry{row("own", "5", "")}, Available: []ChainEntry{rare}}, nil, false, "own selected"},
+		{"a pick that pays from tomorrow", ChainBoard{Ranked: []ChainEntry{row("own", "5", "")}, Available: []ChainEntry{tomorrow}}, nil, false, "own selected"},
+		{"nothing pays today", ChainBoard{Available: []ChainEntry{tomorrow}}, nil, false, "tomorrow available"},
 	} {
 		got, _ := BestCard(tc.board, tc.partners, tc.friends)
 		if got.Entry.RawTitle+" "+got.State != tc.want {
@@ -143,6 +153,61 @@ func TestChainRowKeepsTheStep(t *testing.T) {
 		}
 		if len(board.Base) != 1 || board.Base[0].Entry.Step != want || board.Base[0].Codes != nil {
 			t.Errorf("%v: %+v, want one row with step %d", codes, board.Base, want)
+		}
+	}
+}
+
+// The rows of a shop with two codes: one of them comes two times in three.
+func TestChainBoardWeighsTheCodes(t *testing.T) {
+	entry := func(client int64, title, percent string) LookupEntry {
+		p := decimal.RequireFromString(percent)
+		return LookupEntry{ClientID: client, RawTitle: title, Percent: &p}
+	}
+	limited := entry(4, "Одежда", "4")
+	limited.OfferCapValue = limited.Percent
+	board := func(codes []ChainCode, systems map[int64][]string) string {
+		t.Helper()
+		b, err := chainBoard(codes, systems, func(code int16) (MCCBoard, error) {
+			if code == 5300 {
+				return MCCBoard{Ranked: []LookupEntry{entry(1, "Маркетплейсы", "5"), entry(2, "Маркетплейсы", "5"), entry(4, "Маркетплейсы", "4")}}, nil
+			}
+			return MCCBoard{Ranked: []LookupEntry{entry(3, "Одежда", "7"), entry(1, "Одежда", "5"), limited}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []string
+		for _, r := range b.Ranked {
+			row := fmt.Sprint(r.Entry.ClientID, r.Entry.RawTitle, r.Codes)
+			for _, a := range r.Also {
+				row += fmt.Sprint("+", a.RawTitle, a.Codes)
+			}
+			if r.AssumedMir {
+				row += " мир"
+			}
+			rows = append(rows, row)
+		}
+		return strings.Join(rows, "; ")
+	}
+	any := []ChainCode{{MCC: 5300, Records: 19}, {MCC: 5651, Records: 9}}
+	bySystem := []ChainCode{{MCC: 5300, PaymentSystem: "mir", Records: 19}, {MCC: 5651, PaymentSystem: "visa", Records: 9}}
+	both := map[int64][]string{1: {"mir", "visa"}, 2: {"mir", "visa"}, 3: {"mir", "visa"}, 4: {"mir", "visa"}}
+	for _, tc := range []struct {
+		name    string
+		codes   []ChainCode
+		systems map[int64][]string
+		want    string
+	}{
+		// 5% whichever code comes; 5% × 2/3; 4% × 2/3; 7% × 1/3; one bank's
+		// rows of different terms stay apart.
+		{"a rare code moves its row down", any, nil,
+			"1Маркетплейсы[5300]+Одежда[5651]; 2Маркетплейсы[5300]; 4Маркетплейсы[5300]; 3Одежда[5651]; 4Одежда[5651]"},
+		{"a card that surely gets the code", bySystem, both,
+			"3Одежда[5651]; 1Маркетплейсы[5300]+Одежда[5651]; 2Маркетплейсы[5300]; 4Маркетплейсы[5300]; 4Одежда[5651]"},
+		{"no cards recorded", bySystem, nil, "1Маркетплейсы[] мир; 2Маркетплейсы[] мир; 4Маркетплейсы[] мир"},
+	} {
+		if got := board(tc.codes, tc.systems); got != tc.want {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, got, tc.want)
 		}
 	}
 }

@@ -2542,6 +2542,10 @@ export interface components {
              * @enum {string}
              */
             activation: "immediate" | "next_day" | "unknown";
+            /** @description the bank's other categories that pay the same on the same terms, each under its own codes */
+            also?: components["schemas"]["ChainCategoryDTO"][] | null;
+            /** @description the card's payment system is not recorded, and the codes are those of a Мир card */
+            assumed_mir?: boolean;
             /**
              * Format: int64
              * @description absent when the row belongs to no single client — a bank-wide партнёрка
@@ -2552,7 +2556,12 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
-            /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
+            /**
+             * Format: double
+             * @description how often a payment gets one of the row's codes, by the records; the order of the rows is the percent times this. Absent — always
+             */
+            code_share?: number;
+            /** @description the category holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
             /** @description which purchases the bank's row for this shop pays for, in words */
             condition?: string;
@@ -2630,6 +2639,11 @@ export interface components {
             /** Format: int64 */
             chain: number;
         };
+        ChainCategoryDTO: {
+            codes: string[] | null;
+            emoji?: string;
+            raw_title: string;
+        };
         ChainCodeDTO: {
             mcc: string;
             name: string;
@@ -2688,6 +2702,10 @@ export interface components {
             website?: string;
         };
         ChainEntryDTO: {
+            /** @description the bank's other categories that pay the same on the same terms, each under its own codes */
+            also?: components["schemas"]["ChainCategoryDTO"][] | null;
+            /** @description the card's payment system is not recorded, and the codes are those of a Мир card */
+            assumed_mir?: boolean;
             /**
              * Format: int64
              * @description absent when the row belongs to no single client — a bank-wide партнёрка
@@ -2698,7 +2716,12 @@ export interface components {
             cap_scope?: string;
             cap_value?: string;
             client_label: string;
-            /** @description the row holds only for these codes and the card could get another one; absent — it holds whichever code comes */
+            /**
+             * Format: double
+             * @description how often a payment gets one of the row's codes, by the records; the order of the rows is the percent times this. Absent — always
+             */
+            code_share?: number;
+            /** @description the category holds only for these codes and the card could get another one; absent — it holds whichever code comes */
             codes?: string[] | null;
             /** @description which purchases the bank's row for this shop pays for, in words */
             condition?: string;
