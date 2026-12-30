@@ -939,12 +939,12 @@ export default function Period() {
 
       {/* 16a: dates, evidence and the slot counter on one line — the screens
           are a chip here instead of a strip that cost the list ~90px. */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         {/* The word «Категории» is in the header now, so the row is the dates
             alone — with it, the line wrapped at 375pt once the screens chip
             joined the slot counter. A quarter (МКБ) is the case the header
             cannot name, and the dates here are what answer it. */}
-        <span className="text-[13px] font-bold">{fmtRange(p.period_start, p.period_end)}</span>
+        <span className="text-[13px] font-bold whitespace-nowrap">{fmtRange(p.period_start, p.period_end)}</span>
         <span className="flex flex-none items-center gap-2 has-[form]:shrink has-[form]:flex-wrap has-[form]:justify-end">
           <ScreenshotsChip periodID={id} attachmentIDs={p.attachment_ids ?? []} />
           <SlotsEditor periodID={id} used={h.slots_used} max={h.max_categories} override={h.max_categories_override} onError={setSlotsError} />
@@ -999,9 +999,10 @@ export default function Period() {
                       {offerEmoji(offer) && <span className="mr-1">{offerEmoji(offer)}</span>}
                       {offer.raw_title} · {offer.kind === "super" ? "барабан" : "спец"}
                     </p>
+                    {offer.notes && <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">{offer.notes}</p>}
                     <p className="text-[9.5px] font-medium text-tx4">
                       выдано банком сверх выбранных
-                      {offer.cap_value && ` · до ${offer.cap_value} ${currency === "points" ? "баллов" : "₽"}`}
+                      {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${currency === "points" ? "баллов" : "₽"}`}
                     </p>
                     {unmapped && (
                       <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
@@ -1069,12 +1070,13 @@ export default function Period() {
                       {offerEmoji(offer) && <span className="mr-1">{offerEmoji(offer)}</span>}
                       {offer.raw_title}
                     </p>
+                    {offer.notes && <p className="mt-0.5 text-[10.5px] leading-snug font-medium text-tx3">{offer.notes}</p>}
                     {blocked && <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {h.slots_used} из {h.max_categories}, больше в этом месяце нельзя</p>}
                     {selected && offer.selected_at && (
                       <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {dayWords(isoDate(new Date(offer.selected_at)))}</p>
                     )}
                     {offer.cap_value && (
-                      <p className="mt-0.5 text-[9.5px] font-medium text-tx4">кешбэк до {offer.cap_value} {currency === "points" ? "баллов" : "₽"}</p>
+                      <p className="mt-0.5 text-[9.5px] font-medium text-tx4">кешбэк до {groupDigits(offer.cap_value)} {currency === "points" ? "баллов" : "₽"}</p>
                     )}
                   </div>
                   <Pct percent={offer.percent} currency={currency} className="text-[14px]" />

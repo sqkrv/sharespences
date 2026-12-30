@@ -472,13 +472,13 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 		case 0:
 			if row.RawCap != "" {
 				row.NeedsReview = true
-				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит не распознан: «%s»", row.RawCap))
+				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит не распознан: «%s». Его можно вписать после сохранения", row.RawCap))
 			}
 		case 1:
 			c := dr.caps[0]
 			if !plausibleCap(row.RawCap, c, dr.percents) {
 				row.NeedsReview = true
-				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит прочитан как «%s» — это не похоже на лимит, впиши его, если он есть на скриншоте", row.RawCap))
+				row.ReviewNotes = append(row.ReviewNotes, fmt.Sprintf("лимит прочитан как «%s», это не похоже на лимит. Если он есть на скриншоте, впиши его после сохранения", row.RawCap))
 				break
 			}
 			row.CapValue = &c
