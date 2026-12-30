@@ -27,10 +27,12 @@ package mcc
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sqkrv/sharespences/internal/cashback"
 )
@@ -120,6 +122,9 @@ func ParseSnapshot(data []byte) (*Snapshot, error) {
 	if s.Source.ID == "" {
 		return nil, fmt.Errorf("snapshot: source.id (the registry source id) is required — it scopes the exclusion sync")
 	}
+	if _, err := s.CapturedOn(); err != nil {
+		return nil, fmt.Errorf("snapshot: captured_at %q (want YYYY-MM-DD)", s.CapturedAt)
+	}
 	check := func(code, where string) error {
 		if !snapshotCode.MatchString(code) {
 			return fmt.Errorf("snapshot: bad MCC %q in %s (want 4 digits, zero-padded)", code, where)
@@ -185,6 +190,21 @@ func (s *Snapshot) SourceID() string {
 	return fmt.Sprintf("import: %s sha256:%s (captured %s)", s.Source.File, sha, s.CapturedAt)
 }
 
+// CapturedOn is the day the document was read.
+func (s *Snapshot) CapturedOn() (time.Time, error) {
+	return time.Parse(time.DateOnly, s.CapturedAt)
+}
+
+// PublicURL is the document's web address; empty when the source has none that
+// a browser opens.
+func (s *Snapshot) PublicURL() string {
+	u, err := url.Parse(s.Source.URL)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	return u.String()
+}
+
 // CatalogEntry is one global bank_category row of the snapshot's bank.
 type CatalogEntry struct {
 	ID     int64
@@ -228,6 +248,9 @@ type ExclusionChange struct {
 type Plan struct {
 	SourceID string
 
+	// Named is every catalog row the document speaks of, changed or not.
+	Named []CatalogEntry
+
 	DictionaryAdds []SnapshotGloss // codes the dictionary lacks
 
 	Adds        []MembershipChange
@@ -260,7 +283,8 @@ type Plan struct {
 	ExclusionBaseline map[string]bool
 }
 
-// Empty reports whether applying the plan would write nothing.
+// Empty reports whether the document changes nothing in the base; the date it
+// was read is written either way.
 func (p *Plan) Empty() bool {
 	return len(p.DictionaryAdds) == 0 && len(p.Adds) == 0 && len(p.Removes) == 0 &&
 		len(p.NoteUpdates) == 0 && len(p.NewTitles) == 0 && len(p.UnknownCodes) == 0 &&
@@ -354,6 +378,7 @@ func PlanImport(s *Snapshot, in PlanInput) (*Plan, error) {
 			continue
 		}
 		row := matches[0]
+		plan.Named = append(plan.Named, row)
 
 		want := map[int16]string{}
 		for _, code := range cat.MCC {
