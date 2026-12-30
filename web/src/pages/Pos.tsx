@@ -14,6 +14,7 @@ import {
   POS_TYPE_RU,
   categoryCap,
   categoryRows,
+  leastPurchase,
   dayWords,
   groupDigits,
   initWithFriends,
@@ -382,7 +383,14 @@ function Rate({ e, pay, unpicked, className }: { e: LookupEntry; pay?: Payout; u
 // The limit of a row: its category's one, or, for a known amount, whatever
 // decided the result.
 function LimitChip({ e, pay }: { e: LookupEntry; pay?: Payout }) {
-  if (!pay) return categoryCap(e) ? <Chip>{categoryCap(e)}</Chip> : null;
+  if (!pay) {
+    return (
+      <>
+        {leastPurchase(e) && <Chip>{leastPurchase(e)}</Chip>}
+        {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+      </>
+    );
+  }
   if (pay.below != null) return <Chip>только от {money(pay.below, "rub")}</Chip>;
   if (pay.cappedBy != null) return <Chip>лимит {money(pay.cappedBy, e.currency_kind)}</Chip>;
   return pay.capUnknown && pay.value ? <Chip>лимит не указан</Chip> : null;
@@ -461,7 +469,7 @@ export function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCa
                   <span className={picked ? "font-bold text-mint" : "font-semibold text-tx3"}>{picked ? "выбрана" : "можно выбрать"}</span>
                   <HolderChip label={e.holder_label} />
                   {e.condition && <Chip>{e.condition}</Chip>}
-                  {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
+                  <LimitChip e={e} />
                 </span>
               </span>
               <PctRate entry={e} unpicked={!picked} className="text-[15px]" />
@@ -620,7 +628,7 @@ export function Leaderboard({
                     {verdictNote(a) && <Chip>{verdictNote(a)}</Chip>}
                     <span className="text-tx4">{a.emoji && `${a.emoji} `}{a.raw_title}</span>
                     {a.condition && <Chip>{a.condition}</Chip>}
-                    {row.pay && <LimitChip e={a} pay={row.pay} />}
+                    {row.pay ? <LimitChip e={a} pay={row.pay} /> : leastPurchase(a) && <Chip>{leastPurchase(a)}</Chip>}
                     <CodesChip codes={a.codes} />
                   </p>
                   <PurchaseNote e={a} pay={row.pay} />
@@ -861,6 +869,7 @@ function PickLine({ e }: { e: BoardAvailable }) {
       <span className="font-semibold text-tx3">можно выбрать</span>
       {verdictNote(e) && <Chip>{verdictNote(e)}</Chip>}
       <span className="text-tx4">{e.raw_title}</span>
+      {leastPurchase(e) && <Chip>{leastPurchase(e)}</Chip>}
       {categoryCap(e) && <Chip>{categoryCap(e)}</Chip>}
     </>
   );
@@ -953,7 +962,10 @@ function CategoryScreen({ slug }: { slug: string }) {
               {bestRow?.pick ? (
                 <PickLine e={bestRow.pick} />
               ) : best.friend_name ? (
-                <span className="text-tx3">попроси оплатить — @{best.friend_username}</span>
+                <>
+                  <span className="text-tx3">попроси оплатить — @{best.friend_username}</span>
+                  {leastPurchase(best) && <span className="text-tx4">{leastPurchase(best)}</span>}
+                </>
               ) : (
                 <>
                   {cardChipsOf(best) && (
@@ -965,6 +977,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                     </span>
                   )}
                   {best.kind === "partner" && <PartnerConditions e={best} />}
+                  {leastPurchase(best) && <span className="text-tx4">{leastPurchase(best)}</span>}
                   {categoryCap(best) && <span className="text-tx4">{categoryCap(best)}</span>}
                 </>
               )}
@@ -1060,7 +1073,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                         <span className={`font-bold ${st.tone}`}>{st.word}</span>
                       </span>
                     </p>
-                    {(e.raw_title || e.friend_name) && (
+                    {(e.raw_title || e.friend_name || e.min_amount) && (
                       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-medium">
                         {e.kind === "partner" ? (
                           <PartnerConditions e={e} />
@@ -1069,6 +1082,7 @@ function CategoryScreen({ slug }: { slug: string }) {
                             <span className="rounded-md border border-brd2 px-1.5 py-[1px] font-semibold text-tx3">{e.raw_title}</span>
                           )
                         )}
+                        {leastPurchase(e) && <Chip>{leastPurchase(e)}</Chip>}
                         {e.friend_name && <Chip tone="friend">друг · {e.friend_name}</Chip>}
                       </p>
                     )}

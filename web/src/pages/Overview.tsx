@@ -12,6 +12,7 @@ import {
   plural,
   winnerOf,
   categoryCap,
+  leastPurchase,
   dayWords,
   FRIENDS_KEY,
   initWithFriends,
@@ -181,6 +182,7 @@ function EntryRows({
               {!avail && e.kind === "partner" && e.needs_activation && (
                 <span className="flex-none"><Chip tone="gold">требует активации</Chip></span>
               )}
+              {leastPurchase(e) && <span className="flex-none font-medium text-tx4">{leastPurchase(e)}</span>}
               {!avail && !e.friend_name && e.kind !== "partner" && categoryCap(e) && (
                 <span className="flex-none font-medium text-tx4">{categoryCap(e)}</span>
               )}

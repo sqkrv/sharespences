@@ -420,7 +420,7 @@ func (g *gen) fillOnePeriod(ctx context.Context, clientID int64, bank string, st
 		pct := g.percentFor(r, bank)
 		bcID := r.ID
 		offer, err := g.svc.CreateCategoryOffer(ctx, g.userID, period.ID, r.Title,
-			r.CanonicalCategoryID, &pct, kind, nil, &bcID, g.capFor(bank, r))
+			r.CanonicalCategoryID, &pct, kind, nil, &bcID, g.capFor(bank, r), nil)
 		if err != nil {
 			return fmt.Errorf("offer %q: %w", r.Title, err)
 		}
@@ -440,7 +440,7 @@ func (g *gen) fillOnePeriod(ctx context.Context, clientID int64, bank string, st
 			return err
 		}
 		offer, err := g.svc.CreateCategoryOffer(ctx, g.userID, period.ID, title,
-			nil, &pct, cashback.OfferSuper, strPtr("барабан суперкэшбека"), &bcID, nil)
+			nil, &pct, cashback.OfferSuper, strPtr("барабан суперкэшбека"), &bcID, nil, nil)
 		if err != nil {
 			return fmt.Errorf("баран %q: %w", title, err)
 		}

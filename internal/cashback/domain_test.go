@@ -1395,3 +1395,23 @@ func TestMatchBankCategories(t *testing.T) {
 		}
 	}
 }
+
+// A барабан and a pick with different minimums pay for different purchases:
+// 14% would be true of neither.
+func TestRankActiveSelectionsKeepsDifferentMinimumsApart(t *testing.T) {
+	rank := func(pickMin, superMin *decimal.Decimal) []LookupEntry {
+		return RankActiveSelections(Date(2026, time.July, 15), []LookupEntry{
+			{ClientID: clientAlfa, BankName: "Альфа-Банк", Percent: pct("7"), CurrencyKind: CurrencyRub, Kind: OfferRegular, Period: july2026, MinAmount: pickMin},
+			{ClientID: clientAlfa, BankName: "Альфа-Банк", Percent: pct("7"), CurrencyKind: CurrencyRub, Kind: OfferSuper, Period: july2026, MinAmount: superMin},
+		}).Ranked
+	}
+	if got := rank(pct("1000"), nil); len(got) != 2 {
+		t.Errorf("a minimum on the pick only: %d rows, want 2", len(got))
+	}
+	if got := rank(nil, pct("1000")); len(got) != 2 {
+		t.Errorf("a minimum on the барабан only: %d rows, want 2", len(got))
+	}
+	if got := rank(pct("1000"), pct("1000.00")); len(got) != 1 || got[0].MinAmount == nil {
+		t.Errorf("one minimum for both: %+v, want one row that keeps it", got)
+	}
+}

@@ -313,6 +313,7 @@ type lookupJSON struct {
 		CurrencyKind   string  `json:"currency_kind"`
 		CapValue       *string `json:"cap_value"`
 		OfferCapValue  *string `json:"offer_cap_value"`
+		MinAmount      *string `json:"min_amount"`
 		StackedRegular *string `json:"stacked_regular"`
 		StackedSuper   *string `json:"stacked_super"`
 	} `json:"ranked"`
@@ -1805,13 +1806,19 @@ func TestCashbackE2E(t *testing.T) {
 	bankOfPeriod[capPeriod.ID] = vtbID
 	cinemaID := suggest(capPeriod.ID, "Театры и кино")
 	var capOffer struct {
-		ID       int64   `json:"id"`
-		Percent  *string `json:"percent"`
-		CapValue *string `json:"cap_value"`
+		ID        int64   `json:"id"`
+		Percent   *string `json:"percent"`
+		CapValue  *string `json:"cap_value"`
+		MinAmount *string `json:"min_amount"`
 	}
+	zeroMin := map[string]any{
+		"offer_period_id": capPeriod.ID, "raw_title": "Театры и кино", "percent": "1,5", "min_amount": "0",
+		"bank_category_id": bankCatalogRow(t, owner, vtbID, "Театры и кино"),
+	}
+	owner.must("POST", "/api/v1/cashback/category-offers", zeroMin, nil, http.StatusUnprocessableEntity)
 	owner.must("POST", "/api/v1/cashback/category-offers", map[string]any{
 		"offer_period_id": capPeriod.ID, "raw_title": "Театры и кино",
-		"canonical_category_id": cinemaID, "percent": "1,5", "cap_value": "5000",
+		"canonical_category_id": cinemaID, "percent": "1,5", "cap_value": "5000", "min_amount": "1000",
 		"bank_category_id": bankCatalogRow(t, owner, vtbID, "Театры и кино"),
 	}, &capOffer, http.StatusCreated)
 	if capOffer.Percent == nil || *capOffer.Percent != "1.5" {
@@ -1819,6 +1826,9 @@ func TestCashbackE2E(t *testing.T) {
 	}
 	if capOffer.CapValue == nil || *capOffer.CapValue != "5000" {
 		t.Fatalf("offer cap = %v, want 5000", capOffer.CapValue)
+	}
+	if capOffer.MinAmount == nil || *capOffer.MinAmount != "1000" {
+		t.Fatalf("offer minimum = %v, want 1000", capOffer.MinAmount)
 	}
 	if got := sel(capOffer.ID, "2026-09-10T10:00:00Z"); got != http.StatusCreated {
 		t.Fatalf("select capped offer: %d", got)
@@ -1830,6 +1840,20 @@ func TestCashbackE2E(t *testing.T) {
 	if got := lookup.Ranked[0]; got.Percent == nil || *got.Percent != "1.5" ||
 		got.OfferCapValue == nil || *got.OfferCapValue != "5000" {
 		t.Fatalf("cinema entry = %+v, want percent 1.5 + offer cap 5000", got)
+	}
+	if got := lookup.Ranked[0].MinAmount; got == nil || *got != "1000" {
+		t.Fatalf("cinema entry minimum = %v, want 1000", got)
+	}
+	// An edit replaces the row, so leaving the minimum out clears it.
+	var edited struct {
+		MinAmount *string `json:"min_amount"`
+	}
+	owner.must("PUT", fmt.Sprintf("/api/v1/cashback/category-offers/%d", capOffer.ID), map[string]any{
+		"raw_title": "Театры и кино", "canonical_category_id": cinemaID, "percent": "1.5", "cap_value": "5000",
+		"bank_category_id": bankCatalogRow(t, owner, vtbID, "Театры и кино"),
+	}, &edited, http.StatusOK)
+	if edited.MinAmount != nil {
+		t.Fatalf("minimum after an edit without it = %v, want none", *edited.MinAmount)
 	}
 
 	// --- Screenshot recognizer (docs/specs/cashback-recognizer.md):

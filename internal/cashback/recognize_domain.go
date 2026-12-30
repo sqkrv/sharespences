@@ -50,7 +50,9 @@ type RecognitionRowDTO struct {
 	RawPercent string  `json:"raw_percent,omitempty"`
 	CapValue   *string `json:"cap_value,omitempty"`
 	RawCap     string  `json:"raw_cap,omitempty"`
-	Kind       string  `json:"kind" enum:"regular,super,special"`
+	// MinAmount is the smallest purchase the row pays for, read from Subtitle.
+	MinAmount *string `json:"min_amount,omitempty"`
+	Kind      string  `json:"kind" enum:"regular,super,special"`
 	// Subtitle is the row's grey line, verbatim — committed as
 	// category_offer.notes. It is also what tells two same-titled rows
 	// apart on review («За хранение остатков» vs «Оплата топлива…»).
@@ -161,6 +163,29 @@ func capIsPrice(r vision.Row) bool {
 	}
 	c, ok := parseExtractedNumber(r.Cap)
 	return ok && c == price
+}
+
+// minPurchaseRe finds the smallest purchase a row pays for in its grey line:
+// «На покупки от 5 000 ₽», «При заказе от 2 000 ₽», or «От 1 000 ₽» as the
+// whole line. A sum of purchases, savings or a balance «от 50 000 ₽» is a
+// condition on the client and not on one purchase, so the words around the
+// figure decide.
+var minPurchaseRe = func() *regexp.Regexp {
+	pattern := `(?i)(?:покупк[аиуе]|покупках|заказ[ае]?|заказы|чек[ае]?|оплат[аые]|оплату)(?: онлайн| на сумму)? от (\d[\d ]*)₽(.{0,12})|^от (\d[\d ]*)₽$`
+	return regexp.MustCompile(strings.ReplaceAll(strings.ReplaceAll(pattern, `[\d ]`, `[\d\s\x{a0}\x{202f}]`), " ", `[\s\x{a0}\x{202f}]+`))
+}()
+
+// minPurchaseOf reads that sum, or nil when the line names none.
+func minPurchaseOf(subtitle string) *string {
+	m := minPurchaseRe.FindStringSubmatch(strings.TrimSpace(subtitle))
+	if m == nil || strings.Contains(strings.ToLower(m[2]), "в месяц") {
+		return nil
+	}
+	n, ok := parseExtractedNumber(m[1] + m[3])
+	if !ok || strings.Trim(n, "0") == "" {
+		return nil
+	}
+	return &n
 }
 
 // slotIsRemaining classifies the slot reading's grammar: «Выберите ещё 5
@@ -487,6 +512,7 @@ func BuildDraft(images []RecognizedImage, catalog []CatalogRow, aliases []Alias,
 			row.ConflictCaps = dr.caps
 			row.ReviewNotes = append(row.ReviewNotes, "скриншоты расходятся в лимите: "+strings.Join(dr.caps, " / "))
 		}
+		row.MinAmount = minPurchaseOf(row.Subtitle)
 		matchCatalog(row, k.norm, catalog, aliases)
 		draft.Rows = append(draft.Rows, *row)
 	}

@@ -1039,6 +1039,8 @@ type CategoryOffer struct {
 	BankCategoryID      int64
 	// Per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽» rows); null = tier cap applies; static display, no tracking
 	CapValue *decimal.Decimal
+	// the smallest purchase the row pays for, in rubles; a smaller one earns nothing; null = the bank names none
+	MinAmount *decimal.Decimal
 }
 
 type Chain struct {

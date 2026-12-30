@@ -322,8 +322,8 @@ select exists(select 1
                 and id <> @exclude_id);
 
 -- name: CreateCategoryOffer :one
-insert into category_offer (offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into category_offer (offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value, min_amount)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 returning *;
 
 -- name: UpdateCategoryOfferForUser :one
@@ -334,7 +334,8 @@ set raw_title             = $3,
     kind                  = $6,
     notes                 = $7,
     bank_category_id      = $8,
-    cap_value             = $9
+    cap_value             = $9,
+    min_amount            = $10
 from offer_period op,
      bank_client cl
 where co.id = $1
@@ -433,6 +434,7 @@ select co.id                     as category_offer_id,
        co.percent,
        co.kind,
        co.cap_value              as offer_cap_value,
+       co.min_amount             as offer_min_amount,
        co.bank_category_id,
        op.id                     as offer_period_id,
        op.bank_client_id,
@@ -501,6 +503,7 @@ select co.id                     as category_offer_id,
        co.percent,
        co.kind,
        co.cap_value              as offer_cap_value,
+       co.min_amount             as offer_min_amount,
        co.bank_category_id,
        op.id                     as offer_period_id,
        op.bank_client_id,

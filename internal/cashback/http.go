@@ -203,6 +203,7 @@ type categoryOfferBody struct {
 	Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 	Notes               *string `json:"notes,omitempty"`
 	CapValue            *string `json:"cap_value,omitempty" doc:"per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking"`
+	MinAmount           *string `json:"min_amount,omitempty" doc:"the smallest purchase the row pays for, in rubles («от 1 000 ₽»); above zero"`
 }
 
 type CategoryOfferDTO struct {
@@ -215,6 +216,7 @@ type CategoryOfferDTO struct {
 	Kind                string     `json:"kind"`
 	Notes               *string    `json:"notes,omitempty"`
 	CapValue            *string    `json:"cap_value,omitempty"`
+	MinAmount           *string    `json:"min_amount,omitempty"`
 	SelectionID         *int64     `json:"selection_id,omitempty"`
 	SelectedAt          *time.Time `json:"selected_at,omitempty"`
 }
@@ -288,7 +290,7 @@ type LookupEntryDTO struct {
 	PartnerID       int64   `json:"partner_id,omitempty"`
 	PartnerScope    string  `json:"partner_scope,omitempty" enum:"merchant,category,"`
 	NeedsActivation bool    `json:"needs_activation,omitempty"`
-	MinAmount       *string `json:"min_amount,omitempty" doc:"партнёрка: a purchase below this earns nothing"`
+	MinAmount       *string `json:"min_amount,omitempty" doc:"a purchase below this earns nothing"`
 	// The largest single purchase the bank counts, a public rule of its own
 	// and not a cap: on a friend's card it is always the ordinary tariff's.
 	PurchaseCeiling         *string `json:"purchase_ceiling,omitempty" doc:"the largest single purchase counted for cashback, in rubles; set by the MCC board and the merchant match"`
@@ -721,6 +723,19 @@ func partnerV2Params(in PartnerV2Input, prevActivatedAt *time.Time) (db.PartnerS
 type partnerFields struct {
 	percent, cap, min *decimal.Decimal
 	from, to          *time.Time
+}
+
+// parseMinAmount reads the smallest purchase a menu row pays for. A row that
+// pays from any amount has none, so a zero is a slip.
+func parseMinAmount(s *string) (*decimal.Decimal, error) {
+	d, err := strToDec(s, "минимальная покупка")
+	if err != nil {
+		return nil, err
+	}
+	if d != nil && !d.IsPositive() {
+		return nil, huma.Error422UnprocessableEntity("минимальная покупка: впиши сумму больше нуля или оставь поле пустым")
+	}
+	return d, nil
 }
 
 func parsePartnerFields(percent, capValue, minAmount, validFrom, validTo *string) (partnerFields, error) {
@@ -1233,7 +1248,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			out.Body.Offers[i] = CategoryOfferDTO{
 				ID: o.ID, OfferPeriodID: o.OfferPeriodID, RawTitle: o.RawTitle,
 				CanonicalCategoryID: o.CanonicalCategoryID, BankCategoryID: o.BankCategoryID,
-				Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue),
+				Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue), MinAmount: decToStr(o.MinAmount),
 				Kind: string(o.Kind), Notes: o.Notes, SelectionID: o.SelectionID,
 				SelectedAt: o.SelectedAt,
 			}
@@ -1318,6 +1333,7 @@ func RegisterHTTP(api huma.API, s *Service) {
 			Kind                string  `json:"kind,omitempty" enum:"regular,super,special" default:"regular"`
 			Notes               *string `json:"notes,omitempty"`
 			CapValue            *string `json:"cap_value,omitempty" doc:"per-offer КБ cap for the period (ВТБ «Кешбэк до N ₽»); static display, no tracking"`
+			MinAmount           *string `json:"min_amount,omitempty" doc:"the smallest purchase the row pays for, in rubles («от 1 000 ₽»); above zero"`
 		}
 	}) (*struct{ Body CategoryOfferDTO }, error) {
 		pctVal, err := strToDec(in.Body.Percent, "процент")
@@ -1328,18 +1344,22 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, err
 		}
+		minVal, err := parseMinAmount(in.Body.MinAmount)
+		if err != nil {
+			return nil, err
+		}
 		kind := OfferKind(in.Body.Kind)
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.CreateCategoryOffer(ctx, auth.UserID(ctx), in.Body.OfferPeriodID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal, minVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body CategoryOfferDTO }{CategoryOfferDTO{
 			ID: o.ID, OfferPeriodID: o.OfferPeriodID, RawTitle: o.RawTitle,
 			CanonicalCategoryID: o.CanonicalCategoryID, BankCategoryID: o.BankCategoryID,
-			Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue),
+			Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue), MinAmount: decToStr(o.MinAmount),
 			Kind: string(o.Kind), Notes: o.Notes,
 		}}, nil
 	})
@@ -1359,18 +1379,22 @@ func RegisterHTTP(api huma.API, s *Service) {
 		if err != nil {
 			return nil, err
 		}
+		minVal, err := parseMinAmount(in.Body.MinAmount)
+		if err != nil {
+			return nil, err
+		}
 		kind := OfferKind(in.Body.Kind)
 		if kind == "" {
 			kind = OfferRegular
 		}
-		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal)
+		o, err := s.UpdateCategoryOffer(ctx, auth.UserID(ctx), in.ID, in.Body.RawTitle, in.Body.CanonicalCategoryID, pctVal, kind, in.Body.Notes, in.Body.BankCategoryID, capVal, minVal)
 		if err != nil {
 			return nil, httpErr(err)
 		}
 		return &struct{ Body CategoryOfferDTO }{CategoryOfferDTO{
 			ID: o.ID, OfferPeriodID: o.OfferPeriodID, RawTitle: o.RawTitle,
 			CanonicalCategoryID: o.CanonicalCategoryID, BankCategoryID: o.BankCategoryID,
-			Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue),
+			Percent: decToStr(o.Percent), CapValue: decToStr(o.CapValue), MinAmount: decToStr(o.MinAmount),
 			Kind: string(o.Kind), Notes: o.Notes,
 		}}, nil
 	})
