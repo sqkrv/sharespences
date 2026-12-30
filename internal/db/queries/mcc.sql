@@ -53,6 +53,28 @@ from bank_category_mcc bcm
 where bc.active
   and bc.created_by is null;
 
+-- name: ListCategoryCodes :many
+-- One category's codes with the condition the bank puts on each.
+select bcm.mcc_code, m.name, coalesce(bcm.note, '')::text as note
+from bank_category_mcc bcm
+         join mcc m on m.code = bcm.mcc_code
+where bcm.bank_category_id = $1
+order by bcm.mcc_code;
+
+-- name: GetCategorySource :one
+-- When and where the bank's list for the category was read (00058).
+select captured_on, coalesce(url, '')::text as url
+from bank_category_source
+where bank_category_id = $1;
+
+-- name: ListCategoryShops :many
+-- The chains the category names: it pays there under any code.
+select c.id, c.name, r.limited, coalesce(r.note, '')::text as note
+from chain_bank_category r
+         join chain c on c.id = r.chain_id
+where r.bank_category_id = $1
+order by c.name;
+
 -- name: SearchMerchants :many
 -- Pending user submissions are visible to their author only (5e): the общий
 -- каталог serves approved rows. Rejected rows are invisible to everyone,

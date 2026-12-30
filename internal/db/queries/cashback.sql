@@ -102,6 +102,26 @@ from bank_category
 where id = sqlc.arg(id)
   and (created_by is null or created_by = sqlc.arg(user_id)::uuid);
 
+-- name: GetVisibleBankCategory :one
+-- One category for its own page. A switched-off one opens too: a recorded month
+-- may still cite it.
+select bc.id,
+       bc.title,
+       bc.is_custom,
+       bc.emoji,
+       cc.emoji                                 as canonical_emoji,
+       b.id                                     as bank_id,
+       b.name                                   as bank_name,
+       coalesce(cc.slug = 'all-purchases', false)::bool as all_purchases,
+       exists(select from bank_service s where s.bank_category_id = bc.id) as bank_service,
+       exists(select from bank_client cl
+              where cl.bank_id = b.id and cl.user_id = sqlc.arg(user_id)::uuid) as mine
+from bank_category bc
+         join bank b on b.id = bc.bank_id
+         left join canonical_category cc on cc.id = bc.canonical_category_id
+where bc.id = sqlc.arg(id)
+  and (bc.created_by is null or bc.created_by = sqlc.arg(user_id)::uuid);
+
 -- The unique constraint spans the owner, so it no longer catches a custom row
 -- that shadows a SEEDED title — this does, over exactly the rows the caller
 -- can pick: a seeded row that is switched off is not offered, so it must not

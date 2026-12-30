@@ -87,6 +87,10 @@ type Service struct {
 	// their own, over the same seam. Nil = none are known to.
 	CategoriesWithCodes func(ctx context.Context) ([]int64, error)
 
+	// CodesOfCategory returns what the bank's documents say of one catalog row,
+	// over the same seam. Nil = nothing is known of any.
+	CodesOfCategory func(ctx context.Context, bankCategoryID int64) (CategoryCodes, error)
+
 	// Chains returns the chains with these ids and the codes to expect in
 	// them, over the same seam; an unknown id is absent. Nil = chain boards
 	// answer empty.

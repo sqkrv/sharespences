@@ -322,9 +322,14 @@ export function monthYear(iso: string): string {
   return `${monthNameOf(iso)} ${iso.slice(0, 4)}`;
 }
 
+// «июле», after «в».
+export function monthIn(iso: string): string {
+  return `${monthGenOf(iso).slice(0, -1)}е`;
+}
+
 // «июле 2026», after «в» — how fresh a record is; the day says nothing more.
 export function monthYearIn(iso: string): string {
-  return `${monthGenOf(iso).slice(0, -1)}е ${iso.slice(0, 4)}`;
+  return `${monthIn(iso)} ${iso.slice(0, 4)}`;
 }
 
 // How far a chain's codes can be trusted; nothing is said when they are settled.
