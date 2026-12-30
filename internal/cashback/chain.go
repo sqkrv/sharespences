@@ -31,6 +31,8 @@ type Chain struct {
 	Codes     []ChainCode
 	Met       []ChainCode
 	BankRows  []BankRow
+	// ExcludedBanks pay nothing here, their rows for the shop by name aside.
+	ExcludedBanks []string
 }
 
 // BankRow is a catalog row a bank has for one shop by name; it pays there
@@ -59,6 +61,26 @@ func (c Chain) condition(bankCategoryID int64) string {
 		}
 	}
 	return ""
+}
+
+// withoutExcluded drops the rows of the banks that pay nothing in the chain. A
+// row a bank has for the shop by name is an offer of its own and stays.
+func (c Chain) withoutExcluded(b MCCBoard) MCCBoard {
+	if len(c.ExcludedBanks) == 0 {
+		return b
+	}
+	drop := func(e LookupEntry) bool {
+		return slices.Contains(c.ExcludedBanks, e.BankName) &&
+			!slices.ContainsFunc(c.BankRows, func(r BankRow) bool { return r.BankCategoryID == e.BankCategoryID })
+	}
+	entries := func(list []LookupEntry) []LookupEntry { return slices.DeleteFunc(slices.Clone(list), drop) }
+	rows := func(list []AvailableEntry) []AvailableEntry {
+		return slices.DeleteFunc(slices.Clone(list), func(a AvailableEntry) bool { return drop(a.Entry) })
+	}
+	return MCCBoard{
+		Ranked: entries(b.Ranked), Available: rows(b.Available), Blocked: rows(b.Blocked),
+		FriendAvailable: rows(b.FriendAvailable), Base: entries(b.Base),
+	}
 }
 
 // isEcosystemCode tells the codes a group of companies put on all of its
@@ -120,14 +142,20 @@ func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain
 	return func(code int16) (MCCBoard, error) {
 		named := chain.bankRows(false)
 		if !isEcosystemCode(code) && len(named) == 0 || s.MCCMemberships == nil {
-			return plain(code)
+			board, err := plain(code)
+			return chain.withoutExcluded(board), err
 		}
 		members, err := s.codeMembers(ctx, userID, code)
 		if err != nil {
 			return MCCBoard{}, err
 		}
 		if isEcosystemCode(code) {
+			ownCode, err := s.Q.ListOwnCodeBanks(ctx)
+			if err != nil {
+				return MCCBoard{}, err
+			}
 			ordinary := map[int64]bool{}
+			var byOwnCode []MembershipRow
 			for _, met := range chain.OrdinaryCodes(place) {
 				members, err := s.codeMembers(ctx, userID, met)
 				if err != nil {
@@ -135,9 +163,12 @@ func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain
 				}
 				for _, m := range members {
 					ordinary[m.BankCategoryID] = true
+					if slices.Contains(ownCode, m.BankID) {
+						byOwnCode = append(byOwnCode, m)
+					}
 				}
 			}
-			members = EcosystemMembers(members, chain, ordinary)
+			members = append(EcosystemMembers(members, chain, ordinary), byOwnCode...)
 		}
 		board, err := s.boardOf(ctx, userID, append(members, named...), onDate)
 		for i, e := range board.Ranked {
@@ -148,7 +179,7 @@ func (s *Service) chainLookup(ctx context.Context, userID uuid.UUID, chain Chain
 				list[i].Entry.Condition = chain.condition(a.Entry.BankCategoryID)
 			}
 		}
-		return board, err
+		return chain.withoutExcluded(board), err
 	}
 }
 

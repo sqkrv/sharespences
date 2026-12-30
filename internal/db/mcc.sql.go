@@ -443,6 +443,41 @@ func (q *Queries) ListChainCodes(ctx context.Context, ids []int64) ([]ListChainC
 	return items, nil
 }
 
+const listChainExcludedBanks = `-- name: ListChainExcludedBanks :many
+select distinct cs.chain_id, b.name as bank_name
+from bank_exclusion e
+         join chain_spelling cs on cs.spelling = shop_name_key(e.value)
+         join bank b on b.id = e.bank_id
+where e.kind = 'descriptor'
+  and cs.chain_id = any ($1::bigint[])
+`
+
+type ListChainExcludedBanksRow struct {
+	ChainID  int64
+	BankName string
+}
+
+// The banks whose terms name the chain among the shops they pay nothing in.
+func (q *Queries) ListChainExcludedBanks(ctx context.Context, ids []int64) ([]ListChainExcludedBanksRow, error) {
+	rows, err := q.db.Query(ctx, listChainExcludedBanks, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainExcludedBanksRow
+	for rows.Next() {
+		var i ListChainExcludedBanksRow
+		if err := rows.Scan(&i.ChainID, &i.BankName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChainIDsByCode = `-- name: ListChainIDsByCode :many
 select cc.chain_id
 from chain_code cc

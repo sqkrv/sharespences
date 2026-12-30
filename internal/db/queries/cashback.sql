@@ -42,6 +42,12 @@ where exists (select 1
                 and x.purchase_ceiling is not null)
 order by pt.id;
 
+-- The banks that count the purchase's own code and not an ecosystem's one.
+-- name: ListOwnCodeBanks :many
+select distinct bank_id
+from cashback_program
+where ecosystem_own_code;
+
 -- How each bank rounds one purchase, with what is exempt from its step.
 -- name: ListPurchaseRounding :many
 select b.name as bank_name,

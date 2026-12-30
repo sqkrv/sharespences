@@ -210,6 +210,15 @@ select chain_id, bank_category_id, limited, coalesce(note, '')::text as note
 from chain_bank_category
 where chain_id = any (sqlc.arg(ids)::bigint[]);
 
+-- name: ListChainExcludedBanks :many
+-- The banks whose terms name the chain among the shops they pay nothing in.
+select distinct cs.chain_id, b.name as bank_name
+from bank_exclusion e
+         join chain_spelling cs on cs.spelling = shop_name_key(e.value)
+         join bank b on b.id = e.bank_id
+where e.kind = 'descriptor'
+  and cs.chain_id = any (sqlc.arg(ids)::bigint[]);
+
 -- name: FindChainByHost :one
 -- The chain whose site the host is, or lies under; of a site and its
 -- subdomain («yandex.ru», «eda.yandex.ru») the longer one decides.
