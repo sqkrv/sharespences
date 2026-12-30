@@ -106,6 +106,16 @@ func offerWindow(viewed, now time.Time) DateRange {
 	return DateRange{Start: first, End: first.AddDate(0, 1, -1)}
 }
 
+// askedWindow is offerWindow for a question about one date: in the current
+// month the date is taken as that day, another month is answered whole, as its
+// feed is.
+func askedWindow(onDate, now time.Time) DateRange {
+	if onDate.Year() == now.Year() && onDate.Month() == now.Month() {
+		return DateRange{Start: dateOnly(onDate), End: dateOnly(onDate)}
+	}
+	return offerWindow(onDate, now)
+}
+
 // PartnerPeriod turns the nullable validity bounds into the inclusive
 // DateRange the rankers filter on; an open bound extends to the calendar's
 // edge so «бессрочно» offers stay active on any lookup date.

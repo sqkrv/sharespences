@@ -638,7 +638,7 @@ func (s *Service) ShopCards(ctx context.Context, userID uuid.UUID, chainIDs []in
 		return out, err
 	}
 	for id, chain := range chains {
-		matches := matchPartners(partners, chain.Name, onDate)
+		matches := matchPartners(partners, chain.Name, askedWindow(onDate, s.today()))
 		places := chain.Places
 		if len(places) == 0 {
 			places = []string{""}

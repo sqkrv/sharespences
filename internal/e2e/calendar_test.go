@@ -113,6 +113,20 @@ func TestCalendarE2E(t *testing.T) {
 			if got := strings.Join(opened, ", "); got != want {
 				t.Errorf("opened category in %s = %q, want %q", month, got, want)
 			}
+			// A shop's screen finds the same offers by the shop's name.
+			var matched []string
+			for _, title := range []string{"Бессрочно", "Конец декабря", "Конец января", "Начало ноября", "Начало января", "Новый год"} {
+				var found struct {
+					Matches []rankedJSON `json:"matches"`
+				}
+				w.must("GET", "/api/v1/cashback/partner-offers/match?date="+month+"-15&query="+url.QueryEscape(title), nil, &found, http.StatusOK)
+				for _, r := range found.Matches {
+					matched = append(matched, r.RawTitle)
+				}
+			}
+			if got := strings.Join(matched, ", "); got != want {
+				t.Errorf("offers matched by name in %s = %q, want %q", month, got, want)
+			}
 		}
 	})
 

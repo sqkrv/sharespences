@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, ApiError, type LookupEntry, type Schemas } from "../api/client";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useCards, useCategories, useKeptState } from "../hooks";
-import { BackButton, BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { BankBadge, Card, ChainLogo, Chip, ErrMsg, HolderChip, Input, MccCodesLink, Pct, Spinner } from "../components/ui";
+import { MonthHeader } from "../components/MonthHeader";
 import { PartnerSheet } from "../components/Partners";
 import { PointCodes } from "../components/CodeMarks";
 import { PaymentSystemLogo } from "../components/PaymentSystemLogo";
@@ -12,6 +13,7 @@ import {
   FALLBACK_EMOJI,
   FRIENDS_KEY,
   POS_TYPE_RU,
+  askedDate,
   categoryCap,
   categoryRows,
   categoryCapValue,
@@ -23,6 +25,7 @@ import {
   leadOf,
   monthIn,
   monthKey,
+  monthNameOf,
   pickPhrase,
   plural,
   todayISO,
@@ -30,6 +33,7 @@ import {
   normalizeTitle,
 } from "../lib";
 import { baseJoins, byPayout, payoutOf, type Payout } from "../payout";
+import { useViewedMonth } from "../month";
 import { pushRecent } from "../recent";
 
 // CB-11 «Точка продаж» (redesign 12a): one ranked list «Чем платить» with a
@@ -135,10 +139,10 @@ function addressHref(type: string | undefined | null, address: string): string |
 }
 
 // The navigation shared by board rows: a bank's row opens that bank's menu
-// for today's month; a friend's menu isn't ours to open; a партнёрка opens
+// for the month of `date`, today's without one; a friend's menu isn't ours to open; a партнёрка opens
 // its own sheet — it is no row of a menu, and a bank-wide one has no one menu
 // to lead to. The caller renders `sheet`.
-function useOpenEntry() {
+function useOpenEntry(date?: string) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   // The roster is resolved when a row is TAPPED, not on mount: fetchQuery
@@ -151,8 +155,8 @@ function useOpenEntry() {
     let clients: Schemas["OverviewClientDTO"][] = [];
     try {
       const data = await qc.fetchQuery({
-        queryKey: ["overview"],
-        queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview")),
+        queryKey: date ? ["overview", date] : ["overview"],
+        queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview", { params: { query: { date } } })),
         staleTime: 60_000,
       });
       clients = data.clients ?? [];
@@ -169,7 +173,7 @@ function useOpenEntry() {
       return;
     }
     if (c.period_id != null) navigate(`/periods/${c.period_id}`);
-    else navigate(`/periods/new?client=${c.bank_client_id}&month=${monthKey(todayISO())}`);
+    else navigate(`/periods/new?client=${c.bank_client_id}&month=${monthKey(date ?? todayISO())}`);
   };
   const [partnerID, setPartnerID] = useState<number | null>(null);
   const openEntry = (e: { bank_client_id?: number; friend_name?: string; partner_id?: number }) => {
@@ -293,8 +297,8 @@ export function AboutPoint({
 // board looked broken without — «у этого банка эта категория есть, просто не
 // выбрана». The client's real answer for this point stays in the base fold
 // below. A tap opens the bank's menu, where next period is picked.
-function BlockedRows({ rows, friendRows = [] }: { rows: BoardAvailable[]; friendRows?: BoardAvailable[] }) {
-  const { openClient } = useOpenEntry();
+function BlockedRows({ rows, friendRows = [], date }: { rows: BoardAvailable[]; friendRows?: BoardAvailable[]; date?: string }) {
+  const { openClient } = useOpenEntry(date);
   if (rows.length === 0 && friendRows.length === 0) return null;
   return (
     <>
@@ -558,8 +562,8 @@ const LIST_NOTE = "mx-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 pb-0.5 t
 
 // The user's rows that pay for a part of the shop's purchases only: below the
 // answer and out of its order.
-export function PartialCards({ cards, sid }: { cards?: ShopCard[] | null; sid: string }) {
-  const { openClient, sheet } = useOpenEntry();
+export function PartialCards({ cards, date, sid }: { cards?: ShopCard[] | null; date?: string; sid: string }) {
+  const { openClient, sheet } = useOpenEntry(date);
   if (!cards?.length) return null;
   return (
     <div className="space-y-1.5" data-sid={sid}>
@@ -620,8 +624,8 @@ export function PayHeading({ children }: { children?: React.ReactNode }) {
 
 // Rows that are no answer to «чем платить» as such: they pay through a service
 // of the bank, and the row says which. Below the answer and out of its order.
-function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | null; sid: string }) {
-  const { openClient, sheet } = useOpenEntry();
+function OtherWays({ title, cards, date, sid }: { title: string; cards?: ShopCard[] | null; date?: string; sid: string }) {
+  const { openClient, sheet } = useOpenEntry(date);
   if (!cards?.length) return null;
   return (
     <div className="space-y-1.5" data-sid={sid}>
@@ -664,9 +668,10 @@ function OtherWays({ title, cards, sid }: { title: string; cards?: ShopCard[] | 
 // answer instead, under a heading of their own.
 // `control` is what else narrows the list (CB-15's places); it sits in the
 // heading, next to the friends' switch. `records` counts the shop's codes, for
-// the chips that name them.
+// the chips that name them. `date` is the one the board was asked with.
 export function Leaderboard({
   board,
+  date,
   matches,
   shop,
   records,
@@ -675,6 +680,7 @@ export function Leaderboard({
   onFriends,
 }: {
   board: MccBoard;
+  date?: string;
   matches: LookupEntry[];
   shop?: string;
   records?: CodeRecords;
@@ -684,7 +690,7 @@ export function Leaderboard({
 }) {
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [showBase, setShowBase] = useState(false);
-  const { openClient, openEntry, sheet } = useOpenEntry();
+  const { openClient, openEntry, sheet } = useOpenEntry(date);
   const { text, setText, amount } = useAmount();
 
   const ranked = (board.ranked ?? []).filter((e) => withFriends || !e.friend_name);
@@ -754,9 +760,11 @@ export function Leaderboard({
         {sheet}
         {heading}
         <Card className="space-y-1.5 p-4 text-center">
-          <p className="text-sm font-semibold text-tx2">Подходящей карты нет</p>
+          <p className="text-sm font-semibold text-tx2">{date ? `На ${monthNameOf(date)} подходящей карты нет` : "Подходящей карты нет"}</p>
           <p className="text-[10.5px] font-medium text-tx4">
-            Среди категорий твоих банков нет подходящей, или мы о ней пока не знаем.
+            {date
+              ? "Проверь, добавлены ли категории на этот месяц."
+              : "Среди категорий твоих банков нет подходящей, или мы о ней пока не знаем."}
           </p>
         </Card>
       </div>
@@ -871,11 +879,15 @@ export function Leaderboard({
 
 // The точка screen (12a): «О точке» first, then the leaderboard.
 function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string | null; posID: string | null }) {
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
   const board = useQuery({
-    queryKey: ["mcc-board", mcc, posID],
+    queryKey: ["mcc-board", mcc, posID, date],
+    // Another month's cards stay, dimmed, until the new ones arrive.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === mcc && prevQuery.queryKey[2] === posID ? prev : undefined),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc), ...(posID ? { point: posID } : {}) } } }),
+        await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(mcc), date, ...(posID ? { point: posID } : {}) } } }),
       ),
   });
   const point = useQuery({
@@ -908,10 +920,11 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
   const title = named ?? `MCC ${mcc}`;
   const chain = point.data?.chain;
   const partnerMatch = useQuery({
-    queryKey: ["partner-match", named],
+    queryKey: ["partner-match", named, date],
     enabled: named != null && named !== "",
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === named ? prev : undefined),
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: named! } } })),
+      unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: named!, date } } })),
   });
 
   const matches = partnerMatch.data?.matches ?? [];
@@ -936,16 +949,13 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
 
   return (
     <>
-      <div className="flex items-center gap-2.5">
-        <BackButton fallback="/search" />
-        {chain && <ChainLogo name={chain.name} url={chain.logo_url} size={36} />}
-        <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">
-          {loadingPoint ? "…" : title}
-        </h1>
-        {named != null && (
-          <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[10.5px] font-semibold text-tx3">точка продаж</span>
-        )}
-      </div>
+      <MonthHeader
+        mark={chain && <ChainLogo name={chain.name} url={chain.logo_url} size={36} />}
+        title={loadingPoint ? "…" : title}
+        tag={named != null ? "точка продаж" : undefined}
+        month={month}
+        onMonth={setMonth}
+      />
 
       {/* A link naming a point the base will not serve: on moderation, rejected,
           deleted, or simply invented. The MCC below is still a real answer, so
@@ -974,7 +984,9 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
         </Card>
       )}
       {board.data && !(by?.unknown && matches.length === 0) && (
-        <Leaderboard board={by?.unknown ? {} : board.data} matches={matches} shop={named} sid="CB-11.c" />
+        <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData || partnerMatch.isPlaceholderData ? "opacity-50" : ""}`}>
+          <Leaderboard board={by?.unknown ? {} : board.data} date={date} matches={matches} shop={named} sid="CB-11.c" />
+        </div>
       )}
       {by && !by.unknown && (
         <p className="mx-0.5 text-[12px] leading-snug font-medium text-tx3" data-sid="CB-11.j">
@@ -995,7 +1007,7 @@ function PointScreen({ mcc, merchant, posID }: { mcc: string; merchant: string |
         </p>
       )}
 
-      <PartialCards cards={board.data?.limited} sid="CB-11.k" />
+      <PartialCards cards={board.data?.limited} date={date} sid="CB-11.k" />
 
       {point.data && codes.data && (
         <PointCodes
@@ -1031,13 +1043,15 @@ function CategoryScreen({ slug }: { slug: string }) {
   const cards = useCards();
   const [withFriends, setWithFriends] = useState(initWithFriends);
   const [baseToggled, setBaseToggled] = useState(false);
-  const { openClient, openEntry, sheet } = useOpenEntry();
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
+  const { openClient, openEntry, sheet } = useOpenEntry(date);
   const canon = (categories.data ?? []).find((c) => c.slug === slug);
   const title = canon?.title_ru ?? "Категория";
 
   const lookup = useQuery({
-    queryKey: ["lookup", slug],
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/lookup", { params: { query: { category: slug } } })),
+    queryKey: date ? ["lookup", slug, date] : ["lookup", slug],
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/lookup", { params: { query: { category: slug, date } } })),
   });
 
   useEffect(() => {
@@ -1078,11 +1092,7 @@ function CategoryScreen({ slug }: { slug: string }) {
   return (
     <>
       {sheet}
-      <div className="flex items-center gap-2.5">
-        <BackButton fallback="/search" />
-        <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">{title}</h1>
-        <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[10.5px] font-semibold text-tx3">категория</span>
-      </div>
+      <MonthHeader title={title} tag="категория" month={month} onMonth={setMonth} />
 
       {lookup.isPending && <Spinner />}
       {lookup.isError && <ErrMsg error={lookup.error} />}
@@ -1142,7 +1152,7 @@ function CategoryScreen({ slug }: { slug: string }) {
       {nothing && (
         <Card className="space-y-1.5 p-4 text-center">
           <p className="text-sm font-semibold text-tx2">
-            {hasFriendCards ? "Эта категория есть только у друзей" : `В ${monthIn(todayISO())} этой категории нет в твоих списках`}
+            {hasFriendCards ? "Эта категория есть только у друзей" : `В ${monthIn(month)} этой категории нет в твоих списках`}
           </p>
           <p className="text-[12px] font-medium text-tx3">
             {hasFriendCards ? "Включи карты друзей, чтобы их увидеть." : "Если она есть в приложении банка, добавь её в категории месяца."}
@@ -1243,9 +1253,9 @@ function CategoryScreen({ slug }: { slug: string }) {
             })}
           </div>
 
-          <OtherWays title={rows.length > 0 ? "Или через…" : "Только через…"} cards={services} sid="CB-11.k" />
+          <OtherWays title={rows.length > 0 ? "Или через…" : "Только через…"} cards={services} date={date} sid="CB-11.k" />
 
-          <BlockedRows rows={blocked} friendRows={friendAvailable} />
+          <BlockedRows rows={blocked} friendRows={friendAvailable} date={date} />
 
           {baseClients.length > 0 && (
             <div className="rounded-xl border border-brd bg-srf/60 px-3 py-2.5" data-sid="CB-11.f">

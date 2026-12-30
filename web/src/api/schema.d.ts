@@ -340,7 +340,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One bank category: its codes, conditions, source and this month's percent */
+        /** One bank category: its codes, conditions, source and the month's percent */
         get: operations["cashback-bank-category-get"];
         put?: never;
         post?: never;
@@ -1928,7 +1928,7 @@ export interface components {
             mine: boolean;
             /** @description the caller has a menu of this bank for today */
             month_recorded: boolean;
-            /** @description the category in the caller's own menus today, the chosen first */
+            /** @description the category in the caller's own menus on the date asked, the chosen first */
             offers: components["schemas"]["CategoryMonthOfferDTO"][] | null;
             /** @description chains the category pays in under any code */
             shops: components["schemas"]["CategoryShopDTO"][] | null;
@@ -2940,7 +2940,7 @@ export interface components {
             id: number;
             /** @description the caller has this bank */
             mine: boolean;
-            /** @description one of the caller's own menus has the category today */
+            /** @description one of the caller's own menus has the category on the date asked */
             offered: boolean;
             /** @description of the chosen offer, else of the best one */
             percent?: string;
@@ -5063,6 +5063,8 @@ export interface operations {
             query: {
                 /** @description words of the category's title or of the general category it belongs to */
                 query: string;
+                /** @description YYYY-MM-DD, the day the percents are for; defaults to today */
+                date?: string;
             };
             header?: never;
             path?: never;
@@ -5125,7 +5127,10 @@ export interface operations {
     };
     "cashback-bank-category-get": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description YYYY-MM-DD, the day the percent is for; defaults to today */
+                date?: string;
+            };
             header?: never;
             path: {
                 id: number;

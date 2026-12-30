@@ -308,7 +308,7 @@ type FoundCategoryDTO struct {
 	Emoji        string  `json:"emoji,omitempty"`
 	BankName     string  `json:"bank_name"`
 	Mine         bool    `json:"mine" doc:"the caller has this bank"`
-	Offered      bool    `json:"offered" doc:"one of the caller's own menus has the category today"`
+	Offered      bool    `json:"offered" doc:"one of the caller's own menus has the category on the date asked"`
 	Selected     bool    `json:"selected" doc:"and it is chosen there"`
 	Percent      *string `json:"percent,omitempty" doc:"of the chosen offer, else of the best one"`
 	CurrencyKind string  `json:"currency_kind,omitempty" enum:"rub,points,unknown"`
@@ -358,7 +358,7 @@ type BankCategoryPageDTO struct {
 	IsCustom       bool                    `json:"is_custom"`
 	Mine           bool                    `json:"mine" doc:"the caller has this bank"`
 	MonthRecorded  bool                    `json:"month_recorded" doc:"the caller has a menu of this bank for today"`
-	Offers         []CategoryMonthOfferDTO `json:"offers" doc:"the category in the caller's own menus today, the chosen first"`
+	Offers         []CategoryMonthOfferDTO `json:"offers" doc:"the category in the caller's own menus on the date asked, the chosen first"`
 	Codes          []CategoryCodeDTO       `json:"codes"`
 	EcosystemCodes []EcosystemCodeDTO      `json:"ecosystem_codes"`
 	Shops          []CategoryShopDTO       `json:"shops" doc:"chains the category pays in under any code"`
@@ -1086,8 +1086,16 @@ func RegisterHTTP(api huma.API, s *Service) {
 		Path: "/api/v1/cashback/bank-categories", Summary: "Find the categories of every bank by name", Tags: []string{"cashback"},
 	}, func(ctx context.Context, in *struct {
 		Query string `query:"query" required:"true" minLength:"1" doc:"words of the category's title or of the general category it belongs to"`
+		Date  string `query:"date" doc:"YYYY-MM-DD, the day the percents are for; defaults to today"`
 	}) (*struct{ Body CategorySearchDTO }, error) {
-		found, slugs, err := s.SearchBankCategories(ctx, auth.UserID(ctx), in.Query)
+		onDate := s.today()
+		if in.Date != "" {
+			var err error
+			if onDate, err = parseDate(in.Date, "дата"); err != nil {
+				return nil, err
+			}
+		}
+		found, slugs, err := s.SearchBankCategories(ctx, auth.UserID(ctx), in.Query, onDate)
 		if err != nil {
 			return nil, err
 		}
@@ -1110,11 +1118,19 @@ func RegisterHTTP(api huma.API, s *Service) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "cashback-bank-category-get", Method: http.MethodGet,
-		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "One bank category: its codes, conditions, source and this month's percent", Tags: []string{"cashback"},
+		Path: "/api/v1/cashback/bank-categories/{id}", Summary: "One bank category: its codes, conditions, source and the month's percent", Tags: []string{"cashback"},
 	}, func(ctx context.Context, in *struct {
-		ID int64 `path:"id"`
+		ID   int64  `path:"id"`
+		Date string `query:"date" doc:"YYYY-MM-DD, the day the percent is for; defaults to today"`
 	}) (*struct{ Body BankCategoryPageDTO }, error) {
-		page, err := s.BankCategory(ctx, auth.UserID(ctx), in.ID)
+		onDate := s.today()
+		if in.Date != "" {
+			var err error
+			if onDate, err = parseDate(in.Date, "дата"); err != nil {
+				return nil, err
+			}
+		}
+		page, err := s.BankCategory(ctx, auth.UserID(ctx), in.ID, onDate)
 		if err != nil {
 			return nil, httpErr(err)
 		}

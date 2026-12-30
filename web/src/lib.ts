@@ -251,6 +251,12 @@ export function monthKey(iso: string): string {
   return iso.slice(0, 7);
 }
 
+// The `date` a viewed month is asked with. The current month goes without one:
+// the server then takes today, and the offline copies are stored that way.
+export function askedDate(month: string): string | undefined {
+  return monthKey(month) === monthKey(todayISO()) ? undefined : month;
+}
+
 // The month word of an ISO date («июль» for 2026-07-15).
 export function monthNameOf(iso: string): string {
   return MONTHS_NOM[Number(iso.slice(5, 7)) - 1];
