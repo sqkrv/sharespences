@@ -29,6 +29,9 @@ export type ReviewRow = {
   subtitle: string;
   percent: string;
   cap: string;
+  // The smallest purchase the row pays for. Absent in drafts saved before it
+  // was read.
+  min?: string;
   kind: "regular" | "super" | "special";
   picked: boolean;
   bankCategoryID: number | null;
@@ -217,6 +220,7 @@ export function draftRows(d: RecognitionDraft): ReviewRow[] {
     subtitle: r.subtitle ?? "",
     percent: r.percent ?? "",
     cap: r.cap_value ?? "",
+    min: r.min_amount ?? "",
     kind: (r.kind as ReviewRow["kind"]) || "regular",
     picked: r.checked,
     bankCategoryID: r.bank_category_id ?? null,
@@ -406,6 +410,7 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
       raw_title: row.title.trim(),
       ...(row.percent.trim() ? { percent: row.percent.trim() } : {}),
       ...(row.cap.trim() ? { cap_value: row.cap.trim() } : {}),
+      ...(row.min?.trim() ? { min_amount: row.min.trim() } : {}),
       ...(row.subtitle.trim() ? { notes: row.subtitle.trim() } : {}),
       kind: row.kind,
       bank_category_id: row.bankCategoryID!,
@@ -423,7 +428,8 @@ async function writeDraft(jobID: string, draft: JobState, tierSlots: number | nu
       offer.bank_category_id === row.bankCategoryID &&
       offer.kind === row.kind &&
       sameNumber(offer.percent, row.percent) &&
-      sameNumber(offer.cap_value, row.cap);
+      sameNumber(offer.cap_value, row.cap) &&
+      sameNumber(offer.min_amount, row.min ?? "");
     let stored = done[row.key] != null;
     if (stored && !same) {
       // Only the server's own «not found» makes a stored row a new one.

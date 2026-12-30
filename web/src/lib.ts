@@ -145,6 +145,11 @@ export function categoryCap(e: Parameters<typeof capNote>[0]): string {
   return cap ? `до ${groupDigits(cap)} ${e.currency_kind === "points" ? "баллов" : "₽"}` : "";
 }
 
+// The smallest purchase a row pays for: below it the percent is nothing.
+export function leastPurchase(e: { min_amount?: string | null }): string {
+  return e.min_amount ? `от ${groupDigits(e.min_amount)} ₽` : "";
+}
+
 export function fmtPercent(p?: string): string {
   return p != null ? `${p}%` : "—%";
 }

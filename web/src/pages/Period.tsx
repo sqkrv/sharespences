@@ -10,7 +10,7 @@ import { PartnerChips, PartnerSheet } from "../components/Partners";
 import { PointsLine } from "../components/Points";
 import { Sheet } from "../components/Sheet";
 import { ClientEditForm } from "./Banks";
-import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, hasPercent, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
+import { FALLBACK_EMOJI, coversToday, currencyBadge, dayWords, fmtRange, groupDigits, leastPurchase, hasPercent, isoDate, monthNameOf, normalizeTitle, nowISO } from "../lib";
 
 // «↑» when a neighbor's rate beats this row's (2d v3) — the number alone
 // doesn't say which side wins.
@@ -131,6 +131,7 @@ function AddOfferForm({
   const [picked, setPicked] = useState<PickedCategory | null>(preset ?? null);
   const [percent, setPercent] = useState("");
   const [cap, setCap] = useState("");
+  const [least, setLeast] = useState("");
   const [kind, setKind] = useState<OfferKind>(preset?.kind ?? "regular");
   const [more, setMore] = useState(kind !== "regular");
   const [chosen, setChosen] = useState(true);
@@ -153,6 +154,7 @@ function AddOfferForm({
               ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
               ...(percent ? { percent } : {}),
               ...(cap ? { cap_value: cap } : {}),
+              ...(least ? { min_amount: least } : {}),
               kind,
             },
           }),
@@ -256,6 +258,9 @@ function AddOfferForm({
           {/* Per-offer cap (ВТБ «Кешбэк до N ₽»): shown, never tracked. */}
           <Field label="Лимит (до)">
             <Input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="необязательно" />
+          </Field>
+          <Field label="Покупка от, ₽">
+            <Input inputMode="decimal" value={least} onChange={(e) => setLeast(e.target.value)} placeholder="необязательно" />
           </Field>
         </div>
       )}
@@ -404,6 +409,7 @@ function EditOfferForm({
   });
   const [percent, setPercent] = useState(offer.percent ?? "");
   const [cap, setCap] = useState(offer.cap_value ?? "");
+  const [least, setLeast] = useState(offer.min_amount ?? "");
   const [kind, setKind] = useState(offer.kind);
   const [notes, setNotes] = useState(offer.notes ?? "");
 
@@ -425,6 +431,7 @@ function EditOfferForm({
             ...(picked.canonicalID != null ? { canonical_category_id: picked.canonicalID } : {}),
             ...(percent ? { percent } : {}),
             ...(cap ? { cap_value: cap } : {}),
+            ...(least ? { min_amount: least } : {}),
             kind: kind as "regular" | "super" | "special",
             ...(notes ? { notes } : {}),
           },
@@ -484,6 +491,9 @@ function EditOfferForm({
         </Field>
         <Field label="Лимит (до)">
           <Input inputMode="decimal" placeholder="необязательно" value={cap} onChange={(e) => setCap(e.target.value)} />
+        </Field>
+        <Field label="Покупка от, ₽">
+          <Input inputMode="decimal" placeholder="необязательно" value={least} onChange={(e) => setLeast(e.target.value)} />
         </Field>
         <Field label="Заметки">
           <Input placeholder="необязательно" value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -1045,6 +1055,7 @@ export default function Period() {
                         выдано банком сверх выбранных
                         {offer.cap_value && ` · до ${groupDigits(offer.cap_value)} ${currency === "points" ? "баллов" : "₽"}`}
                       </p>
+                      {offer.min_amount && <p className="text-[9.5px] font-medium text-tx4">покупка {leastPurchase(offer)}</p>}
                       {unmapped && (
                         <p className="mt-0.5 flex items-center gap-1.5 text-[9.5px] font-semibold text-warn">
                           <span className="h-[5px] w-[5px] rounded-full bg-warn" />
@@ -1114,6 +1125,7 @@ export default function Period() {
                     {selected && offer.selected_at && (
                       <p className="mt-0.5 text-[9.5px] font-medium text-tx4">выбрано {dayWords(isoDate(new Date(offer.selected_at)))}</p>
                     )}
+                    {offer.min_amount && <p className="mt-0.5 text-[9.5px] font-medium text-tx4">покупка {leastPurchase(offer)}</p>}
                     {offer.cap_value && (
                       <p className="mt-0.5 text-[9.5px] font-medium text-tx4">кешбэк до {groupDigits(offer.cap_value)} {currency === "points" ? "баллов" : "₽"}</p>
                     )}

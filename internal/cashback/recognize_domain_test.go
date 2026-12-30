@@ -649,3 +649,28 @@ func TestBuildDraftDropsPriceReadAsCap(t *testing.T) {
 		t.Errorf("raw cap = %q, want the price gone", d.Rows[0].RawCap)
 	}
 }
+
+func TestBuildDraftReadsMinPurchase(t *testing.T) {
+	for subtitle, want := range map[string]string{
+		"На покупки от 5 000 ₽":                                 "5000",
+		"На\u00a0одну покупку онлайн от\u00a01\u202f000\u00a0₽": "1000",
+		"При заказе от 2000 ₽ в приложении":                     "2000",
+		"От 1 000 ₽": "1000",
+		"Оплата топлива и сопутствующих товаров": "",
+		"За сбережения от 50 000 ₽":              "",
+		"На сумму покупок от 10 000 ₽":           "",
+		"На покупки от 20 000 ₽ в месяц":         "",
+		"От 250 000 ₽ на счетах":                 "",
+		"Кешбэк до 3 000 ₽":                      "",
+		"":                                       "",
+	} {
+		d := BuildDraft([]RecognizedImage{menuImage(vision.Row{Percent: "5", Title: "Одежда", Subtitle: subtitle})}, nil, nil, "", nil)
+		got := ""
+		if m := d.Rows[0].MinAmount; m != nil {
+			got = *m
+		}
+		if got != want {
+			t.Errorf("%q: min = %q, want %q", subtitle, got, want)
+		}
+	}
+}

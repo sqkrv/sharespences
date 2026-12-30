@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, unwrap, type Schemas } from "../api/client";
 import { useKeptState } from "../hooks";
 import { BackButton, BankBadge, Card, Chevron, Chip, ErrMsg, HolderChip, Input, Pct, Spinner } from "../components/ui";
-import { MONTHS_NOM, categoryCap, dayWords, groupDigits, monthIn, normalizeTitle, plural, todayISO } from "../lib";
+import { MONTHS_NOM, categoryCap, dayWords, groupDigits, leastPurchase, monthIn, normalizeTitle, plural, todayISO } from "../lib";
 import { pushRecent } from "../recent";
 
 // CB-16 «Категория банка» — what one category of one bank pays for: the month's
@@ -89,6 +89,7 @@ function Month({ page }: { page: Page }) {
             </Fact>
             {o.kind !== "regular" && <Fact label="Вид">{o.kind === "super" ? "барабан" : "спец"}</Fact>}
             <Fact label="Выбрано">{o.selected ? "да" : "нет"}</Fact>
+            {leastPurchase(o) && <Fact label="Покупка">{leastPurchase(o)}</Fact>}
             {categoryCap(o) && <Fact label="Кешбэк по категории">{categoryCap(o)}</Fact>}
             {all && (
               <Fact label="Кешбэк по всем категориям">

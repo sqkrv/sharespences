@@ -422,7 +422,7 @@ type LookupEntry struct {
 	PartnerID       int64
 	PartnerScope    PartnerScope
 	NeedsActivation bool
-	MinAmount       *decimal.Decimal // the smallest purchase the партнёрка pays for
+	MinAmount       *decimal.Decimal // the smallest purchase the row or партнёрка pays for
 	// Ceiling is the largest single purchase the bank counts; nil = none known.
 	Ceiling *PurchaseCeiling
 	// Step: the bank counts only full steps of this many rubles; 0 = the exact
@@ -680,6 +680,13 @@ type LookupResult struct {
 	Ranked []LookupEntry
 }
 
+func sameAmount(a, b *decimal.Decimal) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
 // stackSupers folds each client's барабан into that same client's monthly
 // pick of the category: Альфа pays both on the same purchase, so the honest
 // answer to «какой картой» is their sum. Ranking the барабан by its own
@@ -724,9 +731,19 @@ func stackSupers(entries []LookupEntry) []LookupEntry {
 		}
 		base := *entries[j].Percent
 		bonus := decimal.Zero
+		absorbed := false
 		for _, i := range idxs {
+			// With different minimums the two pay for different purchases,
+			// and no one percent is true of both.
+			if !sameAmount(entries[i].MinAmount, entries[j].MinAmount) {
+				continue
+			}
 			bonus = bonus.Add(*entries[i].Percent)
 			merged[i] = true
+			absorbed = true
+		}
+		if !absorbed {
+			continue
 		}
 		total := base.Add(bonus)
 		entries[j].Percent = &total

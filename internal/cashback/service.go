@@ -231,8 +231,23 @@ func entryOf(o db.ListUserOffersRow) LookupEntry {
 		CapPerCategory: o.CapPerCategory,
 		CapScope:       capScope,
 		OfferCapValue:  o.OfferCapValue,
+		MinAmount:      o.OfferMinAmount,
 		PointsLabel:    pointsLabel,
 	}
+}
+
+// termsNote says what a selected row's percent depends on: the smallest
+// purchase it pays for, then its limit.
+func termsNote(row db.ListUserOffersRow) string {
+	limit := capNote(row.OfferCapValue, row.CapValue, row.CapPerCategory, row.TierCapScope, row.ProgramCurrencyKind, row.PointsLabel)
+	if row.OfferMinAmount == nil {
+		return limit
+	}
+	least := fmt.Sprintf("покупки от %s₽", row.OfferMinAmount)
+	if limit == "" {
+		return least
+	}
+	return least + ", " + limit
 }
 
 // activeSelectionOf maps a selected ListUserOffers row into the domain view.
@@ -247,7 +262,7 @@ func activeSelectionOf(row db.ListUserOffersRow) ActiveSelection {
 		Kind:                OfferKind(row.Kind),
 		Percent:             row.Percent,
 		CurrencyKind:        currencyOf(row),
-		CapNote:             capNote(row.OfferCapValue, row.CapValue, row.CapPerCategory, row.TierCapScope, row.ProgramCurrencyKind, row.PointsLabel),
+		CapNote:             termsNote(row),
 	}
 }
 
@@ -662,7 +677,7 @@ func (s *Service) writeOffer(ctx context.Context, periodID int64, title string, 
 
 // CreateCategoryOffer records one menu row. A provided canonical mapping is
 // remembered as a bank alias (S1: unknown titles create the mapping inline).
-func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, offerPeriodID int64, rawTitle string, canonicalID *int64, percent *decimal.Decimal, kind OfferKind, notes *string, bankCategoryID *int64, capValue *decimal.Decimal) (db.CategoryOffer, error) {
+func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, offerPeriodID int64, rawTitle string, canonicalID *int64, percent *decimal.Decimal, kind OfferKind, notes *string, bankCategoryID *int64, capValue, minAmount *decimal.Decimal) (db.CategoryOffer, error) {
 	period, err := s.Q.GetOfferPeriodForUser(ctx, db.GetOfferPeriodForUserParams{ID: offerPeriodID, UserID: userID})
 	if err != nil {
 		return db.CategoryOffer{}, notFound(err)
@@ -688,6 +703,7 @@ func (s *Service) CreateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 			Notes:               notes,
 			BankCategoryID:      *bankCategoryID,
 			CapValue:            capValue,
+			MinAmount:           minAmount,
 		})
 	})
 	if err != nil {
@@ -764,7 +780,7 @@ func (s *Service) CreateSelection(ctx context.Context, userID uuid.UUID, categor
 // 2026-07-04: entered rows must be correctable — a row mapped to a
 // canonical category after the fact starts appearing in lookups). A newly
 // set canonical mapping is remembered as a bank alias, like on create.
-func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, offerID int64, rawTitle string, canonicalID *int64, percent *decimal.Decimal, kind OfferKind, notes *string, bankCategoryID *int64, capValue *decimal.Decimal) (db.CategoryOffer, error) {
+func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, offerID int64, rawTitle string, canonicalID *int64, percent *decimal.Decimal, kind OfferKind, notes *string, bankCategoryID *int64, capValue, minAmount *decimal.Decimal) (db.CategoryOffer, error) {
 	ctxRow, err := s.Q.GetOfferWithContextForUser(ctx, db.GetOfferWithContextForUserParams{ID: offerID, UserID: userID})
 	if err != nil {
 		return db.CategoryOffer{}, notFound(err)
@@ -787,6 +803,7 @@ func (s *Service) UpdateCategoryOffer(ctx context.Context, userID uuid.UUID, off
 			Notes:               notes,
 			BankCategoryID:      *bankCategoryID,
 			CapValue:            capValue,
+			MinAmount:           minAmount,
 		})
 	}
 	var offer db.CategoryOffer

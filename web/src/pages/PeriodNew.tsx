@@ -20,7 +20,7 @@ import {
 } from "../recognition";
 import { showSavedMonth } from "../month";
 import ProgressRing from "../components/ProgressRing";
-import { coversToday, groupDigits, hasPercent, isoDate, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
+import { coversToday, groupDigits, hasPercent, isoDate, leastPurchase, monthNameOf, monthRange, normalizeTitle, parseMonthHints, plural, quarterRange } from "../lib";
 
 // CB-02 «Добавить категории» (redesign 2h): dates are gone from the UI — the month
 // is known from context (?month=, else today) and the program's period_type
@@ -815,13 +815,14 @@ function RecognizeReview({
             </div>
 
             {/* The bank's own subtitle is the only thing distinguishing two
-                rows it lists under one title. It and the limit are shown to
-                be checked against the screenshot; both are edited in the
-                saved month. */}
-            {(row.kind !== "regular" || row.subtitle || row.cap) && (
+                rows it lists under one title. It, the smallest purchase and the
+                limit are shown to be checked against the screenshot; all three
+                are edited in the saved month. */}
+            {(row.kind !== "regular" || row.subtitle || row.min || row.cap) && (
               <div className="mt-2 pl-7 text-[11px] leading-snug text-tx3">
                 {row.kind !== "regular" && <Badge tone="amber">{row.kind === "super" ? "барабан" : "спец"}</Badge>}
                 {row.subtitle && <p>{row.subtitle}</p>}
+                {row.min && <p className="mt-0.5 font-semibold text-tx2">покупка {leastPurchase({ min_amount: row.min })}</p>}
                 {row.cap && <p className="mt-0.5 font-semibold text-tx2">кешбэк до {capText(row.cap)}</p>}
               </div>
             )}
@@ -881,6 +882,7 @@ function RecognizeReview({
                 subtitle: "",
                 percent: "",
                 cap: "",
+                min: "",
                 kind: "regular",
                 picked: false,
                 bankCategoryID: null,

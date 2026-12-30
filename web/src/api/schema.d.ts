@@ -1811,7 +1811,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -2085,6 +2085,8 @@ export interface components {
              * @enum {string}
              */
             kind: "regular" | "super" | "special";
+            /** @description the smallest purchase the row pays for, in rubles («от 1 000 ₽»); above zero */
+            min_amount?: string;
             notes?: string;
             /** Format: int64 */
             offer_period_id: number;
@@ -2420,7 +2422,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -2481,6 +2483,8 @@ export interface components {
              * @enum {string}
              */
             kind: "regular" | "super" | "special";
+            /** @description the smallest purchase the row pays for, in rubles («от 1 000 ₽»); above zero */
+            min_amount?: string;
             notes?: string;
             /** @description above zero; required, but checked by the service so that its absence is answered in words */
             percent?: string;
@@ -2501,6 +2505,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             kind: string;
+            min_amount?: string;
             notes?: string;
             /** Format: int64 */
             offer_period_id: number;
@@ -2559,7 +2564,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -2705,7 +2710,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -3088,7 +3093,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -3489,7 +3494,7 @@ export interface components {
             friend_username?: string;
             holder_label?: string;
             kind: string;
-            /** @description партнёрка: a purchase below this earns nothing */
+            /** @description a purchase below this earns nothing */
             min_amount?: string;
             needs_activation?: boolean;
             /** @description per-offer cap (ВТБ «Кешбэк до N ₽»); display it over the tier cap */
@@ -4153,6 +4158,7 @@ export interface components {
             conflict_percents?: string[] | null;
             /** @enum {string} */
             kind: "regular" | "super" | "special";
+            min_amount?: string;
             needs_review: boolean;
             percent?: string;
             raw_cap?: string;

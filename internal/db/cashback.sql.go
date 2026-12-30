@@ -170,9 +170,9 @@ func (q *Queries) CreateBankCategory(ctx context.Context, arg CreateBankCategory
 }
 
 const createCategoryOffer = `-- name: CreateCategoryOffer :one
-insert into category_offer (offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
-returning id, offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value
+insert into category_offer (offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value, min_amount)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+returning id, offer_period_id, raw_title, canonical_category_id, percent, kind, notes, bank_category_id, cap_value, min_amount
 `
 
 type CreateCategoryOfferParams struct {
@@ -184,6 +184,7 @@ type CreateCategoryOfferParams struct {
 	Notes               *string
 	BankCategoryID      int64
 	CapValue            *decimal.Decimal
+	MinAmount           *decimal.Decimal
 }
 
 func (q *Queries) CreateCategoryOffer(ctx context.Context, arg CreateCategoryOfferParams) (CategoryOffer, error) {
@@ -196,6 +197,7 @@ func (q *Queries) CreateCategoryOffer(ctx context.Context, arg CreateCategoryOff
 		arg.Notes,
 		arg.BankCategoryID,
 		arg.CapValue,
+		arg.MinAmount,
 	)
 	var i CategoryOffer
 	err := row.Scan(
@@ -208,6 +210,7 @@ func (q *Queries) CreateCategoryOffer(ctx context.Context, arg CreateCategoryOff
 		&i.Notes,
 		&i.BankCategoryID,
 		&i.CapValue,
+		&i.MinAmount,
 	)
 	return i, err
 }
@@ -624,7 +627,7 @@ func (q *Queries) GetOfferPeriodForUser(ctx context.Context, arg GetOfferPeriodF
 }
 
 const getOfferWithContextForUser = `-- name: GetOfferWithContextForUser :one
-select co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value,
+select co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value, co.min_amount,
        op.bank_client_id,
        op.period_start,
        op.period_end,
@@ -655,6 +658,7 @@ type GetOfferWithContextForUserRow struct {
 	Notes                 *string
 	BankCategoryID        int64
 	CapValue              *decimal.Decimal
+	MinAmount             *decimal.Decimal
 	BankClientID          int64
 	PeriodStart           time.Time
 	PeriodEnd             time.Time
@@ -677,6 +681,7 @@ func (q *Queries) GetOfferWithContextForUser(ctx context.Context, arg GetOfferWi
 		&i.Notes,
 		&i.BankCategoryID,
 		&i.CapValue,
+		&i.MinAmount,
 		&i.BankClientID,
 		&i.PeriodStart,
 		&i.PeriodEnd,
@@ -1214,6 +1219,7 @@ select co.id                     as category_offer_id,
        co.percent,
        co.kind,
        co.cap_value              as offer_cap_value,
+       co.min_amount             as offer_min_amount,
        co.bank_category_id,
        op.id                     as offer_period_id,
        op.bank_client_id,
@@ -1272,6 +1278,7 @@ type ListOffersForClientsRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
+	OfferMinAmount        *decimal.Decimal
 	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
@@ -1318,6 +1325,7 @@ func (q *Queries) ListOffersForClients(ctx context.Context, clientIds []int64) (
 			&i.Percent,
 			&i.Kind,
 			&i.OfferCapValue,
+			&i.OfferMinAmount,
 			&i.BankCategoryID,
 			&i.OfferPeriodID,
 			&i.BankClientID,
@@ -1352,7 +1360,7 @@ func (q *Queries) ListOffersForClients(ctx context.Context, clientIds []int64) (
 }
 
 const listOffersForPeriod = `-- name: ListOffersForPeriod :many
-select co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value, s.id as selection_id, s.selected_at
+select co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value, co.min_amount, s.id as selection_id, s.selected_at
 from category_offer co
          left join selection s on s.category_offer_id = co.id
 where co.offer_period_id = $1
@@ -1369,6 +1377,7 @@ type ListOffersForPeriodRow struct {
 	Notes               *string
 	BankCategoryID      int64
 	CapValue            *decimal.Decimal
+	MinAmount           *decimal.Decimal
 	SelectionID         *int64
 	SelectedAt          *time.Time
 }
@@ -1392,6 +1401,7 @@ func (q *Queries) ListOffersForPeriod(ctx context.Context, offerPeriodID int64) 
 			&i.Notes,
 			&i.BankCategoryID,
 			&i.CapValue,
+			&i.MinAmount,
 			&i.SelectionID,
 			&i.SelectedAt,
 		); err != nil {
@@ -1882,6 +1892,7 @@ select co.id                     as category_offer_id,
        co.percent,
        co.kind,
        co.cap_value              as offer_cap_value,
+       co.min_amount             as offer_min_amount,
        co.bank_category_id,
        op.id                     as offer_period_id,
        op.bank_client_id,
@@ -1945,6 +1956,7 @@ type ListUserOffersRow struct {
 	Percent               *decimal.Decimal
 	Kind                  CashbackOfferKind
 	OfferCapValue         *decimal.Decimal
+	OfferMinAmount        *decimal.Decimal
 	BankCategoryID        int64
 	OfferPeriodID         int64
 	BankClientID          int64
@@ -1989,6 +2001,7 @@ func (q *Queries) ListUserOffers(ctx context.Context, userID uuid.UUID) ([]ListU
 			&i.Percent,
 			&i.Kind,
 			&i.OfferCapValue,
+			&i.OfferMinAmount,
 			&i.BankCategoryID,
 			&i.OfferPeriodID,
 			&i.BankClientID,
@@ -2186,14 +2199,15 @@ set raw_title             = $3,
     kind                  = $6,
     notes                 = $7,
     bank_category_id      = $8,
-    cap_value             = $9
+    cap_value             = $9,
+    min_amount            = $10
 from offer_period op,
      bank_client cl
 where co.id = $1
   and op.id = co.offer_period_id
   and cl.id = op.bank_client_id
   and cl.user_id = $2
-returning co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value
+returning co.id, co.offer_period_id, co.raw_title, co.canonical_category_id, co.percent, co.kind, co.notes, co.bank_category_id, co.cap_value, co.min_amount
 `
 
 type UpdateCategoryOfferForUserParams struct {
@@ -2206,6 +2220,7 @@ type UpdateCategoryOfferForUserParams struct {
 	Notes               *string
 	BankCategoryID      int64
 	CapValue            *decimal.Decimal
+	MinAmount           *decimal.Decimal
 }
 
 func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCategoryOfferForUserParams) (CategoryOffer, error) {
@@ -2219,6 +2234,7 @@ func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCate
 		arg.Notes,
 		arg.BankCategoryID,
 		arg.CapValue,
+		arg.MinAmount,
 	)
 	var i CategoryOffer
 	err := row.Scan(
@@ -2231,6 +2247,7 @@ func (q *Queries) UpdateCategoryOfferForUser(ctx context.Context, arg UpdateCate
 		&i.Notes,
 		&i.BankCategoryID,
 		&i.CapValue,
+		&i.MinAmount,
 	)
 	return i, err
 }

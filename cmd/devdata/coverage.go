@@ -478,7 +478,7 @@ func (g *gen) fillEdgePeriod(ctx context.Context, last time.Time) error {
 					return err
 				}
 				if _, err := g.svc.CreateCategoryOffer(ctx, g.userID, *period, e.title,
-					nil, e.pct, e.kind, e.notes, &bcID, e.cap); err != nil {
+					nil, e.pct, e.kind, e.notes, &bcID, e.cap, nil); err != nil {
 					return fmt.Errorf("edge offer %q: %w", e.title, err)
 				}
 				g.counters.offers++
@@ -767,7 +767,7 @@ func (g *gen) barabanStackFor(ctx context.Context, uid uuid.UUID) error {
 	pct := decimal.NewFromInt(9)
 	notes := "барабан суперкэшбека — выпал на уже выбранную категорию, ставки складываются"
 	offer, err := g.svc.CreateCategoryOffer(ctx, uid, periodID, title,
-		&canonical, &pct, cashback.OfferSuper, &notes, nil, nil)
+		&canonical, &pct, cashback.OfferSuper, &notes, nil, nil, nil)
 	if err != nil {
 		return fmt.Errorf("барабан stack %q: %w", title, err)
 	}
@@ -872,7 +872,7 @@ func (g *gen) fillFriendUnpicked(ctx context.Context, last time.Time) error {
 			pct := sub.percentFor(r, t.bank)
 			bcID := r.ID
 			offer, err := sub.svc.CreateCategoryOffer(ctx, t.owner, period.ID, r.Title,
-				r.CanonicalCategoryID, &pct, kind, nil, &bcID, nil)
+				r.CanonicalCategoryID, &pct, kind, nil, &bcID, nil, nil)
 			if err != nil {
 				return fmt.Errorf("friend offer %q: %w", r.Title, err)
 			}
