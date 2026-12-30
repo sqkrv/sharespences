@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useClients, usePeriods } from "../hooks";
 import { BankBadge, Chevron, Chip } from "./ui";
 import { Sheet } from "./Sheet";
-import { MONTHS_NOM, fmtMonthYear, midMonthISO, monthKey, pad2, todayISO } from "../lib";
+import { MONTHS_NOM, fmtMonthYear, midMonthISO, monthKey, monthNameOf, pad2, todayISO } from "../lib";
 
 // The feed header's month chip (W-01), redesigned as a bottom sheet: one row
 // per month, each carrying the user's bank clients as logos — bright = the
@@ -10,12 +10,18 @@ import { MONTHS_NOM, fmtMonthYear, midMonthISO, monthKey, pad2, todayISO } from 
 // month stays selectable — backfilling needs months with no data yet
 // (2026-07-15). The quarter case falls out of period coverage: an МКБ period
 // spanning июль–сентябрь lights МКБ in all three rows.
+//
+// `compact` is for a header that has a name of its own: the year is said only
+// where the month's name is not enough, and a month other than the current one
+// is coloured, because nothing else there says which month is shown.
 export function MonthPicker({
   value,
   onChange,
+  compact = false,
 }: {
   value: string; // mid-month ISO the overview API's ?date= accepts
   onChange: (iso: string) => void;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(() => Number(value.slice(0, 4)));
@@ -68,9 +74,11 @@ export function MonthPicker({
           setYear(Number(value.slice(0, 4)));
           setOpen(true);
         }}
-        className="flex items-center gap-1.5 rounded-[11px] bg-inset px-2.5 py-1.5 text-[13px] font-bold text-tx"
+        className={`flex flex-none items-center gap-1.5 rounded-[11px] px-2.5 py-1.5 text-[13px] font-bold ${
+          compact && selectedKey !== currentKey ? "bg-acc/20 text-accl ring-1 ring-acc/50 ring-inset" : "bg-inset text-tx"
+        }`}
       >
-        {fmtMonthYear(new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1))}
+        {compact && (selectedKey === maxKey || selectedKey.slice(0, 4) === currentKey.slice(0, 4)) ? <span className="capitalize">{monthNameOf(value)}</span> : fmtMonthYear(new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1))}
         <Chevron open={open} />
       </button>
 

@@ -4,8 +4,10 @@ import { useNavigate } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useCategories, useKeptState } from "../hooks";
 import { BankBadge, Card, ChainLogo, Chevron, Chip, ErrMsg, MccCodesLink, Pct, SegTabs, Spinner } from "../components/ui";
-import { FALLBACK_EMOJI, categoryRows, initWithFriends, leadOf, normalizeTitle } from "../lib";
+import { FALLBACK_EMOJI, askedDate, categoryRows, initWithFriends, leadOf, normalizeTitle } from "../lib";
+import { MonthPicker } from "../components/MonthPicker";
 import { ChainRow, PointRow } from "../components/Shops";
+import { useViewedMonth } from "../month";
 import { recentEntries, type RecentEntry } from "../recent";
 
 // CB-04 v2 «Поиск» (redesign 2c/2i): one field, tabs filter the entered
@@ -93,11 +95,14 @@ export default function Search() {
   const [returned] = useState(debouncedQ !== "");
   const [tab, setTab] = useKeptState<Tab>("tab", "all");
   const categories = useCategories();
-  // Current-month feed data (cached by the shell prefetch) — the source of
-  // «какой процент у этой категории» without extra requests.
+  // The month picked on the feed (CB-01) holds here too.
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
+  // The feed's data (the current month is cached by the shell prefetch) — the
+  // source of «какой процент у этой категории» without extra requests.
   const overview = useQuery({
-    queryKey: ["overview"],
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview")),
+    queryKey: date ? ["overview", date] : ["overview"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/overview", { params: { query: { date } } })),
     staleTime: 60_000,
   });
 
@@ -159,13 +164,13 @@ export default function Search() {
   const chainIDs = chains.map((c) => c.id);
   const pointCodes = [...new Set(points.map((p) => p.mcc))].sort();
   const cards = useQuery({
-    queryKey: ["shop-cards", chainIDs, pointCodes, withFriends],
+    queryKey: ["shop-cards", chainIDs, pointCodes, withFriends, date],
     enabled: merchantRows.length > 0,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/cashback/shop-cards", {
-          params: { query: { chain: chainIDs, code: pointCodes.map(Number), friends: withFriends } },
+          params: { query: { chain: chainIDs, code: pointCodes.map(Number), friends: withFriends, date } },
         }),
       ),
   });
@@ -175,9 +180,9 @@ export default function Search() {
   // The banks' own categories, matched on the server: it knows the other
   // spellings and which general category stands behind a bank's title.
   const bankCats = useQuery({
-    queryKey: ["bank-category-search", debouncedQ],
+    queryKey: ["bank-category-search", debouncedQ, date],
     enabled: active && (tab === "all" || tab === "cats"),
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/bank-categories", { params: { query: { query: debouncedQ } } })),
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/bank-categories", { params: { query: { query: debouncedQ, date } } })),
   });
   const foundCats = bankCats.data?.categories ?? [];
   const myCats = foundCats.filter((c) => c.mine);
@@ -201,7 +206,7 @@ export default function Search() {
     const paying = [
       g?.best,
       withFriends ? g?.friend_best : null,
-      ...(overview.data?.partners ?? []).filter((p) => p.category_slug === slug && p.status === "active"),
+      ...(overview.data?.partners ?? []).filter((p) => p.category_slug === slug && (date || p.status === "active")),
     ].filter((e) => e != null);
     const lead = leadOf(categoryRows(paying, g?.pickable ?? []));
     if (lead) return { entry: lead.e, canPick: lead.pick != null, unpicked: lead.pick != null };
@@ -378,6 +383,14 @@ export default function Search() {
             <p className="text-[10.5px] font-medium text-tx4">Пока быстрее всего — ввести название или вставить ссылку на магазин.</p>
           </div>
         </>
+      )}
+
+      {/* The current month goes without saying. */}
+      {active && date && (
+        <div className="flex items-center gap-2" data-sid="CB-04.p">
+          <p className="text-[12.5px] font-semibold text-tx3">Карты на</p>
+          <MonthPicker value={month} onChange={setMonth} compact />
+        </div>
       )}
 
       {active && (

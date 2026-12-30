@@ -74,6 +74,31 @@ func TestBankCategorySearchAndPage(t *testing.T) {
 		t.Fatalf("nonsense found %v %v", found, slugs)
 	}
 
+	// --- another month ---
+	inMonth := func(date string) (c foundCategory, page struct {
+		MonthRecorded bool `json:"month_recorded"`
+		Offers        []struct {
+			Percent string `json:"percent"`
+		} `json:"offers"`
+	}) {
+		t.Helper()
+		var body struct {
+			Categories []foundCategory `json:"categories"`
+		}
+		owner.must("GET", "/api/v1/cashback/bank-categories?date="+date+"&query="+url.QueryEscape("супермаркеты"), nil, &body, http.StatusOK)
+		if row := find(body.Categories, bank, "Супермаркеты"); row != nil {
+			c = *row
+		}
+		owner.must("GET", fmt.Sprintf("/api/v1/cashback/bank-categories/%d?date=%s", market.ID, date), nil, &page, http.StatusOK)
+		return c, page
+	}
+	if row, page := inMonth("2026-07-20"); !row.Offered || !page.MonthRecorded || len(page.Offers) != 1 || page.Offers[0].Percent != "5" {
+		t.Fatalf("July = %+v %+v, want its 5%%", row, page)
+	}
+	if row, page := inMonth("2026-08-15"); row.Offered || row.Percent != nil || page.MonthRecorded || len(page.Offers) != 0 {
+		t.Fatalf("August = %+v %+v, want nothing recorded", row, page)
+	}
+
 	// --- somebody else's custom category ---
 	var custom idJSON
 	owner.must("POST", "/api/v1/cashback/bank-categories", map[string]any{

@@ -96,7 +96,7 @@ type FoundCategory struct {
 
 // SearchBankCategories finds the categories of every bank by name. The slugs
 // are of the canonical categories that only the banks' own titles led to.
-func (s *Service) SearchBankCategories(ctx context.Context, userID uuid.UUID, query string) ([]FoundCategory, []string, error) {
+func (s *Service) SearchBankCategories(ctx context.Context, userID uuid.UUID, query string, onDate time.Time) ([]FoundCategory, []string, error) {
 	rows, err := s.Q.ListVisibleBankCategories(ctx, userID)
 	if err != nil {
 		return nil, nil, err
@@ -131,7 +131,7 @@ func (s *Service) SearchBankCategories(ctx context.Context, userID uuid.UUID, qu
 	if len(ids) == 0 && len(widened) == 0 {
 		return nil, nil, nil
 	}
-	offers, _, err := s.currentOffers(ctx, userID)
+	offers, _, err := s.offersOn(ctx, userID, onDate)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,18 +149,17 @@ func (s *Service) SearchBankCategories(ctx context.Context, userID uuid.UUID, qu
 	return out, widenedSlugs, nil
 }
 
-// currentOffers groups what the caller's menus offer today by catalog row,
-// the chosen and then the higher percent first, and tells which banks have a
-// menu recorded for today.
-func (s *Service) currentOffers(ctx context.Context, userID uuid.UUID) (byCategory map[int64][]CategoryOffer, recorded map[int32]bool, err error) {
+// offersOn groups what the caller's menus offer on a date by catalog row, the
+// chosen and then the higher percent first, and tells which banks have a menu
+// recorded for it.
+func (s *Service) offersOn(ctx context.Context, userID uuid.UUID, onDate time.Time) (byCategory map[int64][]CategoryOffer, recorded map[int32]bool, err error) {
 	rows, err := s.Q.ListUserOffers(ctx, userID)
 	if err != nil {
 		return nil, nil, err
 	}
-	today := s.today()
 	byCategory, recorded = map[int64][]CategoryOffer{}, map[int32]bool{}
 	for _, r := range rows {
-		if !rowRange(r.PeriodStart, r.PeriodEnd).Contains(today) {
+		if !rowRange(r.PeriodStart, r.PeriodEnd).Contains(onDate) {
 			continue
 		}
 		recorded[r.BankID] = true
@@ -225,12 +224,12 @@ type BankCategoryPage struct {
 
 // BankCategory answers with one category of a bank; another account's custom
 // one is ErrNotFound.
-func (s *Service) BankCategory(ctx context.Context, userID uuid.UUID, id int64) (BankCategoryPage, error) {
+func (s *Service) BankCategory(ctx context.Context, userID uuid.UUID, id int64, onDate time.Time) (BankCategoryPage, error) {
 	row, err := s.Q.GetVisibleBankCategory(ctx, db.GetVisibleBankCategoryParams{ID: id, UserID: userID})
 	if err != nil {
 		return BankCategoryPage{}, notFound(err)
 	}
-	offers, recorded, err := s.currentOffers(ctx, userID)
+	offers, recorded, err := s.offersOn(ctx, userID, onDate)
 	if err != nil {
 		return BankCategoryPage{}, err
 	}

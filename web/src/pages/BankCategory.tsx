@@ -2,9 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, unwrap, type Schemas } from "../api/client";
+import { MonthPicker } from "../components/MonthPicker";
 import { useKeptState } from "../hooks";
+import { useViewedMonth } from "../month";
 import { BackButton, BankBadge, Card, Chevron, Chip, ErrMsg, HolderChip, Input, Pct, Spinner } from "../components/ui";
-import { MONTHS_NOM, categoryCap, dayWords, groupDigits, leastPurchase, monthIn, normalizeTitle, plural, todayISO } from "../lib";
+import { MONTHS_NOM, askedDate, categoryCap, dayWords, groupDigits, leastPurchase, monthIn, normalizeTitle, plural } from "../lib";
 import { pushRecent } from "../recent";
 
 // CB-16 «Категория банка» — what one category of one bank pays for: the month's
@@ -58,13 +60,12 @@ function CodeRow({ mcc, name, children }: { mcc: string; name: string; children?
 
 // The month in the reader's own bank, one block per client that has the
 // category. Without a recorded month there is nothing to say of the offer.
-function Month({ page }: { page: Page }) {
-  const today = todayISO();
-  const inMonth = `В ${monthIn(today)}`;
+function Month({ page, month: viewed }: { page: Page; month: string }) {
+  const inMonth = `В ${monthIn(viewed)}`;
   if (!page.mine) return null;
   const offers = page.offers ?? [];
   if (offers.length === 0) {
-    const month = MONTHS_NOM[Number(today.slice(5, 7)) - 1];
+    const month = MONTHS_NOM[Number(viewed.slice(5, 7)) - 1];
     return (
       <p className="px-0.5 text-[13px] font-medium text-tx2" data-sid="CB-16.a">
         {page.month_recorded
@@ -273,9 +274,12 @@ function Shops({ shops }: { shops: Schemas["CategoryShopDTO"][] }) {
 
 export default function BankCategory() {
   const id = Number(useParams().id);
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
   const category = useQuery({
-    queryKey: ["bank-category", id],
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/bank-categories/{id}", { params: { path: { id } } })),
+    queryKey: ["bank-category", id, date],
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === id ? prev : undefined),
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/bank-categories/{id}", { params: { path: { id }, query: { date } } })),
   });
   const page = category.data;
   const unknown = category.error instanceof ApiError && category.error.status < 500;
@@ -297,6 +301,7 @@ export default function BankCategory() {
               <h1 className="text-[19px] leading-tight font-extrabold tracking-tight break-words">{page.title}</h1>
               <p className="text-[12.5px] font-medium text-tx3">{page.bank_name}</p>
             </div>
+            {page.mine && <MonthPicker value={month} onChange={setMonth} compact />}
           </>
         )}
       </div>
@@ -312,7 +317,9 @@ export default function BankCategory() {
 
       {page && (
         <>
-          <Month page={page} />
+          <div className={`transition-opacity empty:hidden ${category.isPlaceholderData ? "opacity-50" : ""}`}>
+            <Month page={page} month={month} />
+          </div>
           <Codes page={page} />
           {noCodes && (
             <Card className="space-y-1 p-3.5" data-sid="CB-16.f">

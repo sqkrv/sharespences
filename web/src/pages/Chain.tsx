@@ -3,11 +3,13 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useNavigate, useParams } from "react-router-dom";
 import { api, unwrap, type Schemas } from "../api/client";
 import { Ask, ConfirmBtns, LinkBtn, MarkedCodeRow, People, ReportSheet, SavedLine, SoftBtn, SystemPick, WhereSheet, type PaidWith } from "../components/CodeMarks";
-import { BackButton, Card, ChainLogo, Chip, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
-import { CHAIN_CONFIDENCE, chainCodeCondition, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
+import { Card, ChainLogo, Chip, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
+import { CHAIN_CONFIDENCE, chainCodeCondition, askedDate, chainPlaceRu, initWithFriends, monthYear, plural } from "../lib";
 import { useKeptState } from "../hooks";
 import { CodeCondition } from "../components/PaymentSystemLogo";
+import { MonthHeader } from "../components/MonthHeader";
 import { PointRow } from "../components/Shops";
+import { useViewedMonth } from "../month";
 import { pushRecent } from "../recent";
 import { Leaderboard, PartialCards, PayHeading, type CodeRecords } from "./Pos";
 
@@ -251,7 +253,7 @@ function AboutChain({ chain }: { chain: Schemas["ChainDTO"] }) {
   );
 }
 
-function ChainPoints({ chain, withFriends }: { chain: Schemas["ChainDTO"]; withFriends: boolean }) {
+function ChainPoints({ chain, withFriends, date }: { chain: Schemas["ChainDTO"]; withFriends: boolean; date?: string }) {
   const [query, setQuery] = useKeptState<string>("q", "");
   const [q, setQ] = useState(query);
   useEffect(() => {
@@ -276,11 +278,11 @@ function ChainPoints({ chain, withFriends }: { chain: Schemas["ChainDTO"]; withF
   const total = points.data?.pages[0]?.total ?? 0;
   const codes = [...new Set(rows.map((m) => m.mcc))].sort();
   const cards = useQuery({
-    queryKey: ["shop-cards", [], codes, withFriends, chain.id],
+    queryKey: ["shop-cards", [], codes, withFriends, chain.id, date],
     enabled: codes.length > 0,
     placeholderData: keepPreviousData,
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { code: codes.map(Number), in_chain: chain.id, friends: withFriends } } })),
+      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { code: codes.map(Number), in_chain: chain.id, friends: withFriends, date } } })),
   });
   const cardOf = new Map((cards.data?.codes ?? []).map((x) => [x.code, x.card]));
   return (
@@ -330,17 +332,19 @@ export default function Chain() {
     queryFn: async () => unwrap(await api.GET("/api/v1/mcc/chains/{id}", { params: { path: { id } } })),
   });
   const [withFriends, setWithFriends] = useState(initWithFriends);
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
   const places = (chain.data?.places ?? []) as Place[];
   const place = picked || places[0];
   const placeSwitch = places.length > 0 && <PlaceSwitch places={places} place={place} onPick={setPicked} />;
   const board = useQuery({
-    queryKey: ["chain-board", id, place],
+    queryKey: ["chain-board", id, place, date],
     enabled: chain.data != null,
-    // The other place's cards stay, dimmed, until the new ones arrive, so the
-    // blocks below do not jump.
+    // The other place's or month's cards stay, dimmed, until the new ones
+    // arrive, so the blocks below do not jump.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === id ? prev : undefined),
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, ...(place ? { place } : {}) } } })),
+      unwrap(await api.GET("/api/v1/cashback/chain-board", { params: { query: { chain: id, date, ...(place ? { place } : {}) } } })),
   });
   // The main ones first; within a group the server's order stands.
   const all = chain.data?.codes ?? [];
@@ -350,10 +354,11 @@ export default function Chain() {
   const logoURL = chain.data?.logo_url;
   const confidence = chain.data?.confidence && CHAIN_CONFIDENCE[chain.data.confidence];
   const partners = useQuery({
-    queryKey: ["partner-match", name],
+    queryKey: ["partner-match", name, date],
     enabled: name != null,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === name ? prev : undefined),
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: name! } } })),
+      unwrap(await api.GET("/api/v1/cashback/partner-offers/match", { params: { query: { query: name!, date } } })),
   });
 
   useEffect(() => {
@@ -362,12 +367,13 @@ export default function Chain() {
 
   return (
     <>
-      <div className="flex items-center gap-2.5">
-        <BackButton fallback="/search" />
-        {chain.data && <ChainLogo name={chain.data.name} url={chain.data.logo_url} size={36} />}
-        <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">{name ?? "…"}</h1>
-        {confidence && <span className="relative top-px flex-none rounded-md bg-inset px-1.5 py-[1px] text-[10px] font-bold text-tx3">{confidence.label}</span>}
-      </div>
+      <MonthHeader
+        mark={chain.data && <ChainLogo name={chain.data.name} url={chain.data.logo_url} size={36} />}
+        title={name ?? "…"}
+        tag={confidence ? confidence.label : undefined}
+        month={month}
+        onMonth={setMonth}
+      />
       {chain.isPending && <Spinner />}
       {chain.isError && <ErrMsg error={chain.error} />}
       {chain.data && (
@@ -377,9 +383,9 @@ export default function Chain() {
             {board.isPending && <Spinner />}
             {board.isError && <ErrMsg error={board.error} />}
             {board.data && (
-              <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
-                <Leaderboard board={board.data} matches={partners.data?.matches ?? []} shop={chain.data?.name} records={codeRecords(codes, reports.data?.reports ?? [], place)} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
-                <PartialCards cards={board.data.limited} sid="CB-15.g" />
+              <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData || partners.isPlaceholderData ? "opacity-50" : ""}`}>
+                <Leaderboard board={board.data} date={date} matches={partners.data?.matches ?? []} shop={chain.data?.name} records={codeRecords(codes, reports.data?.reports ?? [], place)} sid="CB-15.d" control={placeSwitch} onFriends={setWithFriends} />
+                <PartialCards cards={board.data.limited} date={date} sid="CB-15.g" />
                 <p className="mx-0.5 text-[11.5px] leading-snug font-medium text-tx3" data-sid="CB-15.f">
                   Данные могут быть неточными: магазин может сменить код, а банк — посчитать кешбэк по-своему.
                 </p>
@@ -388,7 +394,7 @@ export default function Chain() {
           </div>
           {codes.length > 0 && <ChainCodes key={id} id={id} shop={chain.data.name} codes={codes} />}
           <AboutChain chain={chain.data} />
-          {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} />}
+          {chain.data.points > 0 && <ChainPoints chain={chain.data} withFriends={withFriends} date={date} />}
         </>
       )}
     </>

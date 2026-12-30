@@ -1868,12 +1868,7 @@ func (s *Service) Lookup(ctx context.Context, userID uuid.UUID, categorySlug str
 	if err != nil {
 		return LookupResultView{}, err
 	}
-	// A date in the current month is taken as that day; another month is
-	// answered whole, as its feed is.
-	window := DateRange{Start: dateOnly(onDate), End: dateOnly(onDate)}
-	if today := s.today(); onDate.Year() != today.Year() || onDate.Month() != today.Month() {
-		window = offerWindow(onDate, today)
-	}
+	window := askedWindow(onDate, s.today())
 	partnerPeriods := make(map[int64]DateRange)
 	for _, p := range partners {
 		if !alivePartner(p) || p.CanonicalCategoryID == nil || *p.CanonicalCategoryID != cat.ID {
@@ -1999,7 +1994,7 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 	if err != nil {
 		return nil, err
 	}
-	entries := matchPartners(partners, query, onDate)
+	entries := matchPartners(partners, query, askedWindow(onDate, s.today()))
 	setTerms, err := s.purchaseTerms(ctx, userID, nil)
 	if err != nil {
 		return nil, err
@@ -2010,9 +2005,10 @@ func (s *Service) MatchPartnerOffers(ctx context.Context, userID uuid.UUID, quer
 	return entries, nil
 }
 
-func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, onDate time.Time) []LookupEntry {
+func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, window DateRange) []LookupEntry {
 	needle := NormalizeTitle(query)
 	var entries []LookupEntry
+	periods := make(map[int64]DateRange)
 	for _, p := range partners {
 		if !alivePartner(p) {
 			continue
@@ -2024,9 +2020,16 @@ func matchPartners(partners []db.ListPartnerOffersForUserRow, query string, onDa
 		if !strings.Contains(hay, needle) && !strings.Contains(needle, NormalizeTitle(p.MerchantTitle)) {
 			continue
 		}
-		entries = append(entries, partnerEntryOf(p))
+		if e, ok := partnerEntryIn(p, window); ok {
+			periods[p.ID] = PartnerPeriod(p.ValidFrom, p.ValidTo)
+			entries = append(entries, e)
+		}
 	}
-	return RankActiveSelections(onDate, entries).Ranked
+	ranked := RankActiveSelections(window.Start, entries).Ranked
+	for i, e := range ranked {
+		ranked[i].Period = periods[e.PartnerID]
+	}
+	return ranked
 }
 
 func notFound(err error) error {

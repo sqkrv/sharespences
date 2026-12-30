@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError, api, unwrap } from "../api/client";
 import { useNavigate, useParams } from "react-router-dom";
 import { useCategories } from "../hooks";
+import { MonthHeader } from "../components/MonthHeader";
 import { ChainRow } from "../components/Shops";
-import { BackButton, Card, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
-import { FALLBACK_EMOJI, POS_ORIGIN_MARK, initWithFriends } from "../lib";
+import { useViewedMonth } from "../month";
+import { Card, ErrMsg, MccCodesLink, Spinner } from "../components/ui";
+import { FALLBACK_EMOJI, POS_ORIGIN_MARK, askedDate, initWithFriends } from "../lib";
 import { Leaderboard } from "./Pos";
 
 // CB-14 «Экран кода» (13a) — where a tap on an MCC lands: the official code
@@ -18,6 +20,8 @@ export default function Mcc() {
   const code = useParams().code ?? "";
   const navigate = useNavigate();
   const categories = useCategories();
+  const [month, setMonth] = useViewedMonth();
+  const date = askedDate(month);
 
   const resolve = useQuery({
     queryKey: ["mcc-resolve", code],
@@ -26,9 +30,10 @@ export default function Mcc() {
   });
   const note = resolve.data?.code.note;
   const board = useQuery({
-    queryKey: ["mcc-board", code],
+    queryKey: ["mcc-board", code, date],
     enabled: resolve.data != null && !note,
-    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(code) } } })),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === code ? prev : undefined),
+    queryFn: async () => unwrap(await api.GET("/api/v1/cashback/mcc-board", { params: { query: { code: Number(code), date } } })),
   });
   const chains = useQuery({
     queryKey: ["mcc-code-chains", code],
@@ -39,10 +44,10 @@ export default function Mcc() {
   const chainIDs = (chains.data ?? []).map((c) => c.id);
   const withFriends = initWithFriends();
   const cards = useQuery({
-    queryKey: ["shop-cards", chainIDs, [], withFriends],
+    queryKey: ["shop-cards", chainIDs, [], withFriends, date],
     enabled: chainIDs.length > 0,
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { chain: chainIDs, friends: withFriends } } })),
+      unwrap(await api.GET("/api/v1/cashback/shop-cards", { params: { query: { chain: chainIDs, friends: withFriends, date } } })),
   });
   const merchants = useQuery({
     queryKey: ["mcc-code-merchants", code],
@@ -56,11 +61,7 @@ export default function Mcc() {
 
   return (
     <>
-      <div className="flex items-center gap-2.5">
-        <BackButton fallback="/search" />
-        <h1 className="min-w-0 flex-1 truncate text-xl font-extrabold tracking-tight">MCC {code}</h1>
-        <span className="flex-none rounded-lg bg-inset px-2 py-1 text-[10.5px] font-semibold text-tx3">код категории</span>
-      </div>
+      <MonthHeader title={`MCC ${code}`} tag="код категории" month={month} onMonth={setMonth} />
 
       {resolve.isPending && <Spinner />}
       {unknownCode && (
@@ -93,7 +94,11 @@ export default function Mcc() {
 
       {board.isFetching && !board.data && <Spinner />}
       {board.isError && <ErrMsg error={board.error} />}
-      {board.data && <Leaderboard board={board.data} matches={[]} sid="CB-14.b" />}
+      {board.data && (
+        <div className={`space-y-2.5 transition-opacity ${board.isPlaceholderData ? "opacity-50" : ""}`}>
+          <Leaderboard board={board.data} date={date} matches={[]} sid="CB-14.b" />
+        </div>
+      )}
 
       {chains.isError && <ErrMsg error={chains.error} />}
       {chainIDs.length > 0 && (
