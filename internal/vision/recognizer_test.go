@@ -89,6 +89,17 @@ func TestReadHappyPathTwoPasses(t *testing.T) {
 	}
 }
 
+func TestReadIgnoresSlotCountWithoutSource(t *testing.T) {
+	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){ok(menuJSON), ok(`{"source_text":" ","slot_count":3}`)}}
+	reading, err := NewRecognizer(b).Read(context.Background(), encodePNG(t, 800, 600), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reading.Slots != nil {
+		t.Fatalf("slots = %+v, want none", reading.Slots)
+	}
+}
+
 func TestReadJSONInThinking(t *testing.T) {
 	b := &scriptedBackend{t: t, script: []func(Request) (Response, error){
 		func(Request) (Response, error) { return Response{Thinking: "reading rows... " + menuJSON}, nil },

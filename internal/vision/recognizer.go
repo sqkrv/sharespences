@@ -118,7 +118,8 @@ func (r *Recognizer) Read(ctx context.Context, rawImage []byte, catalog []string
 		err := r.askJSON(ctx, st, PassSlots, SlotPrompt, SlotSchema, &slots)
 		reading.Attempts = st.calls
 		switch {
-		case err == nil && slots.SlotCount > 0:
+		// A number without the text that states it is a guess.
+		case err == nil && slots.SlotCount > 0 && strings.TrimSpace(slots.SourceText) != "":
 			reading.Slots = &slots
 		case err != nil && ctx.Err() != nil:
 			return reading, ctx.Err()
